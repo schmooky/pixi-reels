@@ -74,6 +74,13 @@ export class AnimatedSpriteSymbol extends ReelSymbol {
   }
 
   async playWin(): Promise<void> {
+    // A second call restarts the sequence, so settle the first call's promise
+    // now: nothing else would. A win that lists two cells of one tall symbol
+    // plays it twice, and `WinPresenter.show()` waited on the dropped promise.
+    if (this._winResolve) {
+      this._winResolve();
+      this._winResolve = null;
+    }
     return new Promise<void>((resolve) => {
       this._winResolve = resolve;
       this._animSprite.loop = false;

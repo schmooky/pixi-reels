@@ -86,4 +86,28 @@ describe('AnimatedSpriteSymbol.playWin — returns to frame 0 on completion', ()
     await win;
     expect(stopCalls).toEqual([0]);
   });
+
+  it('a second playWin settles the first (a tall symbol listed in two cells of one win)', async () => {
+    const s = new AnimatedSpriteSymbol({
+      frames: { a: [mkTex(), mkTex(), mkTex()] },
+    });
+    s.activate('a');
+    const spr = (s as unknown as {
+      _animSprite: { onComplete?: () => void; gotoAndPlay: (i: number) => void };
+    })._animSprite;
+    // As above: no PIXI shared ticker in node, the test fires the end itself.
+    spr.gotoAndPlay = () => {};
+    const settled = (p: Promise<void>) =>
+      Promise.race([
+        p.then(() => 'settled'),
+        new Promise<string>((r) => setTimeout(() => r('pending'), 20)),
+      ]);
+
+    const first = s.playWin();
+    const second = s.playWin();
+    expect(await settled(first)).toBe('settled');
+    expect(await settled(second)).toBe('pending');
+    spr.onComplete!();
+    expect(await settled(second)).toBe('settled');
+  });
 });
