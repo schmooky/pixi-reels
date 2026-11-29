@@ -1,5 +1,5 @@
 import type { Ticker } from 'pixi.js';
-import type { Reel } from '../core/Reel.js';
+import { OCCUPIED_SENTINEL, type Reel } from '../core/Reel.js';
 import type {
   AnticipationCurve,
   AnticipationOptions,
@@ -662,7 +662,7 @@ export class SpinController implements Disposable {
     const speed = this._speedManager.active;
     this._activeSpinSpeed = speed;
 
-    this._events.emit('spin:start');
+    this._emitSpinStart();
 
     const resultPromise = new Promise<SpinResult>((resolve, reject) => {
       this._currentSpinResolve = resolve;
@@ -740,7 +740,9 @@ export class SpinController implements Disposable {
       const pendingShape = this._hooks.peekTargetShape();
       return pendingShape ? pendingShape[i] : this._reels[i].visibleCells;
     };
-    this._warnMisalignedBlocks(this._coordinateBigSymbols(symbols, visibleCellsForReel));
+    const decorated = this._coordinateBigSymbols(symbols, visibleCellsForReel);
+    this._warnMisalignedBlocks(decorated);
+    this._assertRegisteredIds(decorated, 'setResult()', this._heldReels);
     this._resultSymbols = symbols;
     this._tryBeginStopSequence();
     if (this._skipPending) {
@@ -855,6 +857,11 @@ export class SpinController implements Disposable {
         );
       }
     }
+    // Here, with the other checks: a block that does not fit throws from the
+    // coordinator, and thrown after the state is taken it left the set
+    // spinning with nothing in flight.
+    const decorated = this._coordinateBigSymbols(normalizedGrid, (i) => this._reels[i].visibleCells);
+    this._assertRegisteredIds(decorated, 'refill(): grid');
 
     this._isSpinning = true;
     this._wasSkipped = false;
@@ -903,7 +910,6 @@ export class SpinController implements Disposable {
     // `setResult` here. the caller provided everything. Reuses the
     // already-validated `normalizedGrid` from the entry guards.
     this._resultSymbols = normalizedGrid;
-    const decorated = this._coordinateBigSymbols(normalizedGrid, (i) => this._reels[i].visibleCells);
     const frames: string[][] = [];
     for (let i = 0; i < this._reels.length; i++) {
       const reel = this._reels[i];
@@ -926,7 +932,7 @@ export class SpinController implements Disposable {
     }
     for (const arr of winnersByReel.values()) arr.sort((a, b) => a - b);
 
-    this._events.emit('spin:start');
+    this._emitSpinStart();
 
     const resultPromise = new Promise<SpinResult>((resolve) => {
       this._currentSpinResolve = resolve;
@@ -2066,6 +2072,12 @@ export class SpinController implements Disposable {
       }
     }
 
+    // The last landing ends the round. A full slam with nothing left to land
+    // has no landing to do it: every reel is held, or the last reel's landing
+    // threw before it got that far. Without this the round never ends, since
+    // the generation moved above and every other way to finish checks it.
+    if (!partial && targets.size === 0 && this._isSpinning) this._finishSpin();
+
     this._events.emit('skip:completed', skipInfo([...targets], partial, ctx));
 
     if (partial) {
@@ -2845,6 +2857,32 @@ export class SpinController implements Disposable {
     });
   }
 
+  /**
+   * Throw for a target cell that names a symbol nobody registered. Such an id
+   * fails inside the reel, when the symbol is swapped in: after the reels are
+   * moving, where the round can no longer end. Checked on the coordinated
+   * grid, because a cell a big symbol covers holds the sentinel by then,
+   * whatever the caller put in it. A held reel lands nothing, so its column
+   * is not read at all.
+   */
+  private _assertRegisteredIds(
+    decorated: readonly ColumnTarget[],
+    context: string,
+    held?: ReadonlySet<number>,
+  ): void {
+    const registered = this._hooks.symbolsData;
+    decorated.forEach((column, i) => {
+      if (held?.has(i)) return;
+      for (const id of [...(column.bufferStart ?? []), ...column.visible, ...(column.bufferEnd ?? [])]) {
+        if (id === undefined || id === OCCUPIED_SENTINEL) continue;
+        if (Object.prototype.hasOwnProperty.call(registered, id)) continue;
+        throw new Error(
+          `${context} column ${i}: symbol '${id}' is not registered. Register it with builder.symbols(...).`,
+        );
+      }
+    });
+  }
+
   private _markLanded(reelIndex: number): void {
     if (this._landedReels.has(reelIndex)) return;
     this._landedReels.add(reelIndex);
@@ -2990,14 +3028,33 @@ export class SpinController implements Disposable {
     // spin starts fresh. Non-MultiWays: this is a no-op.
     this._hooks.clearTargetShape();
 
-    this._events.emit('spin:allLanded', result);
-    this._events.emit('spin:complete', result);
-
-    if (this._currentSpinResolve) {
-      this._currentSpinResolve(result);
-      this._currentSpinResolve = null;
-    }
+    // Taken before the events: a listener may start the next round (autoplay
+    // from `spin:complete`), and that round keeps its resolver in the same
+    // field. `finally`, so a listener that throws cannot keep the promise.
+    const resolve = this._currentSpinResolve;
+    this._currentSpinResolve = null;
     this._currentSpinReject = null;
+    try {
+      this._events.emit('spin:allLanded', result);
+      this._events.emit('spin:complete', result);
+    } finally {
+      resolve?.(result);
+    }
+  }
+
+  /**
+   * Emit `spin:start` for a round that has taken the spinning state but has
+   * started nothing yet. A listener that throws ends the round there: the
+   * error reaches the caller, and the set is at rest for the next call
+   * instead of "spinning" for good with no reel in flight.
+   */
+  private _emitSpinStart(): void {
+    try {
+      this._events.emit('spin:start');
+    } catch (error) {
+      this._isSpinning = false;
+      throw error;
+    }
   }
 
   private _onTick(ticker: Ticker): void {
