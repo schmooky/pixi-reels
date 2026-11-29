@@ -4,6 +4,8 @@ interface ListenerEntry {
   fn: Listener;
   context: unknown;
   once: boolean;
+  /** Set when a `once` entry is called: an outer emit's snapshot can still hold it. */
+  fired?: boolean;
 }
 
 /**
@@ -89,6 +91,10 @@ export class EventEmitter<TEvents extends Record<string, unknown[]>> {
       const snapshot = entries.slice();
       for (const entry of snapshot) {
         if (entry.once) {
+          // A listener earlier in this dispatch re-emitted the event and the
+          // inner emit already ran this entry.
+          if (entry.fired) continue;
+          entry.fired = true;
           // Remove this specific entry by identity. Calling off(fn, context)
           // would drop *every* listener with the same fn reference — including a
           // separate persistent on() registration of the same handler.

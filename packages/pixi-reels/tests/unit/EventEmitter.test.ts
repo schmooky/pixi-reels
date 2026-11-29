@@ -121,6 +121,32 @@ describe('EventEmitter', () => {
     expect(emitter.listenerCount('bar')).toBe(1);
   });
 
+  it('a once listener runs once when an earlier listener re-emits the same event', () => {
+    const emitter = new EventEmitter<TestEvents>();
+    let emits = 0;
+    emitter.on('bar', () => {
+      if (emits++ === 0) emitter.emit('bar');
+    });
+    const once = vi.fn();
+    emitter.once('bar', once);
+    emitter.emit('bar');
+    expect(once).toHaveBeenCalledTimes(1);
+    expect(emitter.listenerCount('bar')).toBe(1);
+  });
+
+  it('a throwing once listener still propagates, and is gone afterwards', () => {
+    const emitter = new EventEmitter<TestEvents>();
+    const after = vi.fn();
+    emitter.once('bar', () => {
+      throw new Error('boom');
+    });
+    emitter.on('bar', after);
+    expect(() => emitter.emit('bar')).toThrow('boom');
+    expect(after).not.toHaveBeenCalled();
+    emitter.emit('bar');
+    expect(after).toHaveBeenCalledTimes(1);
+  });
+
   it('a fired once leaves an accurate listenerCount', () => {
     const emitter = new EventEmitter<TestEvents>();
     emitter.once('bar', vi.fn());
