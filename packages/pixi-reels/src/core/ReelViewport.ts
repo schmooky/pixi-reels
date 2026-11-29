@@ -294,7 +294,8 @@ export class ReelViewport extends Container implements Disposable {
     this.addChild(this.unmaskedContainer);
 
     this.dimOverlay = new Graphics();
-    this.dimOverlay.rect(0, 0, width, height).fill({ color: 0x000000, alpha: 0.5 });
+    // Opaque black: showDim(alpha) alone sets how dark the dim draws.
+    this.dimOverlay.rect(0, 0, width, height).fill({ color: 0x000000, alpha: 1 });
     this.dimOverlay.visible = false;
     this.addChild(this.dimOverlay);
 
@@ -361,7 +362,7 @@ export class ReelViewport extends Container implements Disposable {
     // a MultiWays reshape growing the tallest reel) must resize it too, or the
     // spotlight dims a stale rectangle. Its runtime alpha is set by showDim.
     this.dimOverlay.clear();
-    this.dimOverlay.rect(0, 0, width, height).fill({ color: 0x000000, alpha: 0.5 });
+    this.dimOverlay.rect(0, 0, width, height).fill({ color: 0x000000, alpha: 1 });
   }
 
   destroy(): void {
