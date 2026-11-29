@@ -44,6 +44,22 @@ describe('SpeedManager', () => {
     expect(mgr.active.spinSpeed).toBe(99);
   });
 
+  it('addProfile on the active name makes the new profile active at once', () => {
+    const mgr = createManager();
+    mgr.addProfile('normal', { ...SpeedPresets.NORMAL, spinSpeed: 99 });
+    expect(mgr.activeName).toBe('normal');
+    expect(mgr.active.spinSpeed).toBe(99);
+  });
+
+  it('a tune stays layered over a replaced active profile', () => {
+    const mgr = createManager();
+    mgr.tune('stop', { bounceDuration: 10 });
+    expect(mgr.active.spinSpeed).toBe(30);
+    mgr.addProfile('normal', { ...SpeedPresets.NORMAL, spinSpeed: 99 });
+    expect(mgr.active.spinSpeed).toBe(99);
+    expect(mgr.active.stop?.bounceDuration).toBe(10);
+  });
+
   it('getProfile returns undefined for unknown', () => {
     const mgr = createManager();
     expect(mgr.getProfile('nope')).toBeUndefined();

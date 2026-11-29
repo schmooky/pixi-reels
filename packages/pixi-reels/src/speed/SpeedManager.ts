@@ -95,9 +95,18 @@ export class SpeedManager {
     return { previous, current: profile };
   }
 
-  /** Add or replace a speed profile. */
+  /**
+   * Add or replace a speed profile. Replacing the active one makes the new
+   * profile active at once (a spin already running keeps the one it took).
+   * Like {@link tune}, it emits nothing; `speed:changed` comes from
+   * `reelSet.setSpeed()`.
+   */
   addProfile(name: string, profile: SpeedProfile): void {
     this._profiles.set(name, profile);
+    if (name === this._activeName) {
+      this._active = profile;
+      this._tuned = null;
+    }
   }
 
   /** Get a profile by name, or undefined if not found. */
