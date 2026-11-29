@@ -320,7 +320,12 @@ for (const path of SCROLL_PAGES) {
  * the metrics.
  */
 test('the debug overlay draws a spin without throwing', async ({ page }) => {
-  test.setTimeout(120_000);
+  // CI renders with SwiftShader, where the live overlay (every layer, drawn
+  // with pixi-silk 1.x paths) can hold the page at a couple of frames a
+  // second: each click below waits for the page to answer, not for a fixed
+  // budget. This test is about throwing, not speed.
+  test.setTimeout(300_000);
+  const slow = { timeout: 45_000 };
   const errors: string[] = [];
   page.on('console', (msg) => {
     if (msg.type() === 'error') errors.push(msg.text());
@@ -346,14 +351,14 @@ test('the debug overlay draws a spin without throwing', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'Hide debug' })).toBeVisible();
   // Turn on the two groups that are off by default, so every layer draws.
   for (const group of ['motion', 'bounds']) {
-    await page.getByRole('button', { name: group, exact: true }).click();
+    await page.getByRole('button', { name: group, exact: true }).click(slow);
   }
-  await pane.locator('canvas').click({ force: true });
+  await pane.locator('canvas').click({ force: true, ...slow });
   await page.waitForTimeout(8_000);
   for (const group of ['info', 'grid', 'motion', 'bounds']) {
-    await page.getByRole('button', { name: group, exact: true }).click();
+    await page.getByRole('button', { name: group, exact: true }).click(slow);
   }
-  await page.getByRole('button', { name: 'Hide debug' }).click();
+  await page.getByRole('button', { name: 'Hide debug' }).click(slow);
   await page.waitForTimeout(500);
 
   const shown = await page.locator('.text-destructive').allInnerTexts();
