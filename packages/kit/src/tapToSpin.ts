@@ -67,6 +67,10 @@ export function tapToSpin(app: Application, options: TapToSpinOptions): TapToSpi
   const spin = options.spin ?? (async () => {
     const set = reelSet as ReelSet;
     const round = set.spin();
+    // Handled from the start: a host that tears the set down during the wait
+    // below rejects the round with an AbortError, and `await round` hands that
+    // to `tap`, which knows a teardown when it sees one.
+    round.catch(() => {});
     // Your server answers while the reels run; here the answer is local and
     // arrives a moment later so the reels visibly spin before they land.
     await new Promise((r) => setTimeout(r, 150));

@@ -2616,8 +2616,8 @@ export class ReelSet extends Container implements Disposable {
     const slam = (): void => {
       if (!this._isDestroyed && this._spinController.isSpinning) this.slamStop();
     };
-    // A set destroyed mid-step never settles that step's spin, so nothing
-    // after its `await` runs: let go of the caller's signal here instead.
+    // A set destroyed mid-step rejects that step's spin, and the `finally`
+    // below runs on a torn-down set: let go of the caller's signal here.
     const onDestroyed = (): void => signal?.removeEventListener('abort', slam);
     if (signal) this._bus.on('destroyed', onDestroyed);
     this._expanding = true;

@@ -937,12 +937,11 @@ export class SpinController implements Disposable {
 
     this._emitSpinStart();
 
-    const resultPromise = new Promise<SpinResult>((resolve) => {
+    const resultPromise = new Promise<SpinResult>((resolve, reject) => {
       this._currentSpinResolve = resolve;
       // Refills are driven from an already-known grid, so they carry no
-      // external watchdog. Drop any stale reject handle from the spin() that
-      // opened this round.
-      this._currentSpinReject = null;
+      // external watchdog; the reject is for `destroy()` mid-refill.
+      this._currentSpinReject = reject;
     });
 
     // Auto-slam: skip() set this earlier in the round to mean "fast-forward
@@ -2162,6 +2161,20 @@ export class SpinController implements Disposable {
     this._tickerRef.destroy();
     this._activePhases.clear();
     this._isDestroyed = true;
+
+    // The round in flight can no longer land: its phase chains bail on the
+    // generation bumped above. Reject it, as `nudge()` does, so the code a
+    // game wrote after `await spin()` / `await refill()` runs.
+    if (this._isSpinning) {
+      const reject = this._currentSpinReject;
+      this._isSpinning = false;
+      this._currentSpinResolve = null;
+      this._currentSpinReject = null;
+      this._pendingAbortError = null;
+      const error = new Error('ReelSet.destroy() was called before the round landed.');
+      error.name = 'AbortError';
+      reject?.(error);
+    }
   }
 
   /**

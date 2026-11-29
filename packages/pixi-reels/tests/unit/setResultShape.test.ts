@@ -13,10 +13,10 @@ describe('setResult argument shape', () => {
   const build = () =>
     createTestReelSet({ reels: 1, visibleCells: 5, symbolIds: ['a', 'b'] });
 
-  it('names the fix when handed string[][]', () => {
+  it('names the fix when handed string[][]', async () => {
     const { reelSet, destroy } = build();
+    const spin = reelSet.spin();
     try {
-      reelSet.spin();
       expect(() => (reelSet as never as { setResult(v: unknown): void })
         .setResult([['a', 'b', 'a', 'b', 'a']]))
         .toThrow(/column 0 is a plain string\[\].*grid\.map/s);
@@ -25,12 +25,13 @@ describe('setResult argument shape', () => {
       // set down is the exit for a spin whose result was rejected.
       destroy();
     }
+    await expect(spin).rejects.toThrow(/destroy\(\)/);
   });
 
-  it('names the fix when a column has no visible array', () => {
+  it('names the fix when a column has no visible array', async () => {
     const { reelSet, destroy } = build();
+    const spin = reelSet.spin();
     try {
-      reelSet.spin();
       expect(() => (reelSet as never as { setResult(v: unknown): void })
         .setResult([{ cells: ['a'] }]))
         .toThrow(/column 0 has no 'visible' array/);
@@ -39,6 +40,7 @@ describe('setResult argument shape', () => {
       // set down is the exit for a spin whose result was rejected.
       destroy();
     }
+    await expect(spin).rejects.toThrow(/destroy\(\)/);
   });
 
   it('still accepts a proper ColumnTarget[]', async () => {
