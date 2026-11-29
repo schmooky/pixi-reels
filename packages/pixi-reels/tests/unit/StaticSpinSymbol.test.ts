@@ -1,4 +1,4 @@
-import { RenderTexture, type Texture } from 'pixi.js';
+import { RenderTexture, type Texture, type Ticker } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
 
 // Constructing a real BlurFilter compiles a GL program, which needs a DOM
@@ -12,8 +12,10 @@ vi.mock('pixi.js', async (importOriginal) => {
     },
   };
 });
+import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
 import { SpinTextureCache, type SnapshotRenderer } from '../../src/snapshot/SpinTextureCache.js';
 import { StaticSpinSymbol } from '../../src/snapshot/StaticSpinSymbol.js';
+import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 
 class RecordingInner extends HeadlessSymbol {
@@ -208,6 +210,36 @@ describe('StaticSpinSymbol', () => {
     short.destroy();
     tall.destroy();
     cache.destroy();
+  });
+
+  it('a destroyed cell refilled with the same id shows its art again', async () => {
+    const { cache } = makeCache();
+    const ticker = new FakeTicker();
+    const reelSet = new ReelSetBuilder()
+      .reels(1)
+      .visibleCells(3)
+      .symbolSize(100, 100)
+      .ticker(ticker as unknown as Ticker)
+      .symbols((r) => r.register('cherry', StaticSpinSymbol, { createInner: () => new RecordingInner(), cache }))
+      .build();
+    try {
+      const symbol = reelSet.reels[0].getSymbolAt(0) as StaticSpinSymbol;
+      /** What the cell draws: the wrapper's alpha times the live art's. */
+      const shown = () => symbol.view.alpha * symbol.inner.view.alpha;
+
+      await reelSet.destroySymbols([{ reel: 0, cell: 0 }]);
+      expect(shown()).toBe(0);
+
+      // The same id takes the reel's fast path: the instance is reused
+      // without a deactivate / activate, and only its own view is reset.
+      reelSet.setSymbolAt(0, 0, 'cherry');
+      expect(reelSet.reels[0].getSymbolAt(0)).toBe(symbol);
+      expect(shown()).toBe(1);
+    } finally {
+      reelSet.destroy();
+      ticker.destroy();
+      cache.destroy();
+    }
   });
 
   it('destroys the inner symbol exactly once on destroy', () => {

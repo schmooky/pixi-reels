@@ -212,7 +212,20 @@ export class StaticSpinSymbol extends ReelSymbol {
     // Landed symbols delegate so art-specific destruction (Spine `out`
     // tracks etc.) plays; a snapshot mid-spin falls back to the generic
     // implode on the wrapper view.
-    if (!this._spinning && this._inner.symbolId !== '') return this._inner.playDestroy(opts);
+    if (!this._spinning && this._inner.symbolId !== '') {
+      await this._inner.playDestroy(opts);
+      // Move the destroyed pose (alpha 0) from the inner view to this one: the
+      // reel resets only this view when it reuses the cell, and a same-id
+      // refill never re-activates the inner symbol, so the cell stayed blank
+      // until the next spin. An inner view still fading belongs to an
+      // overlapping destroy (a tall symbol is one instance behind every cell
+      // it covers), which hands over when it ends.
+      if (this._inner.view.alpha === 0) {
+        this._inner.view.alpha = 1;
+        this.view.alpha = 0;
+      }
+      return;
+    }
     return super.playDestroy(opts);
   }
 
