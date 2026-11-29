@@ -1,5 +1,98 @@
 # pixi-reels
 
+## 5.0.0
+
+### Major Changes
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Change: `ReelSetBuilder.build()` throws, naming the input, where it used to build something broken: a `symbolSize()` that is zero, negative or not a number; a weight in `weights()`, `randomSymbols()` or `symbolData()` that is negative, infinite or not a number; a `size` that is not a whole number of cells of at least 1 (a 0-cell size hung `splitSymbol()`); and `symbolData()` for an id that is not registered. A game that shares one `symbolData` table between sets that register different symbols must pass each set only its own ids.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Change: `destroy()` in the middle of a round rejects the round's promise with an `AbortError`, as `nudge()` already did: `spin()`, `refill()`, and the `runCascade()`, `expand()` and Hold & Win `respin()` calls that wait on them. The promise used to stay pending for good, so the code after its `await` never ran. A game that tears a set down mid-round and awaits the round should catch it: `.catch((e) => { if (e.name !== 'AbortError') throw e; })`.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Change: the viewport dim draws as dark as asked. `spotlight.show({ dimAmount })`, `viewport.showDim(alpha)` and `destroySymbols({ dim })` drew half their value: the default `dimAmount: 0.5` drew 25 percent black. To keep the 4.x look, pass half the value you passed before, and `dimAmount: 0.25` where you relied on the default.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Change: the default mask no longer cuts a strip out of the art at the gap between two reels. `RectMaskStrategy` still draws one rect per reel and still clips each reel at its own two ends, so a pyramid keeps its steps and hides its buffer cells, but every rect now reaches the middle of the gap to its neighbour: a glow, a wing or a block two reels wide that crosses a gap draws whole. `RoundedRectMaskStrategy` with `scope: 'outer'` does the same, and `SilhouetteMaskStrategy` draws one outline across a cross gap instead of falling back to a rounded rect per reel.
+  
+  Curve bleed and `inset()` move only the two outer edges of these masks, so an inset of the default mask no longer opens a slit between every two reels.
+  
+  The builder no longer switches to `SharedRectMaskStrategy` for blocks wider than one reel or for `unmask: true` symbols: the default covers the gaps they cross, and on a board whose reels change height it keeps hiding the buffer cells the shared box showed. It still switches for a `curveFocus` that leans cells out of their column.
+  
+  To clip every reel to its own column as 4.x did, pass `.maskStrategy(new RoundedRectMaskStrategy({ radius: 0, scope: 'reel' }))`.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Change: a cascade's refills are part of the round its spin started, so they spend no pin turns. `refill()` fires `spin:start` and `spin:allLanded` like a spin, and each refill took a turn from every numeric pin and cleared every `'eval'` pin: a sticky wild "for 3 spins" could run out inside one cascade round, and an expanding wild held for the round vanished at the first refill. Turns now count spins, as `expand()` steps already did.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Change: a reel spins at the same speed on every display. `StandardMode` capped each frame's step at half a slot, so the speed depended on the refresh rate: at 60 Hz every profile above 30 slots a second (Turbo's 50, SuperTurbo's 80) spun at exactly 30, no faster than Normal; at 120 Hz they reached 50 and 60; below 60 fps Normal slowed down. The cap is per second now, at what 60 Hz allowed: `MAX_SPIN_SPEED`, 30 slots a second, newly exported. At 60 Hz nothing changes; on a faster display a profile above 30 spins at 30, and below 60 fps a reel keeps its speed. `CascadeMode` gets the same treatment at `MAX_CASCADE_SPEED`, 60 slots a second (a slot a frame at 60 Hz). However long a frame is, the strip moves in steps of at most half a slot, so a stopping reel still lands exactly on its target frame.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Change: Spine symbols are drawn by [pixi-marrow](https://pixi-marrow.schmooky.dev). `pixi-reels/spine` no longer works with `@esotericsoftware/spine-pixi-v8`: install `pixi-marrow`, which needs pixi.js 8.23 or later, and call its `registerMarrowAssets()` before the first Spine file loads through Pixi `Assets`. The skeleton and atlas files of a game stay as they are. [Migrating to 5.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-5-0/) maps every call that changes.
+  
+  **Peer versions.** Change: `pixi.js` is `^8.23.0` (was `^8.18.1`), the version pixi-marrow needs, so the engine has one floor whether or not a game draws Spine. Change: `pixi-silk`, the optional peer of `pixi-reels/debug`, is `^1.0.1` (was `^0.1.0`). pixi-silk 1.0 strokes with mitered joins by default, so the overlay asks for round ones where it drew them before; nothing in the `pixi-reels/debug` API changed.
+  
+  **`SpineReelSymbol`.** `symbol.spine` is a pixi-marrow `MarrowSpine`: play with `spine.play(name, { track, loop })`, not `spine.state.setAnimation()`. `playOnTrack()` returns a pixi-marrow `Track` instead of a spine-core `TrackEntry`: set `track.speed` where code set `entry.timeScale`, and `await track.finished` where it set `entry.listener`.
+  
+  - Add: `trackOn(track)` returns what the symbol plays on a track. pixi-marrow has no `getCurrent()`.
+  - Add: a `spineMap` entry can be `{ asset }`, a `MarrowAsset` from `MarrowAsset.load()`, in place of the two aliases of files Pixi `Assets` loaded.
+  - Add: the `spine` option hands `ticker`, `renderMode`, `perf` and the other `MarrowSpine` options to every skeleton a symbol creates. Pass `spine: { ticker: app.ticker }` so that the ticker's `speed` and `stop()` reach the skeletons.
+  
+  **A shared pool of instances.** Add: `SpinePool`, and a `pool` option on `SpineReelSymbol`. Symbols that are given one pool take a skeleton instance from it when they enter a cell and give it back when they leave, as the pixi-marrow guide does in [Keep instances in a pool](https://pixi-marrow.schmooky.dev/guide/assets/). It is opt-in: without `pool` a symbol keeps the instances it made, as before. It pays when several symbol ids share a skeleton, when a reel set is built again, and when several sets or the game itself use the same skeletons; one set whose ids each have their own skeleton makes as many instances either way.
+  
+  Every pixi-marrow setting stays yours. `new SpinePool({ spine })` takes any `MarrowSpine` option, or a function that picks them per source; a subclass overrides `create()` and `reset()`; and a symbol takes any `SpineInstancePool`, an object with `take(source)` and `give(source, instance)`, so a game can write its own. `createSpine(source, options)` makes one instance the way the library does.
+  
+  **`SpineSymbol`.**
+  
+  - Remove: `SpineSymbol`, `SpineSymbolOptions` and `whenSpineReady` from the main entry. Import `SpineSymbol` from `pixi-reels/spine`. The runtime loads with that subpath, so there is nothing to wait for before the first symbol is made. The main entry no longer imports any Spine code.
+  - Change: `SpineSymbol` takes `assets`, a `MarrowAsset` per symbol id, in place of `skeletonDataMap`. Passing `skeletonDataMap` throws an error that names the new option.
+  - Add: `SpineSymbol.spine`, the skeleton on screen.
+  - Fix: `SpineSymbol` fits its skeleton to the cell from the bounds of its setup pose, and moves it into the cell. It measured its own scaled bounds on every symbol swap, so the size flipped between two values, and the skeleton stayed centred on the cell's top-left corner.
+  
+  **`@pixi-reels/kit`.** Add: the `bzzz` Spine set, `createAssets().spineSet('bzzz')`: nine symbols, each its own skeleton, with a `symbolScale` that fits the two tall ones into a cell. A loaded set now carries `symbolScale` (empty for a set whose art fits as authored). The rigs are used with the leave of the owner of the game and are not under the MIT licence.
+  
+  **`@pixi-reels/kit/spine`.** `freezeAtEnd()` and `settleMoneyFace()` take a `MarrowSpine` and return a `Track`. `GoldCoinSymbol.playWin()` resolves when the coin is recycled mid-flourish instead of never.
+  
+  **Cascades.** Fix: `runCascade()` stops when the reel set is destroyed in the middle of a round. A symbol's exit settles when the symbol is destroyed, and the chain went on to refill reels that no longer existed, which threw from the phase chain on every reel.
+
+### Patch Changes
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a skip press (`skipSpin()`, `slamStop()`, `requestSkip()`) while a MultiWays reshape is migrating a pin no longer throws a `TypeError`; the round lands as it should.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a second `AnimatedSpriteSymbol.playWin()` settles the first call's promise, so a win that lists two cells of one tall symbol no longer hangs `WinPresenter.show()`.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: an error for a renamed v1 name no longer tells you to run `npx pixi-reels-codemod v1-to-v2`. That package is not on npm, so the command fetched whatever anyone published under the name; the error now points at the codemod in the 2.0 migration guide, which runs it from a clone of the repository.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: Hold & Win `enter(seed)` and `activate(cells)` that throw on a bad entry now change nothing. `enter()` locked the coins listed before the bad one, so a retry carried them into the feature and its `feature:end`; `activate()` woke the cells listed before the bad one without reporting them, so a retry skipped them as already active and their `cells:activated` never fired.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: `slamStop()` called from a `spin:reelLanded` listener finishes the round once. The landing that ran the listener finished it again, so `spin:allLanded` and `spin:complete` fired several times and every pin counted several turns for one spin.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a symbol whose `onReelLanded()` throws (a missing landing animation, say) no longer leaves `spin()` pending for good. The throw is reported on the notice channel as `symbol-hook-threw` and the reel lands anyway; it used to escape the landing, and the recovery slam called the same hook again.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a phase step that throws after an asynchronous step no longer leaves its reel halted and `spin()` pending for ever; like a throw from the first step, it logs `phase-chain-threw` and the spin resolves with `wasSkipped: true`.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a `once()` listener runs at most once, even when a listener before it re-emits the same event during dispatch.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: overlapping `playDestroy()`, `playIn()` or `playOut()` calls on one symbol, such as a cascade destroying every cell of a tall symbol, restore its original pivot and position, so it is no longer drawn half a block off in the cells that reuse it.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: `reelSet.speed.addProfile(name, profile)` under the active profile's name now makes the new profile the active one at once (a spin already running finishes on the old one) instead of keeping the old one until the next `setSpeed()`; it fires no `speed:changed`.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a skip press during a cascade's opening spin fast-forwards the whole `runCascade()` chain, every refill landing at once, as the skip docs describe. The first auto-slammed refill counted as a fresh press and ended the chain after one stage with `wasSkipped: true`. A press during the chain still ends it.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a `spin()` promise always settles, and a reel set is never left "spinning" with nothing in flight. Five ways it could hang are gone.
+  
+  - **Autoplay.** `spin()` called from a `spin:complete` (or `spin:allLanded`) listener is a round of its own. The round that had just landed never resolved, and the new one resolved at once with the old round's grid, before its reels moved.
+  - **A listener that throws.** On `spin:start`, `spin()` and `refill()` reject with the listener's error and the set is at rest; it stayed spinning for good, and every later `spin()` threw "Cannot start a new spin while one is in progress". On `spin:complete` or `spin:allLanded`, the promise still resolves and the error reaches whoever landed the round.
+  - **A symbol nobody registered.** `setResult()` throws, and `refill()` and `runCascade()` reject, for a target cell that names an unregistered symbol: `setResult() column 0: symbol 'typo' is not registered`. The id was accepted and failed later inside the reel, where the round could no longer end. A cell a big symbol covers still takes any placeholder, and the column of a held reel is not read.
+  - **A skip with every reel held.** `skipSpin()`, `slamStop()` or an aborted `signal` in the same tick as `spin({ holdReels })` with every reel held ends the round. The same path ends a round whose last reel threw from a `spin:reelLanded` listener.
+  - **A block that does not fit in `refill()`.** A big symbol whose block runs off the board rejects before the round starts, as the JSDoc said. It rejected after, and left the set spinning.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: `SpriteSymbol` art no longer jumps to its native texture size after a win; the pulse swells from the size `resize()` fitted it to, and `stopAnimation()` returns to that size.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a `StaticSpinSymbol` destroyed at rest and then refilled with the same id shows its art again, instead of staying blank until the next spin.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a phase step whose promise rejects is reported on the notice channel as `phase-step-rejected`. It was swallowed without a trace and the round went on as if the step had worked; the round still goes on. A step cancelled through `ctx.signal` stays quiet.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a winner cell listed twice in `refill()` or `runCascade()` (two overlapping wins on one cell) is refilled once, so untouched survivors no longer jump up the reel and slide back; `computeDropOffsets` counts distinct cells.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: the `timeoutMs` watchdog of `spin()` is off once `setResult()` is called. A result that arrived just inside the timeout was rejected with "setResult() was never called" while its reels were still landing.
+
+- [#304](https://github.com/schmooky/pixi-reels/pull/304) [`c5b957f`](https://github.com/schmooky/pixi-reels/commit/c5b957f611a6626c0703ac99cd76dc30ce447b9d) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: a `WinPresenter.show()` that starts while another is running now replaces it cleanly: the old one's `win:end('aborted')` fires before the new `win:start` and the new win keeps its dim, because `abort()` now ends a presentation at once instead of when its in-flight animations settle.
+
 ## 4.4.1
 
 ### Patch Changes
