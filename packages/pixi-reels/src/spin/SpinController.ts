@@ -397,6 +397,8 @@ export class SpinController implements Disposable {
   private _pendingAbortError: Error | null = null;
   /** Removes the active spin's abort listener and clears its watchdog timer. */
   private _spinWatchdogCleanup: (() => void) | null = null;
+  /** The `timeoutMs` timer of the round in flight. `setResult()` clears it. */
+  private _spinTimer: ReturnType<typeof setTimeout> | null = null;
   /** Incremented on each new spin. If a callback sees a stale generation, it no-ops. */
   private _spinGeneration = 0;
   /**
@@ -743,6 +745,7 @@ export class SpinController implements Disposable {
     const decorated = this._coordinateBigSymbols(symbols, visibleCellsForReel);
     this._warnMisalignedBlocks(decorated);
     this._assertRegisteredIds(decorated, 'setResult()', this._heldReels);
+    this._disarmSpinTimeout();
     this._resultSymbols = symbols;
     this._tryBeginStopSequence();
     if (this._skipPending) {
@@ -2952,22 +2955,36 @@ export class SpinController implements Disposable {
     }
 
     if (timeoutMs !== undefined && timeoutMs > 0) {
-      const timer = setTimeout(() => {
+      this._spinTimer = setTimeout(() => {
+        this._spinTimer = null;
         if (generation !== this._spinGeneration) return;
         this._abortSpin(
           new Error(
-            `spin() exceeded its ${timeoutMs}ms watchdog without landing. ` +
-              'setResult() / requestSkip() / slamStop() was never called (most often a ' +
-              'failed or timed-out server request). The reels have been force-stopped.',
+            `spin() exceeded its ${timeoutMs}ms watchdog without a result. ` +
+              'setResult() was never called (most often a failed or timed-out server ' +
+              'request). The reels have been force-stopped.',
           ),
         );
       }, timeoutMs);
-      cleanups.push(() => clearTimeout(timer));
+      cleanups.push(() => this._disarmSpinTimeout());
     }
 
     this._spinWatchdogCleanup = () => {
       for (const c of cleanups) c();
     };
+  }
+
+  /**
+   * Turn the `timeoutMs` watchdog off for this round and leave the abort
+   * signal armed. Called once `setResult()` accepts a result: the watchdog is
+   * there for a result that never comes, and a landing that has its result
+   * takes as long as its stops, teases and bounces take.
+   */
+  private _disarmSpinTimeout(): void {
+    if (this._spinTimer !== null) {
+      clearTimeout(this._spinTimer);
+      this._spinTimer = null;
+    }
   }
 
   private _clearSpinWatchdog(): void {

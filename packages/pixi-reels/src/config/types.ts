@@ -54,10 +54,11 @@ export interface SpinOptions {
   signal?: AbortSignal;
 
   /**
-   * Watchdog ceiling, in milliseconds. If the reels have not landed within
-   * `timeoutMs` of `spin()` starting (i.e. `setResult()` / `requestSkip()` /
-   * `slamStop()` was never called), the `spin()` promise REJECTS and the reels
-   * are force-stopped to a clean grid.
+   * Watchdog ceiling, in milliseconds, for a result that never comes. If
+   * `setResult()` has not been called within `timeoutMs` of `spin()` starting,
+   * and nothing else ended the round, the `spin()` promise REJECTS and the
+   * reels are force-stopped to a clean grid. Once a result is set the watchdog
+   * is off: the landing takes as long as its stops and teases take.
    *
    * Off by default — the engine imposes no timeout. Opt in for defence in depth
    * against an integration whose error path forgets to settle the spin. Values
