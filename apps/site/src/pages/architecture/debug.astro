@@ -60,19 +60,21 @@ const NOTICES: [string, string, string][] = [
   ['error', 'phase-chain-threw', 'spin/SpinController.ts; the engine slams to recover'],
   ['error', 'refill-threw', 'SpinController.ts refill'],
   ['error', 'pin-hook-threw', 'core/ReelSet.ts movePin hooks'],
+  ['error', 'phase-step-rejected', 'spin/phases/steps.ts runStep; a step promise rejected without an abort, and the phase goes on'],
+  ['error', 'symbol-hook-threw', "core/Reel.ts notifyLanded; a symbol's onReelLanded() threw and the reel lands anyway"],
   ['warn', 'destroy-rejected', 'ReelSet.ts destroySymbols'],
   ['warn', 'anticipation-cells-unreachable', 'SpinController.ts; a final curve leg at speed 0'],
   ['warn', 'hw-coin-<anim>-failed', 'board/HoldAndWinBoard.ts'],
   ['warnOnce', 'buffer-clamped', 'core/ReelSetBuilder.ts'],
   ['warnOnce', 'mask-rounded-touching', 'core/maskStrategies.ts'],
-  ['warnOnce', 'mask-silhouette-disjoint', 'core/maskStrategies.ts'],
+  ['warnOnce', 'mask-silhouette-disjoint', 'core/maskStrategies.ts; reels that overlap on the cross axis'],
   ['warnOnce', 'shared-mask-jagged', 'ReelSet.ts _setColumn'],
   ['warnOnce', 'quicken-cascade', 'SpinController.ts; a quicken press in cascade mode becomes a slam'],
   ['warnOnce', 'anticipation-curve-cascade', 'SpinController.ts'],
   ['warnOnce', 'wide-block-misaligned', 'SpinController.ts'],
   ['warnOnce', 'anticipation-drive-budget', 'spin/phases/AnticipationPhase.ts'],
   ['warnOnce', 'profile-step-<phase>-<name>', 'spin/phases/ReelPhase.ts; an unknown step in a speed profile section'],
-  ['info', 'mask-auto-shared', 'ReelSetBuilder.ts; an unmask symbol with a cross gap picked SharedRectMaskStrategy'],
+  ['info', 'mask-auto-shared', "ReelSetBuilder.ts; a curveFocus other than 'reel' picked SharedRectMaskStrategy"],
   ['info', 'warp-skips-unmask', 'ReelSetBuilder.ts'],
 ];
 
@@ -325,8 +327,9 @@ const PLAQUE_OPTS: [string, string][] = [
     Graphics tessellates: scale a set down and 1px lines crawl and corners facet, which
     is exactly what you do not want from a measuring tool. SilkGraphics renders shapes
     as exact signed distance fields, anti-aliased at any scale, with dashes in the
-    shader and one draw call per object. The trade is that pixi-silk 0.1 is WebGL2 only:
-    on WebGPU only the plaque text renders, and headless tests need
+    shader and one draw call per object. The trade is that pixi-silk draws on WebGL2 unless
+    the app turns its WebGPU shader on (<code>enableWebGPU()</code> from <code>pixi-silk/webgpu</code>,
+    before the first draw): without it only the plaque text renders on WebGPU. Headless tests need
     a <code>DOMAdapter</code> canvas without WebGL. The packaging
     follows <code>pixi-reels/spine</code> (ADR 011).
   </Callout>
@@ -442,7 +445,7 @@ const PLAQUE_OPTS: [string, string][] = [
     Two small helpers round out the
     subpath. <code>roundRectPath(g, x, y, w, h, radius = 0)</code> traces a rounded
     rectangle as a closed path with quadratic corners, which exists only because
-    pixi-silk 0.1 cannot dash a <code>rect</code> or <code>roundRect</code> stroke; the
+    pixi-silk cannot dash a <code>rect</code> or <code>roundRect</code> stroke; the
     radius is clamped to half the width and height, and since strokes are centred on the
     line you inset by half the stroke width. ADR 022 says it goes once silk dashes rect
     strokes itself. <code>WinLines</code> draws a payline through one cell per reel, or
