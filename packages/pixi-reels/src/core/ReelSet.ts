@@ -1172,6 +1172,10 @@ export class ReelSet extends Container implements Disposable {
     let wasSkipped = false;
     let skipContext: SkipContext | null = null;
     const onSkip = (info: SkipInfo): void => {
+      // A refill landing at once for a press made before the chain began (in
+      // the opening spin) is that press carried forward, not a new one: the
+      // cascade fast-forwards instead of ending.
+      if (this._spinController.isAutoSlamming) return;
       wasSkipped = true;
       skipContext = skipContextOf(info);
     };

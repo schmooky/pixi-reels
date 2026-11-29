@@ -451,6 +451,8 @@ export class SpinController implements Disposable {
    * alongside the rest of the stage state.
    */
   private _autoSlamRefills = false;
+  /** True while the engine lands a refill at once for an earlier press. See {@link isAutoSlamming}. */
+  private _autoSlamming = false;
 
   constructor(
     reels: Reel[],
@@ -764,7 +766,7 @@ export class SpinController implements Disposable {
       // once". `refill()` reads that flag; so does a later spin of the same
       // round, an `expand()` step. Pressed through the skip machine, so
       // groups and a step's protected tease still have their say.
-      this._pressSkip(false, { mode: 'slam', speed: null, payload: undefined });
+      this._autoSlam(() => this._pressSkip(false, { mode: 'slam', speed: null, payload: undefined }));
     }
   }
 
@@ -949,7 +951,7 @@ export class SpinController implements Disposable {
     // land instantly. `_slam()` sees no active phases, `_resultSymbols` is
     // set, and per-reel placement happens synchronously.
     if (this._autoSlamRefills) {
-      this._slam();
+      this._autoSlam(() => this._slam());
       this._skipStage = 2;
       return resultPromise;
     }
@@ -1672,6 +1674,26 @@ export class SpinController implements Disposable {
     this._applyRoundSideEffects(withSideEffects);
     this._skipStage = 2;
     free();
+  }
+
+  /**
+   * Whether the `skip:requested` being emitted right now is the engine
+   * landing a refill at once for a press made earlier in the round, rather
+   * than a press of its own. `runCascade()` reads it so that a press during
+   * the opening spin fast-forwards the chain instead of ending it.
+   * @internal
+   */
+  get isAutoSlamming(): boolean {
+    return this._autoSlamming;
+  }
+
+  private _autoSlam(land: () => void): void {
+    this._autoSlamming = true;
+    try {
+      land();
+    } finally {
+      this._autoSlamming = false;
+    }
   }
 
   /**
