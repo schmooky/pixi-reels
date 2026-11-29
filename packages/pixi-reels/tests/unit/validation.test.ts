@@ -92,6 +92,59 @@ describe('builder validation', () => {
     }
   });
 
+  describe('rejects nonsense inputs, naming them', () => {
+    function builder(): ReelSetBuilder {
+      return new ReelSetBuilder()
+        .reels(3)
+        .visibleCells(3)
+        .symbolSize(140, 100)
+        .ticker(new FakeTicker() as unknown as Ticker)
+        .symbols((r) => {
+          r.register('a', HeadlessSymbol, {});
+          r.register('tall', HeadlessSymbol, {});
+        });
+    }
+
+    it('a symbolSize that is zero, negative or NaN', () => {
+      expect(() => builder().symbolSize(140, 0).build()).toThrow(
+        /symbolSize\(140, 0\): width and height must be positive numbers/,
+      );
+      expect(() => builder().symbolSize(-140, 100).build()).toThrow(/symbolSize\(-140, 100\)/);
+      expect(() => builder().symbolSize(Number.NaN, 100).build()).toThrow(/symbolSize\(NaN, 100\)/);
+    });
+
+    it('a weight that is negative or NaN, from weights(), randomSymbols() or symbolData()', () => {
+      expect(() => builder().weights({ a: Number.NaN }).build()).toThrow(
+        /weights\(\): 'a' has weight NaN; a weight must be a finite number >= 0/,
+      );
+      expect(() => builder().weights({ a: 5, tall: -1 }).build()).toThrow(/weights\(\): 'tall' has weight -1/);
+      expect(() => builder().randomSymbols({ weights: { a: -2 } }, { reel: 1 }).build()).toThrow(
+        /randomSymbols\(\): 'a' has weight -2/,
+      );
+      expect(() => builder().symbolData({ a: { weight: -3 } }).build()).toThrow(
+        /symbolData\('a'\)\.weight is -3; a weight must be a finite number >= 0/,
+      );
+    });
+
+    it('a size under one cell, or not a whole number of cells', () => {
+      expect(() => builder().symbolData({ tall: { size: { reels: 1, cells: 0 } } }).build()).toThrow(
+        /symbolData\('tall'\)\.size is 1x0; reels and cells must be whole numbers >= 1/,
+      );
+      expect(() => builder().symbolData({ tall: { size: { reels: 0, cells: 2 } } }).build()).toThrow(
+        /symbolData\('tall'\)\.size is 0x2/,
+      );
+      expect(() => builder().symbolData({ tall: { size: { reels: 1, cells: 1.5 } } }).build()).toThrow(
+        /symbolData\('tall'\)\.size is 1x1\.5/,
+      );
+    });
+
+    it('symbolData for an id that is not registered', () => {
+      expect(() => builder().symbolData({ ghost: { zIndex: 2 } }).build()).toThrow(
+        /symbolData\(\) names 'ghost', which is not registered\. Registered ids: a, tall\./,
+      );
+    });
+  });
+
   it('rejects multiways({reelExtent}) + reelExtents([...]) collision', () => {
     expect(() =>
       new ReelSetBuilder()

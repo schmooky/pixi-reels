@@ -44,6 +44,13 @@ function roundedPath(pts: Pt[], radii: number | number[]): string {
 function rectPts(x: number, y: number, w: number, h: number): Pt[] {
   return [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
 }
+/** Reel `k`'s cross span in the default window: every gap between two reels split down its middle. */
+function windowSpan(L: Layout, k: number): [number, number] {
+  const gap = L.xs.length > 1 ? L.xs[1] - L.cross : 0;
+  const x0 = L.xs[k] - (k > 0 ? gap / 2 : 0);
+  const x1 = L.xs[k] + L.cross + (k < L.xs.length - 1 ? gap / 2 : 0);
+  return [x0, x1];
+}
 /** The rectilinear union outline of contiguous reels: leading edge across, trailing edge back. */
 function staircase(L: Layout, ox: number, oy: number): Pt[] {
   const top: Pt[] = [];
@@ -202,10 +209,11 @@ const pillDx = (label: string) => 20 + (7.6 * label.length + 18) / 2;
     There is exactly one mask Graphics per viewport, and it applies to the
     masked container as a whole. Masks are never applied to individual reel
     containers. When this page says "per-reel masking", it means drawing one
-    rectangle per reel into that single Graphics. A PixiJS mask is the union
-    of every filled shape it contains, so the default strategy gets a jagged
-    but rectangular clip, one that follows a pyramid layout exactly, with no
-    shader and no extra draw calls.
+    rectangle per reel into that single Graphics, each reaching the middle of
+    the gap to its neighbour. A PixiJS mask is the union of every filled shape
+    it contains, so the default strategy gets one jagged but rectangular
+    window, one that follows a pyramid layout exactly and cuts nothing at the
+    gaps between reels, with no shader and no extra draw calls.
   </p>
 
   <p>
@@ -263,19 +271,20 @@ const pillDx = (label: string) => 20 + (7.6 * label.length + 18) / 2;
     Figure 2 draws the same small pyramid set eight times, once per
     strategy. The grey strips are the full reels, buffer cells included; the
     shaded shape is what the mask lets through. Compare the first two
-    panels: the per-reel rectangles hug each reel, while the shared rectangle
-    lets the buffer cells of the short outer reels show through. Then look at
+    panels: the default's rectangles follow each reel's two ends and meet in
+    the middle of every gap, while the shared rectangle lets the buffer cells
+    of the short outer reels show through. Then look at
     the last two, which are not shapes of their own but ways of changing or
     combining the others.
   </p>
 
   <Diagram height={448} caption="The same pyramid set (3, 4, 5, 4, 3 cells, one buffer cell per side) under each strategy. The shaded shape is what the mask lets through; the grey strips are the full reels, buffer cells included. The table below has every rule and caveat.">
     {[
-      { i: 0, L: gapped, label: 'Rect', note: 'one rect per reel', shapes: (ox: number, oy: number) => gapped.xs.map((x, k) => roundedPath(rectPts(ox + x, oy + gapped.offsets[k], gapped.cross, gapped.extents[k]), 0)) },
+      { i: 0, L: gapped, label: 'Rect', note: 'the reels as one window', shapes: (ox: number, oy: number) => gapped.xs.map((_, k) => { const [x0, x1] = windowSpan(gapped, k); return roundedPath(rectPts(ox + x0, oy + gapped.offsets[k], x1 - x0, gapped.extents[k]), 0); }) },
       { i: 1, L: gapped, label: 'SharedRect', note: 'one bounding box', shapes: (ox: number, oy: number) => [roundedPath(rectPts(ox, oy, gapped.width, gapped.tallest), 0)] },
       { i: 2, L: gapped, label: "Rounded 'set'", note: 'one rounded union box', shapes: (ox: number, oy: number) => [roundedPath(rectPts(ox, oy, gapped.width, gapped.tallest), 8)] },
       { i: 3, L: gapped, label: "Rounded 'reel'", note: 'each reel rounded', shapes: (ox: number, oy: number) => gapped.xs.map((x, k) => roundedPath(rectPts(ox + x, oy + gapped.offsets[k], gapped.cross, gapped.extents[k]), 5)) },
-      { i: 4, L: uniform, label: "Rounded 'outer'", note: 'union corners only', shapes: (ox: number, oy: number) => uniform.xs.map((x, k) => roundedPath(rectPts(ox + x, oy + uniform.offsets[k], uniform.cross, uniform.extents[k]), k === 0 ? [8, 0, 0, 8] : k === 4 ? [0, 8, 8, 0] : 0)) },
+      { i: 4, L: uniform, label: "Rounded 'outer'", note: 'union corners only', shapes: (ox: number, oy: number) => uniform.xs.map((_, k) => { const [x0, x1] = windowSpan(uniform, k); return roundedPath(rectPts(ox + x0, oy + uniform.offsets[k], x1 - x0, uniform.extents[k]), k === 0 ? [8, 0, 0, 8] : k === 4 ? [0, 8, 8, 0] : 0); }) },
       { i: 5, L: flush, label: 'Silhouette', note: 'staircase outline', shapes: (ox: number, oy: number) => [roundedPath(staircase(flush, ox, oy), 4)] },
       { i: 6, L: gapped, label: 'Path', note: 'fill() then cut()', shapes: (ox: number, oy: number) => [`${roundedPath(rectPts(ox, oy, gapped.width, gapped.tallest), 6)} M ${ox + gapped.width / 2 - 12} ${oy + gapped.tallest / 2} a 12 12 0 1 0 24 0 a 12 12 0 1 0 -24 0 Z`] },
       { i: 7, L: small, label: 'inset + compose', note: 'inset(s, 8) + banner', shapes: (ox: number, oy: number) => [roundedPath(rectPts(ox + 8, oy + 8, small.width - 16, small.tallest - 16), 0), roundedPath(rectPts(ox + small.width + BANNER_GAP, oy + 16, BANNER_W, 40), 4)] },
@@ -307,9 +316,10 @@ const pillDx = (label: string) => 20 + (7.6 * label.length + 18) / 2;
 
   <p>
     In words: <strong>Rect</strong> is the default and draws one rectangle
-    per reel. <strong>SharedRect</strong> draws one box around the whole set,
-    which is what you need when a symbol spans the gap between reels or leans
-    out of its column. <strong>RoundedRect</strong> rounds corners, and its
+    per reel, each reaching the middle of the gap to its neighbour, so the
+    reels read as one window. <strong>SharedRect</strong> draws one box around
+    the whole set, which is what you need when a cell leans out of its column
+    past a shorter reel's end. <strong>RoundedRect</strong> rounds corners, and its
     scope decides which corners: the whole set, each reel, or only the outer
     corners of the union. <strong>Silhouette</strong> traces the staircase
     outline of a pyramid so the rounding follows the steps. <strong>Path</strong> hands you the Graphics and lets you draw anything, including holes. <strong>inset</strong> shrinks or grows another strategy by a margin, and <strong>composeMasks</strong> unions several strategies into one mask,
@@ -328,10 +338,10 @@ const pillDx = (label: string) => 20 + (7.6 * label.length + 18) / 2;
       </thead>
       <tbody>
         {[
-          ['RectMaskStrategy', 'one rect per ctx.rects entry, each inflated on the cross axis by bleed on both sides; with no rects, a single viewport-sized rect', 'the default. No buffer peek past short reels. With a cross gap, a block spanning reels is clipped in the gap.'],
-          ['SharedRectMaskStrategy', 'one bounding rect from origin to width x height, bleed-inflated on the cross axis', 'for blocks across a gap, unmask symbols and curve lean. On pyramids it shows buffer cells past short reels (the pyramid peek, usually behind frame art). bleed ?? 0 guards third-party contexts, otherwise the rect is NaN and clips everything.'],
-          ["RoundedRectMaskStrategy { radius, scope = 'set', corners }", "'set': one rounded union box. 'reel': every reel rect rounded on its own. 'outer': per-reel rects where a corner rounds only if it coincides with a union-box corner (CORNER_EPS 0.5 px)", "throws on a negative or non-finite radius or a non-object corners. 'reel' at gap 0 warns once (mask-rounded-touching) because the seams notch; it warns rather than throws because a MultiWays reshape can legally pass through a touching layout. 'outer' may round nothing on a jagged set. Hold & Win uses corners per cell."],
-          ['SilhouetteMaskStrategy { radius, concaveRadius = radius }', 'the rectilinear union outline of the reel rects: leading main edge in cross order, then the trailing edge back; convex corners get radius, concave corners get concaveRadius', 'needs a zero cross gap. Disjoint reels warn once (mask-silhouette-disjoint) and fall back to RoundedRect scope reel. Duplicate and collinear vertices are dropped (RING_EPS 0.5), so a uniform set yields four corners. Bleed applies only to the two outermost cross edges, with !== 0 so a negative bleed from inset() still applies. Under 3 ring points: a plain rect.'],
+          ['RectMaskStrategy', 'one rect per ctx.rects entry, reaching the middle of the gap to each neighbour; bleed moves only the two outermost cross edges; with no rects, a single viewport-sized rect', "the default. No buffer peek past short reels, and nothing cut at a cross gap. Each reel still clips at its own two ends, so a cell leaning past a short neighbour is cut there. new RoundedRectMaskStrategy({ radius: 0, scope: 'reel' }) clips every reel to its own column, as 4.x did."],
+          ['SharedRectMaskStrategy', 'one bounding rect from origin to width x height, bleed-inflated on the cross axis', 'for curve lean over a jagged set. On pyramids it shows buffer cells past short reels (the pyramid peek, usually behind frame art). bleed ?? 0 guards third-party contexts, otherwise the rect is NaN and clips everything.'],
+          ["RoundedRectMaskStrategy { radius, scope = 'set', corners }", "'set': one rounded union box. 'reel': every reel rect rounded on its own. 'outer': the default's window (gaps closed, bleed on the outer edges) where a corner rounds only if the reel's own box sits on a union-box corner (CORNER_EPS 0.5 px)", "throws on a negative or non-finite radius or a non-object corners. 'reel' at gap 0 warns once (mask-rounded-touching) because the seams notch; it warns rather than throws because a MultiWays reshape can legally pass through a touching layout. 'outer' may round nothing on a jagged set. Hold & Win uses corners per cell."],
+          ['SilhouetteMaskStrategy { radius, concaveRadius = radius }', 'the rectilinear union outline of the reel rects: leading main edge in cross order, then the trailing edge back; convex corners get radius, concave corners get concaveRadius', 'a cross gap is closed down its middle first. Reels that overlap on the cross axis (a negative gap) warn once (mask-silhouette-disjoint) and fall back to RoundedRect scope reel. Duplicate and collinear vertices are dropped (RING_EPS 0.5), so a uniform set yields four corners. Bleed applies only to the two outermost cross edges, with !== 0 so a negative bleed from inset() still applies. Under 3 ring points: a plain rect.'],
           ['PathMaskStrategy(fn)', 'whatever (g, ctx) => void draws; clear() is already handled', 'throws if the argument is not a function. cut() subtracts from the last filled shape, so fill first and cut second or the mask is empty and the board invisible.'],
           ['inset(strategy, px | { top, right, bottom, left })', 'the wrapped strategy, shrunk (positive) or grown (negative); sides are screen sides in every orientation', 'cross-axis inset goes through a negated bleed plus an origin shift; main-axis inset shrinks rect sizes and the box and shifts origin. Mixing the two forms double-counts. A custom strategy that ignores ctx.origin insets in size but not position. Throws inset(): expected a finite number... on bad input.'],
           ['composeMasks(...strategies)', 'the union of every member; drawable members share one Graphics, others get a nested child Graphics cached per host in a WeakMap', 'union only; PixiJS cannot intersect or subtract across strategies. Throws on an empty list. The motivating case is a reel set plus a detached banner or side cell.'],
@@ -362,22 +372,17 @@ const pillDx = (label: string) => 20 + (7.6 * label.length + 18) / 2;
 
   <p>
     Most games never choose a mask. The builder picks one, and it only ever
-    picks between the first two: the per-reel rectangle by default, or the
-    shared rectangle when something would otherwise be clipped. If you called <code>.maskStrategy()</code> yourself, that choice always wins and the
-    rules below are skipped.
+    picks between the first two: the default window, or the shared rectangle
+    when a curve leans cells out of their column. If you called <code>.maskStrategy()</code> yourself, that choice always wins and the
+    rule below is skipped.
   </p>
 
   <p>
-    The first rule looks at your symbols. If any registered symbol is wider
-    than one reel (<code>size.reels</code> greater than 1) or is allowed to
-    escape the mask (<code>unmask: true</code>), and there is a gap between
-    reels, the set gets the shared rectangle. Without a gap there is nothing
-    to clip, so the rule stays quiet; a tall stack within one reel never
-    crosses a column edge, so it does not trigger it either. The second rule
-    looks at curvature. If the curve focus is anything but <code>'reel'</code> and a curve is set, the set gets the shared rectangle too, gap or no gap,
-    because a set-focused curve leans cells out of their own column
-    regardless. Both rules log an info notice named <code>mask-auto-shared</code> saying which reason fired. Otherwise you get
-    the default. The decision is drawn on the <a href="/architecture/builder/">builder page</a>.
+    The rule looks at curvature. If the curve focus is anything but <code>'reel'</code> and a curve is set, the set gets the shared rectangle, gap or no gap,
+    because a set-focused curve leans cells out of their own column, and on a
+    jagged set over a shorter neighbour's end. It logs an info notice named <code>mask-auto-shared</code>. Otherwise you get
+    the default. Blocks wider than a reel and <code>unmask: true</code> symbols
+    need nothing: the default covers the gaps they cross. The decision is drawn on the <a href="/architecture/builder/">builder page</a>.
   </p>
 
   <p>

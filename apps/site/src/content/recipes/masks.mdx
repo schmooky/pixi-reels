@@ -30,7 +30,7 @@ It needs a cross gap above `0`. At gap `0` neighbouring reels share an edge, and
 
 ### Outer corners only
 
-`scope: 'outer'` keeps one rect per reel, as the default mask does, so buffer cells past a short reel stay hidden. It rounds a corner only where it is also a corner of the box around all the reels: the outer pair on the first reel and on the last. The inner edges stay square, so it works at cross gap `0`, where `scope: 'reel'` notches. `corners: { topLeft: true, ... }` limits any scope to the named screen corners.
+`scope: 'outer'` keeps one rect per reel, as the default mask does, so buffer cells past a short reel stay hidden. It rounds a corner only where it is also a corner of the box around all the reels: the outer pair on the first reel and on the last. The inner edges stay square and the gaps between reels are closed, as the default does, so it works at any cross gap, including `0`, where `scope: 'reel'` notches. `corners: { topLeft: true, ... }` limits any scope to the named screen corners.
 
 On a jagged set the corners of the box may not touch any reel, and then nothing is rounded. Use `SilhouetteMaskStrategy` there.
 
@@ -43,7 +43,7 @@ On a jagged set the corners of the box may not touch any reel, and then nothing 
 
 A pyramid has no single rectangle to round. Rounding each reel notches the seams, and rounding the bounding box hides the staircase and shows buffer cells past the short reels. `SilhouetteMaskStrategy` follows the outline of all the reels together and rounds every corner of it. The inward corners, where a short reel meets a taller one, use `concaveRadius`. On a board with no steps it gives a plain rounded rect.
 
-The reels must touch, at cross gap `0`. With a gap the strategy warns and falls back to a rounded rect per reel.
+A cross gap is closed down its middle, as the default mask does, so the outline runs straight across it.
 
 <RecipeDemo code="mask-silhouette-pyramid" />
 

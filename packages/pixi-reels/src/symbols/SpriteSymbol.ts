@@ -27,6 +27,11 @@ export class SpriteSymbol extends ReelSymbol {
   /** Settles the `playWin()` promise of the tween in flight. */
   private _winResolve: (() => void) | null = null;
   private _perspective: PerspectiveCell;
+  /**
+   * The scale `resize()` fitted the sprite to its cell with: the sprite's rest
+   * pose, which a win pulses around and `stopAnimation()` returns to.
+   */
+  private _fitScale = { x: 1, y: 1 };
 
   constructor(options: SpriteSymbolOptions) {
     super();
@@ -77,11 +82,17 @@ export class SpriteSymbol extends ReelSymbol {
     // quad's centre, so it swells in place the same way the sprite does.
     const target = this._perspective.isActive ? this._perspective.mesh : this._sprite;
     if (!target) return;
+    // Pulse around the rest pose, and start from it, so a win that cuts an
+    // earlier one short does not settle on that one's mid-pulse scale. The
+    // sprite rests at its fit to the cell; the mesh at 1, since its corners
+    // carry the projection.
+    const rest = target === this._sprite ? this._fitScale : { x: 1, y: 1 };
+    target.scale.set(rest.x, rest.y);
     return new Promise<void>((resolve) => {
       this._winResolve = resolve;
       this._winTween = this.gsap.to(target.scale, {
-        x: 1.15,
-        y: 1.15,
+        x: rest.x * 1.15,
+        y: rest.y * 1.15,
         duration: 0.15,
         yoyo: true,
         repeat: 1,
@@ -97,13 +108,14 @@ export class SpriteSymbol extends ReelSymbol {
 
   stopAnimation(): void {
     this._killWinTween();
-    this._sprite.scale.set(1, 1);
+    this._sprite.scale.set(this._fitScale.x, this._fitScale.y);
     this._perspective.resetTransform();
   }
 
   resize(width: number, height: number): void {
     this._sprite.width = width;
     this._sprite.height = height;
+    this._fitScale = { x: this._sprite.scale.x, y: this._sprite.scale.y };
   }
 
   protected override onDestroy(): void {

@@ -48,12 +48,12 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@esotericsoftware/spine-pixi-v8": "~4.2.110",
     "@schmooky/zvuk": "^1.14.1",
     "gsap": "^3.15.0",
+    "pixi-marrow": "^0.3.1",
     "pixi-reels": "workspace:*",
-    "pixi-silk": "^0.1.0",
-    "pixi.js": "^8.20.1"
+    "pixi-silk": "^1.4.0",
+    "pixi.js": "^8.23.0"
   },
   "devDependencies": {
     "typescript": "^6.0.3"

@@ -2,8 +2,8 @@ id: symbols-004
 group: symbols
 topic: big-symbols
 question: How do I make a symbol from a Spine skeleton?
-answer: Use `SpineSymbol` (or `SpineReelSymbol`) from `pixi-reels/spine` with a
-  `skeletonDataMap` / `spineMap`.
+answer: Use `SpineReelSymbol` from `pixi-reels/spine` with a `spineMap`, or
+  `SpineSymbol` with `assets`. Both draw with `pixi-marrow`.
 links:
   - label: "Recipe: Big symbols with Spine"
     href: /mechanics/big-symbols/#spine-big-symbols

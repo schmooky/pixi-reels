@@ -1,6 +1,7 @@
 import { Assets, BitmapText, Container, Sprite, type Texture } from 'pixi.js';
 import { SpineReelSymbol, type SpineReelSymbolOptions, type SpineSymbolSource } from 'pixi-reels/spine';
 import { CLOVER_CELL, loadHwClover, type HwCloverArt } from './hwClover.js';
+import { registerSpineAssets } from './registerSpine.js';
 
 /**
  * The clover Hold & Win symbols as Spine 4.2 skeletons, authored by
@@ -32,6 +33,7 @@ export function loadHwCloverSpines(base = '/hw-clover/'): Promise<HwCloverArt> {
   if (!loading) {
     loading = (async () => {
       const art = await loadHwClover(base);
+      await registerSpineAssets();
       const assets: Record<string, string> = { [CLOVER_ATLAS_ALIAS]: `${base}clovers.atlas` };
       for (const id of CLOVER_SPINE_IDS) assets[skeletonAlias(id)] = `${base}spine/${id}.json`;
       for (const [alias, src] of Object.entries(assets)) {
@@ -156,12 +158,12 @@ export class CloverSpineSymbol extends SpineReelSymbol {
     if (!spine || this._dimmed) return;
     this._idling = true;
     const idle = this._idleName();
-    const current = spine.state.getCurrent(0);
-    if (current && current.animation?.name === idle && current.loop) {
-      current.timeScale = 1;
+    const current = this.trackOn(0);
+    if (current && current.animation === idle && current.loop) {
+      current.speed = 1;
       return;
     }
-    spine.state.setAnimation(0, idle, true);
+    this.playOnTrack(0, idle, true);
   }
 
   /** Freeze the idle on its first frame. */
@@ -169,9 +171,9 @@ export class CloverSpineSymbol extends SpineReelSymbol {
     const spine = this.spine;
     if (!spine) return;
     this._idling = false;
-    const entry = spine.state.setAnimation(0, this._idleName(), true);
-    entry.trackTime = 0;
-    entry.timeScale = 0;
+    // A fresh track starts on its first frame; a speed of 0 keeps it there.
+    const entry = this.playOnTrack(0, this._idleName(), true);
+    if (entry) entry.speed = 0;
   }
 
   get isIdling(): boolean {
@@ -183,8 +185,10 @@ export class CloverSpineSymbol extends SpineReelSymbol {
     this._dimmed = dimmed;
     const spine = this.spine;
     if (spine) {
-      const c = dimmed ? 0.42 : 1;
-      spine.skeleton.color.set(c, c + 0.02, c + 0.08, dimmed ? 0.85 : 1);
+      // pixi-marrow has no skeleton color: the tint and the alpha of the
+      // display object do the same to every slot.
+      spine.tint = dimmed ? 0x6b7080 : 0xffffff;
+      spine.alpha = dimmed ? 0.85 : 1;
     }
     if (this._label) this._label.tint = dimmed ? 0x6c7080 : 0xffffff;
     if (dimmed) this.stopIdle();

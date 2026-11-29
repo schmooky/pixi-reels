@@ -249,25 +249,9 @@ export abstract class ReelSymbol implements Disposable {
    */
   async playDestroy(opts?: { delay?: number; signal?: AbortSignal }): Promise<void> {
     const view = this.view;
-    // Capture original transform so pool reuse sees a clean state.
-    const originalPivotX = view.pivot.x;
-    const originalPivotY = view.pivot.y;
-    const originalX = view.x;
-    const originalY = view.y;
-
     // Pivot to bounds-center so the scale collapses around the visual
-    // centre instead of the view's (0,0) corner. and compensate position
-    // so the symbol doesn't visibly jump when the pivot moves.
-    const bounds = view.getLocalBounds();
-    const cx = bounds.x + bounds.width / 2;
-    const cy = bounds.y + bounds.height / 2;
-    // Moving the pivot moves the view by `delta * scale`, not by `delta`: a
-    // container renders a local point at `position + (point - pivot) * scale`.
-    // Scale is 1 on a plain reel, which is why dropping it went unnoticed, but
-    // a curved reel scales every cell and the symbol would jump on destroy.
-    view.pivot.set(cx, cy);
-    view.x = originalX + (cx - originalPivotX) * view.scale.x;
-    view.y = originalY + (cy - originalPivotY) * view.scale.y;
+    // centre, and keep the rest transform so pool reuse sees a clean state.
+    const restorePivot = this._pivotOnCentre();
 
     const delay = opts?.delay ?? 0;
     const signal = opts?.signal;
@@ -280,9 +264,7 @@ export abstract class ReelSymbol implements Disposable {
     // Pre-abort: skip the tween entirely and snap to the destroyed pose.
     if (signal?.aborted) {
       snapDestroyed();
-      view.pivot.set(originalPivotX, originalPivotY);
-      view.x = originalX;
-      view.y = originalY;
+      restorePivot();
       view.scale.set(1, 1);
       view.alpha = 0;
       return;
@@ -315,9 +297,7 @@ export abstract class ReelSymbol implements Disposable {
     // doesn't inherit a stale 0× scale; _replaceSymbol also resets scale
     // explicitly but a defensive restore here makes the destroyed cell
     // observably "ready to be re-skinned" between calls.
-    view.pivot.set(originalPivotX, originalPivotY);
-    view.x = originalX;
-    view.y = originalY;
+    restorePivot();
     view.scale.set(1, 1);
   }
 
@@ -378,23 +358,8 @@ export abstract class ReelSymbol implements Disposable {
     opts?: { delay?: number; signal?: AbortSignal },
   ): Promise<void> {
     const view = this.view;
-    const originalPivotX = view.pivot.x;
-    const originalPivotY = view.pivot.y;
-    const originalX = view.x;
-    const originalY = view.y;
+    const restorePivot = this._pivotOnCentre();
 
-    const bounds = view.getLocalBounds();
-    const cx = bounds.x + bounds.width / 2;
-    const cy = bounds.y + bounds.height / 2;
-    view.pivot.set(cx, cy);
-    view.x = originalX + (cx - originalPivotX) * view.scale.x;
-    view.y = originalY + (cy - originalPivotY) * view.scale.y;
-
-    const restorePivot = (): void => {
-      view.pivot.set(originalPivotX, originalPivotY);
-      view.x = originalX;
-      view.y = originalY;
-    };
     const snapEnd = (): void => {
       if (direction === 'out') {
         view.alpha = 0;
@@ -457,6 +422,53 @@ export abstract class ReelSymbol implements Disposable {
     // resting pose, or pool reuse inherits the shrunken scale.
     view.scale.set(1, 1);
     restorePivot();
+  }
+
+  /** The view's pivot and position at rest, while a presence tween has it pivoted on its centre. */
+  private _restPose: { pivotX: number; pivotY: number; x: number; y: number } | null = null;
+  /** How many `playDestroy` / `playIn` / `playOut` calls are holding `_restPose`. */
+  private _restPoseHolds = 0;
+
+  /**
+   * Pivot the view on its visual centre for `playDestroy` / `playIn` /
+   * `playOut`, so their scale collapses around the art instead of the view's
+   * (0, 0) corner, and return the function that puts the rest pivot and
+   * position back.
+   *
+   * Re-entrant: the first of any overlapping calls captures the rest pose and
+   * the last one to finish restores it. A tall symbol is one instance behind
+   * every cell it covers, so destroying a win that lists all of them runs one
+   * call per cell on it at once. Read per call, the "original" of the second
+   * call was the pivot the first had already moved, and the instance was left
+   * half a block off in every cell that reused it.
+   */
+  private _pivotOnCentre(): () => void {
+    const view = this.view;
+    let rest = this._restPose;
+    if (!rest) {
+      rest = { pivotX: view.pivot.x, pivotY: view.pivot.y, x: view.x, y: view.y };
+      const bounds = view.getLocalBounds();
+      const cx = bounds.x + bounds.width / 2;
+      const cy = bounds.y + bounds.height / 2;
+      // Moving the pivot moves the view by `delta * scale`, not by `delta`: a
+      // container renders a local point at `position + (point - pivot) * scale`.
+      // Scale is 1 on a plain reel, which is why dropping it went unnoticed, but
+      // a curved reel scales every cell and the symbol would jump on destroy.
+      view.pivot.set(cx, cy);
+      view.x = rest.x + (cx - rest.pivotX) * view.scale.x;
+      view.y = rest.y + (cy - rest.pivotY) * view.scale.y;
+      this._restPose = rest;
+    }
+    this._restPoseHolds++;
+    const pose = rest;
+    return () => {
+      this._restPoseHolds--;
+      if (this._restPoseHolds > 0) return;
+      this._restPose = null;
+      view.pivot.set(pose.pivotX, pose.pivotY);
+      view.x = pose.x;
+      view.y = pose.y;
+    };
   }
 
   /**

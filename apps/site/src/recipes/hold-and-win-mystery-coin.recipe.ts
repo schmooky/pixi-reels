@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -36,6 +36,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -50,9 +51,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   // fit the coin at its clean money-face (mini_x) pose
   const scaleFor: Record<string, number> = {};
   {
-    const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    probe.state.setAnimation(0, 'mini_x', true);
-    try { probe.update(0); } catch {}
+    const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    probe.play('mini_x', { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();

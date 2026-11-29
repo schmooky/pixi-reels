@@ -75,12 +75,11 @@ The clip mask comes from a `MaskStrategy`. Two ship with the library:
 
 | Strategy | Clips | Costs you |
 |---|---|---|
-| `RectMaskStrategy` (default) | One rect per reel | A symbol spanning two reels is cut at the gap between them |
+| `RectMaskStrategy` (default) | Each reel at its own two ends; nothing at the gaps between reels | On a pyramid, art that leans past a short reel's end is cut there |
 | `SharedRectMaskStrategy` | One rect over everything | On a pyramid, buffer cells past short reels show (the "pyramid peek") |
 
-The engine picks `SharedRectMaskStrategy` when big or unmasked symbols are
-registered and the gap between reels is non-zero, because per-reel rects would
-visibly cut a block in that case. Override it with
+A block two reels wide draws whole with the default: the mask reaches across
+the gap between the reels it spans. Pass another strategy with
 `.maskStrategy()`.
 
 ```ts
@@ -252,37 +251,15 @@ this.
 
 ## Masks for wide blocks
 
-With a gap between reels, the default per-reel mask leaves that gap
-unmasked. A big symbol's anchor view extends across several reels, and the
-per-reel mask clips it at every gap, which shows as transparent strips
-through the symbol.
+A big symbol's anchor view extends across several reels, and with a gap
+between reels it crosses every gap. The default mask covers those gaps: each
+reel's part of the mask reaches the middle of the gap to its neighbour, so the
+block draws whole, with no strips through it. Art that hangs past its cell
+into a gap draws too.
 
-The engine picks `SharedRectMaskStrategy` on its own when all three hold:
-
-1. At least one registered big symbol is wider than one reel, or any symbol
-   sets `unmask: true`.
-2. The gap between reels is above 0: `symbolGap.x` on a vertical set,
-   `symbolGap.y` on a horizontal one.
-3. No explicit `.maskStrategy(...)` call was made.
-
-It reports the choice on the notice channel, and `.maskStrategy(...)`
-overrides it.
-
-A stack one reel wide (`size: { reels: 1, cells: 3 }`) never crosses a gap,
-so it keeps the per-reel mask. That mask also suits a reel that `setColumn()`
-or `splitSymbol()` makes taller or shorter than the rest. With one shared box,
-the buffer cells past the shorter reels would show. Art that extends past its
-cell into the gap is clipped there. Pass the shared strategy yourself if you
-want one box.
-
-```ts
-import { SharedRectMaskStrategy } from 'pixi-reels';
-
-builder
-  .symbolGap(4, 4)                                  // horizontal gap > 0
-  .maskStrategy(new SharedRectMaskStrategy())       // explicit (or rely on auto-pick)
-  // ...
-```
+The mask still stops at each reel's own two ends, so a reel that
+`setColumn()` or `splitSymbol()` makes taller or shorter than the rest shows
+no buffer cells.
 
 `SharedRectMaskStrategy` draws one rect over the whole set. On a pyramid that
 means the buffer cells past the ends of short reels become visible, the

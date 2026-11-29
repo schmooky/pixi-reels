@@ -58,4 +58,57 @@ describe('destroying a reel set mid-cascade', () => {
     expect(outcome instanceof TypeError ? String(outcome) : 'no TypeError').toBe('no TypeError');
     ticker.destroy();
   });
+
+  it('stops the chain when the set is destroyed while a winner plays its exit', async () => {
+    // A symbol whose exit settles when it is destroyed, as a Spine one-shot
+    // does: the round then has nothing left to refill.
+    class LateExitSymbol extends HeadlessSymbol {
+      private _settleExit: (() => void) | null = null;
+      override playDestroy(): Promise<void> {
+        return new Promise<void>((resolve) => {
+          this._settleExit = resolve;
+        });
+      }
+      protected override onDestroy(): void {
+        this._settleExit?.();
+      }
+    }
+    const ticker = new FakeTicker();
+    const reelSet = new ReelSetBuilder()
+      .reels(3)
+      .visibleCells(3)
+      .symbolSize(50, 50)
+      .symbols((r) => {
+        for (const id of ['a', 'b']) r.register(id, LateExitSymbol, {});
+      })
+      .weights({ a: 1, b: 1 })
+      .tumble({
+        fall: { duration: 0, ease: 'none', cellStagger: 0 },
+        dropIn: { duration: 0, ease: 'none', cellStagger: 0, distance: 'perHole' },
+      })
+      .initialFrame([{ visible: ['a', 'a', 'a'] }, { visible: ['a', 'a', 'a'] }, { visible: ['a', 'a', 'a'] }])
+      .ticker(ticker as unknown as Ticker)
+      .build();
+
+    let destroying!: () => void;
+    const inDestroy = new Promise<void>((r) => { destroying = r; });
+    let asked = 0;
+    reelSet.events.on('cascade:destroy:start', () => destroying());
+    const round = reelSet.runCascade({
+      pauseAfterDestroyMs: 0,
+      detectWinners: () => [{ reel: 0, cell: 0 }],
+      nextGrid: (prev) => {
+        asked += 1;
+        return prev.map((reel) => ({ visible: [...reel] }));
+      },
+    });
+    const settled = round.then(() => 'resolved', (e: unknown) => e);
+    await inDestroy;
+
+    reelSet.destroy();
+    const outcome = await Promise.race([settled, new Promise((r) => setTimeout(() => r('hung'), 300))]);
+    expect(outcome).toBe('resolved');
+    expect(asked).toBe(0);
+    ticker.destroy();
+  });
 });

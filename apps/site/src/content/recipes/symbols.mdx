@@ -25,6 +25,65 @@ Each symbol tier is one Spine skeleton, and each id in the tier is a skin of it.
 
 <AssetCredit studio="Thunderkick" />
 
+<a id="spine-pool-shared"></a>
+
+### Shared Spine instances
+
+A `SpineReelSymbol` makes its own skeleton instances and keeps them. Hand every registration one `SpinePool` and the symbols share: a symbol takes an instance when it enters a cell and gives it back when it leaves. It is the pool of the pixi-marrow guide, [Keep instances in a pool](https://pixi-marrow.schmooky.dev/guide/assets/), ready made.
+
+```ts
+import { SpinePool, SpineReelSymbol } from 'pixi-reels/spine';
+
+const pool = new SpinePool({ spine: { ticker: app.ticker } });
+builder.symbols((r) => {
+  for (const id of ids) r.register(id, SpineReelSymbol, { spineMap, pool });
+});
+```
+
+The game can draw from the same pool. Here each wild that lands sends a copy of itself off the board: `pool.take(source)`, a flight, `pool.give(source, copy)`.
+
+<RecipeDemo code="spine-pool-shared" height={560} />
+
+The symbols in these three demos are the rigs of the slot game Bzzz, the ones the pixi-marrow docs show. They are here with the leave of the owner of the game and are not under the MIT licence of the code: do not use them in another project.
+
+What a pool changes is how many instances get made. Counted on a 5x3 set with eight symbol ids, 20 rounds a set, random results, three runs:
+
+| Set-up | No pool | Shared pool |
+|---|---|---|
+| One set, each id its own skeleton | 60 to 65 | 57 to 61 |
+| One set, eight ids on one skeleton | 58 to 66 | 25 |
+| The same set built three times in a row | 178 to 180 | 66 to 70 |
+| Three sets on screen, eight skeletons | 179 to 187 | 135 to 140 |
+| Three sets on screen, one skeleton | 183 to 184 | 75 |
+
+A single set whose ids each have their own skeleton gains nothing: the engine already recycles symbols per id, and each keeps its instance. A pool pays when several ids share a skeleton (the coin tiers of a Hold & Win game), when a set is torn down and built again (a feature board, a new orientation), and when several sets or the game itself use the same skeletons.
+
+The pool is opt-in, and it is yours. The game creates it, decides who shares it, and calls `pool.destroy()` when the sets that use it are gone.
+
+<a id="spine-pool-tuned"></a>
+
+### Tune the pool
+
+The pool creates the instances, so pixi-marrow's settings are the pool's to pass on. Nothing of pixi-marrow is out of reach:
+
+- `spine` takes any `MarrowSpine` option: `ticker`, `renderMode`, `perf`, `bake`, `idleCache`, `offscreen`, `updateRate`, `lod`, `skinning`, `instancing`, `tightMesh`, `occlusion`. A function picks them per source.
+- `maxIdle` is how many instances of one source may wait. Default 20.
+- A subclass overrides `reset()`, which puts a returned instance back to what the next taker expects, and `create()`, which makes one.
+
+In this demo the bee and the wild keep every frame, and the cards and the flowers update 30 times a second. The plaque reads the settings back from the skeletons on screen.
+
+<RecipeDemo code="spine-pool-tuned" height={560} />
+
+<a id="spine-pool-own"></a>
+
+### A pool of your own
+
+A symbol asks two methods of its pool, `take(source)` and `give(source, instance)`, and nothing else. Any object with them is a pool, so you can leave `SpinePool` out. This one is written in the recipe: it makes its instances before the first spin, which `SpinePool` does not do. Copy it and change it.
+
+`give` has one duty: leave the instance off the display list, stopped, in its setup pose and not updating itself. The next `take` hands it to another symbol as it is.
+
+<RecipeDemo code="spine-pool-own" height={560} />
+
 ## After the reels land
 
 <a id="paylines-custom-animation"></a>

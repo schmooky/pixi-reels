@@ -88,7 +88,12 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 /** Seed one coin and start a wave on the other three cells. */
 function startWave(board: HoldAndWinBoard<{ value: number }>) {
   board.enter([coin(A)]);
-  return board.respin([coin(B)]);
+  const wave = board.respin([coin(B)]);
+  // A test that tears the board down mid-wave gets the wave's AbortError.
+  wave.catch((e: Error) => {
+    if (e.name !== 'AbortError') throw e;
+  });
+  return wave;
 }
 
 describe("HoldAndWinBoard.skip({ mode: 'quicken' })", () => {

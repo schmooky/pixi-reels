@@ -20,7 +20,7 @@ export interface RecipeAssets {
   prototypeAtlas(): Promise<PrototypeTextureSet>;
   /** The generic slot set: eleven flat stickers for `StickerSymbol`. */
   genericSymbols(): Promise<GenericSymbolSet>;
-  /** A bundled Spine symbol set (`generated`, `thunderkick`, `cascade`) with its `spineMap`. */
+  /** A bundled Spine symbol set (`generated`, `thunderkick`, `cascade`, `bzzz`) with its `spineMap`. */
   spineSet<I extends SpineSetId>(id: I): Promise<LoadedSpineSet<I>>;
   /** The sprite-based Hold & Win sheets (Supercharged Diamonds 3 art). */
   holdAndWinSprites(): Promise<HoldAndWinSprites>;
@@ -52,4 +52,5 @@ const SPINE_SET_DIRS: Record<SpineSetId, string> = {
   generated: 'generated-symbols',
   thunderkick: 'thunderkick-spine',
   cascade: 'cascade-spine',
+  bzzz: 'bzzz-spine',
 };

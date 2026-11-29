@@ -22,7 +22,7 @@ import {
 } from 'pixi-reels';
 import { SpineReelSymbol, type SpineReelSymbolOptions } from 'pixi-reels/spine';
 import { getAsset as getAssetFromIDB } from './db.js';
-import { loadStudioSpine, newRunId, studioEventsToEngineOverrides } from './spine.js';
+import { loadStudioSpine, studioEventsToEngineOverrides } from './spine.js';
 import type { StudioConfig, StoredAsset, SymbolConfig } from './types.js';
 
 /** Asset resolver function. Default = IndexedDB lookup. The share
@@ -67,7 +67,6 @@ export async function applyStudioConfig(
   const userSymbols: Record<string, UserSymbolBinding> = {};
   const userSymbolData: Record<string, { unmask?: boolean }> = {};
   const blobUrls: string[] = [];
-  const runId = newRunId();
 
   for (const symbol of config.symbols) {
     if (symbol.unmask) {
@@ -99,16 +98,11 @@ export async function applyStudioConfig(
         } satisfies AnimatedSpriteSymbolOptions,
       };
     } else if (symbol.type === 'spine') {
-      const { skeletonAlias, atlasAlias, blobUrls: spineUrls } = await loadStudioSpine(
-        symbol,
-        runId,
-        getAsset,
-      );
-      blobUrls.push(...spineUrls);
+      const asset = await loadStudioSpine(symbol, getAsset);
 
       const overrides = studioEventsToEngineOverrides(symbol.events);
       const options: SpineReelSymbolOptions = {
-        spineMap: { [symbol.id]: { skeleton: skeletonAlias, atlas: atlasAlias } },
+        spineMap: { [symbol.id]: { asset } },
         // Apply user-picked names as the engine defaults so every method
         // (playWin, playBlur, ...) targets the right animation without
         // per-symbol-id overrides.

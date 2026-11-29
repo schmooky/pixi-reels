@@ -466,10 +466,9 @@ function SymbolRow({
 
 /**
  * Inline scale tuner for spine symbols. The auto-fit value computed at
- * save time is a *starting point*. Spine v8's `getBounds` consistently
- * under-reports the visible mesh extent (often by 2-3×) so the user
- * typically needs to nudge. Pressing the buttons updates the config;
- * the next Run picks it up.
+ * save time is a *starting point*: it fits what the skeleton draws at its
+ * idle pose into a reference box, not into the user's cell. Pressing the
+ * buttons updates the config; the next Run picks it up.
  */
 function ScaleStepper({
   value,

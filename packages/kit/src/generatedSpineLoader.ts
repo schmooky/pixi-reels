@@ -1,4 +1,5 @@
 import { Assets } from 'pixi.js';
+import { registerSpineAssets } from './registerSpine.js';
 
 /**
  * Loads the bun-generated 10-symbol spine bundle from
@@ -36,6 +37,7 @@ export async function loadGeneratedSpines(basePath: string = DEFAULT_BASE): Prom
   const cached = loaded.get(basePath);
   if (cached) return cached;
   const work = (async () => {
+    await registerSpineAssets();
     await Assets.load({ alias: GENERATED_ATLAS_ALIAS, src: `${basePath}symbols.atlas` });
     for (const name of GENERATED_SPINE_NAMES) {
       await Assets.load({ alias: name, src: `${basePath}${name}.json` });

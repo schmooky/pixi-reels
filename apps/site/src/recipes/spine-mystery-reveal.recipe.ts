@@ -1,5 +1,5 @@
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine } from 'pixi-marrow';
 import {
   prewarmSpinTextures,
   ReelSetBuilder,
@@ -135,7 +135,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       const sym = reelSet.getReel(c.reel).getSymbolAt(c.cell);
       if (!sym) continue;
 
-      const bush = Spine.from({
+      const bush = MarrowSpine.from({
         skeleton: spineMap.mystery.skeleton,
         atlas: spineMap.mystery.atlas,
       });
@@ -143,7 +143,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       const pos = overlayLayer.toLocal(sym.view.getGlobalPosition());
       bush.position.set(pos.x + CELL_W / 2, pos.y + CELL_H / 2);
       overlayLayer.addChild(bush);
-      bush.state.setAnimation(0, 'revealWin', false);
+      const reveal = bush.play('revealWin');
       bush.update(0);
 
       // The bush fully covers the tile until its `explode` event (0.83s), so
@@ -151,10 +151,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       // leaves, the real symbol is already underneath.
       sym.activate(target);
 
-      bush.state.addListener({
-        complete: () => {
-          if (!bush.destroyed) bush.destroy();
-        },
+      // Played to its end, or cut short by the cleanup that destroys the layer.
+      void reveal.finished.then(() => {
+        if (!bush.destroyed) bush.destroy();
       });
     }
   });

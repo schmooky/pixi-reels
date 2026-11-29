@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { CARD_DECK, ReelSetBuilder, SpeedPresets, SpinTextureCache, StaticSpinSymbol } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
 import { tapToSpin, StickerSymbol, createAssets } from '@pixi-reels/kit';
@@ -38,11 +38,12 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   const SPINE_MAP = { [MYSTERY]: { skeleton: 'hw-collector', atlas: 'hw-atlas' } };
-  const probe = Spine.from({ skeleton: 'hw-collector', atlas: 'hw-atlas' });
-  if (probe.skeleton.data.findAnimation('idle_counter')) probe.state.setAnimation(0, 'idle_counter', true);
-  try { probe.update(0); } catch {}
+  const probe = MarrowSpine.from({ skeleton: 'hw-collector', atlas: 'hw-atlas' });
+  if (probe.info.animations.some((a) => a.name === 'idle_counter')) probe.play('idle_counter', { loop: true });
+  probe.update(0);
   const pb = probe.getLocalBounds();
   const MYSTERY_SCALE = (SIZE - 6) / Math.max(1, pb.width, pb.height);
   probe.destroy();

@@ -1,7 +1,7 @@
 /**
  * The mask primitives beyond the rectangle: rounded reel/set boxes, the
  * rectilinear silhouette of a jagged set, the path escape hatch, and the
- * inset / compose decorators. Plus the `RectMaskStrategy` curve-bleed fix.
+ * inset / compose decorators. Plus how `RectMaskStrategy` takes curve bleed.
  *
  * Geometry is read back off the Graphics context rather than rendered: a
  * `fill()` instruction carries the path that produced it, so the exact rects
@@ -232,7 +232,7 @@ describe("RoundedRectMaskStrategy scope 'outer' and corners", () => {
     expect(drawn.every((d) => d.kind === 'rect')).toBe(true);
   });
 
-  it("scope 'outer' inflates on the CROSS axis only, like the other scopes", () => {
+  it("scope 'outer' moves only the two outer edges for curve bleed, on the CROSS axis", () => {
     const drawn = shapes(
       new RoundedRectMaskStrategy({ radius: 16, scope: 'outer' }).build(uniformCtx({ bleed: 20 })),
     );
@@ -240,11 +240,12 @@ describe("RoundedRectMaskStrategy scope 'outer' and corners", () => {
       kind: 'roundShape',
       points: [
         { x: -20, y: 0, radius: 16 },
-        { x: 120, y: 0, radius: 0 },
-        { x: 120, y: 300, radius: 0 },
+        { x: 100, y: 0, radius: 0 },
+        { x: 100, y: 300, radius: 0 },
         { x: -20, y: 300, radius: 16 },
       ],
     });
+    expect(drawn[1]).toEqual({ kind: 'rect', x: 100, y: 0, width: 100, height: 300 });
   });
 
   it('corners rounds only the named screen corner of a single cell', () => {
@@ -455,7 +456,7 @@ describe('SilhouetteMaskStrategy', () => {
     expect(ring.points.map((p) => p.y)).toEqual([0, 0, 300, 300]);
   });
 
-  it('falls back to per-reel rounded rects when a cross gap makes the union disjoint', () => {
+  it('closes a cross gap down its middle and draws one outline across it', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const ctx = uniformCtx({
       rects: [
@@ -464,9 +465,28 @@ describe('SilhouetteMaskStrategy', () => {
       ],
     });
     const drawn = shapes(new SilhouetteMaskStrategy({ radius: 10 }).build(ctx));
+    expect(drawn).toHaveLength(1);
+    expect((drawn[0] as DrawnRing).points.map((p) => [p.x, p.y])).toEqual([
+      [0, 0],
+      [190, 0],
+      [190, 300],
+      [0, 300],
+    ]);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('falls back to per-reel rounded rects when reels overlap on the cross axis', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const ctx = uniformCtx({
+      rects: [
+        { x: 0, y: 0, width: 110, height: 300 },
+        { x: 100, y: 0, width: 110, height: 300 },
+      ],
+    });
+    const drawn = shapes(new SilhouetteMaskStrategy({ radius: 10 }).build(ctx));
     expect(drawn.every((d) => d.kind === 'roundRect')).toBe(true);
     expect(drawn).toHaveLength(2);
-    expect(warn.mock.calls[0][0]).toContain('cross gap');
+    expect(warn.mock.calls[0][0]).toContain('overlap');
   });
 
   it('update() clears before redrawing, so a reshape does not stack rings', () => {
@@ -497,9 +517,13 @@ describe('PathMaskStrategy', () => {
 });
 
 describe('inset', () => {
-  it('shrinks a rect-based strategy on all four sides', () => {
+  it('insets the outer edges of the default mask, not the seams between reels', () => {
     const g = inset(new RectMaskStrategy(), 5).build(uniformCtx());
-    expect(shapes(g)[1]).toEqual({ kind: 'rect', x: 105, y: 5, width: 90, height: 290 });
+    expect(shapes(g)).toEqual([
+      { kind: 'rect', x: 5, y: 5, width: 95, height: 290 },
+      { kind: 'rect', x: 100, y: 5, width: 100, height: 290 },
+      { kind: 'rect', x: 200, y: 5, width: 95, height: 290 },
+    ]);
   });
 
   it('moves as well as resizes a strategy that draws from the viewport box', () => {
@@ -549,9 +573,15 @@ describe('inset', () => {
       expect(shapes(g)).toEqual([{ kind: 'rect', x: 10, y: 0, width: 288, height: 300 }]);
     });
 
-    it('applies the same cross trim to every reel of a per-reel strategy', () => {
+    it('trims the outer sides of the default mask and leaves it one window', () => {
+      // Symmetric half through bleed (-6) on the outer edges, the remainder a
+      // +4 shift of the whole window: [10, 298], with no slit between reels.
       const g = inset(new RectMaskStrategy(), { left: 10, right: 2 }).build(uniformCtx());
-      expect(shapes(g)[1]).toEqual({ kind: 'rect', x: 110, y: 0, width: 88, height: 300 });
+      expect(shapes(g)).toEqual([
+        { kind: 'rect', x: 10, y: 0, width: 94, height: 300 },
+        { kind: 'rect', x: 104, y: 0, width: 100, height: 300 },
+        { kind: 'rect', x: 204, y: 0, width: 94, height: 300 },
+      ]);
     });
 
     it('reads the sides as screen sides on a horizontal set', () => {
@@ -633,10 +663,11 @@ describe('composeMasks', () => {
 });
 
 describe('RectMaskStrategy curve bleed', () => {
-  it('inflates every reel rect on the cross axis (it used to ignore bleed)', () => {
+  it('pushes the bleed onto the two outer cross edges, where the overhang leaves the board', () => {
     const drawn = shapes(new RectMaskStrategy().build(uniformCtx({ bleed: 12 })));
-    expect(drawn[0]).toEqual({ kind: 'rect', x: -12, y: 0, width: 124, height: 300 });
-    expect(drawn[2]).toEqual({ kind: 'rect', x: 188, y: 0, width: 124, height: 300 });
+    expect(drawn[0]).toEqual({ kind: 'rect', x: -12, y: 0, width: 112, height: 300 });
+    expect(drawn[1]).toEqual({ kind: 'rect', x: 100, y: 0, width: 100, height: 300 });
+    expect(drawn[2]).toEqual({ kind: 'rect', x: 200, y: 0, width: 112, height: 300 });
   });
 
   it('leaves the MAIN axis alone, so buffer cells stay hidden', () => {

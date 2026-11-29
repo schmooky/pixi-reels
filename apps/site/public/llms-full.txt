@@ -1,6 +1,6 @@
 # pixi-reels
 
-pixi-reels 4.4.0 is a reel engine for PixiJS v8.
+pixi-reels 4.4.1 is a reel engine for PixiJS v8.
 It ships reel-only primitives. Win math, paytable math, RNG, and audio live in consumer code.
 This file inlines every guide, API page, recipe (with source) and answered FAQ entry for offline LLM context.
 The index alone, one line per page, is https://pixi-reels.schmooky.dev/llms.txt.
@@ -261,12 +261,11 @@ The clip mask comes from a `MaskStrategy`. Two ship with the library:
 
 | Strategy | Clips | Costs you |
 |---|---|---|
-| `RectMaskStrategy` (default) | One rect per reel | A symbol spanning two reels is cut at the gap between them |
+| `RectMaskStrategy` (default) | Each reel at its own two ends; nothing at the gaps between reels | On a pyramid, art that leans past a short reel's end is cut there |
 | `SharedRectMaskStrategy` | One rect over everything | On a pyramid, buffer cells past short reels show (the "pyramid peek") |
 
-The engine picks `SharedRectMaskStrategy` when big or unmasked symbols are
-registered and the gap between reels is non-zero, because per-reel rects would
-visibly cut a block in that case. Override it with
+A block two reels wide draws whole with the default: the mask reaches across
+the gap between the reels it spans. Pass another strategy with
 `.maskStrategy()`.
 
 ```ts
@@ -420,37 +419,15 @@ this.
 
 #### Masks for wide blocks
 
-With a gap between reels, the default per-reel mask leaves that gap
-unmasked. A big symbol's anchor view extends across several reels, and the
-per-reel mask clips it at every gap, which shows as transparent strips
-through the symbol.
+A big symbol's anchor view extends across several reels, and with a gap
+between reels it crosses every gap. The default mask covers those gaps: each
+reel's part of the mask reaches the middle of the gap to its neighbour, so the
+block draws whole, with no strips through it. Art that hangs past its cell
+into a gap draws too.
 
-The engine picks `SharedRectMaskStrategy` on its own when all three hold:
-
-1. At least one registered big symbol is wider than one reel, or any symbol
-   sets `unmask: true`.
-2. The gap between reels is above 0: `symbolGap.x` on a vertical set,
-   `symbolGap.y` on a horizontal one.
-3. No explicit `.maskStrategy(...)` call was made.
-
-It reports the choice on the notice channel, and `.maskStrategy(...)`
-overrides it.
-
-A stack one reel wide (`size: { reels: 1, cells: 3 }`) never crosses a gap,
-so it keeps the per-reel mask. That mask also suits a reel that `setColumn()`
-or `splitSymbol()` makes taller or shorter than the rest. With one shared box,
-the buffer cells past the shorter reels would show. Art that extends past its
-cell into the gap is clipped there. Pass the shared strategy yourself if you
-want one box.
-
-```ts
-import { SharedRectMaskStrategy } from 'pixi-reels';
-
-builder
-  .symbolGap(4, 4)                                  // horizontal gap > 0
-  .maskStrategy(new SharedRectMaskStrategy())       // explicit (or rely on auto-pick)
-  // ...
-```
+The mask still stops at each reel's own two ends, so a reel that
+`setColumn()` or `splitSymbol()` makes taller or shorter than the rest shows
+no buffer cells.
 
 `SharedRectMaskStrategy` draws one rect over the whole set. On a pyramid that
 means the buffer cells past the ends of short reels become visible, the
@@ -1258,7 +1235,7 @@ await reelSet.spotlight.cycle(
     displayDuration: 1000,   // ms per line. Default 2000
     gapDuration: 300,        // ms between lines
     cycles: 1,
-    dimAmount: 0.3,          // losers fade to 30%
+    dimAmount: 0.3,          // 30 percent black over the losers
   },
 );
 ```
@@ -2532,7 +2509,7 @@ Live demo (mask-rounded-reels): https://pixi-reels.schmooky.dev/mechanics/masks/
 
 ##### Outer corners only
 
-`scope: 'outer'` keeps one rect per reel, as the default mask does, so buffer cells past a short reel stay hidden. It rounds a corner only where it is also a corner of the box around all the reels: the outer pair on the first reel and on the last. The inner edges stay square, so it works at cross gap `0`, where `scope: 'reel'` notches. `corners: { topLeft: true, ... }` limits any scope to the named screen corners.
+`scope: 'outer'` keeps one rect per reel, as the default mask does, so buffer cells past a short reel stay hidden. It rounds a corner only where it is also a corner of the box around all the reels: the outer pair on the first reel and on the last. The inner edges stay square and the gaps between reels are closed, as the default does, so it works at any cross gap, including `0`, where `scope: 'reel'` notches. `corners: { topLeft: true, ... }` limits any scope to the named screen corners.
 
 On a jagged set the corners of the box may not touch any reel, and then nothing is rounded. Use `SilhouetteMaskStrategy` there.
 
@@ -2542,7 +2519,7 @@ Live demo (mask-outer-corners): https://pixi-reels.schmooky.dev/mechanics/masks/
 
 A pyramid has no single rectangle to round. Rounding each reel notches the seams, and rounding the bounding box hides the staircase and shows buffer cells past the short reels. `SilhouetteMaskStrategy` follows the outline of all the reels together and rounds every corner of it. The inward corners, where a short reel meets a taller one, use `concaveRadius`. On a board with no steps it gives a plain rounded rect.
 
-The reels must touch, at cross gap `0`. With a gap the strategy warns and falls back to a rounded rect per reel.
+A cross gap is closed down its middle, as the default mask does, so the outline runs straight across it.
 
 Live demo (mask-silhouette-pyramid): https://pixi-reels.schmooky.dev/mechanics/masks/#rounding-a-jagged-board
 
@@ -3994,7 +3971,7 @@ the abstract base class is there for your own.
 |---|---|
 | `SpriteSymbol` | Static images. One texture per id. |
 | `AnimatedSpriteSymbol` | Sprite-sheet animation loops. |
-| `SpineSymbol` | Skeletal animation via `@esotericsoftware/spine-pixi-v8`. |
+| `SpineReelSymbol` | Skeletal animation, drawn by `pixi-marrow`. From `pixi-reels/spine`. |
 | `ReelSymbol` (abstract) | Your own drawing. |
 
 #### Register
@@ -4117,6 +4094,59 @@ Live demo (texture-atlas-symbols): https://pixi-reels.schmooky.dev/mechanics/sym
 Each symbol tier is one Spine skeleton, and each id in the tier is a skin of it. The board is a gapless 3-4-4-4-4-3 grid. The skeletons are wrapped in `StaticSpinSymbol`, so the reels spin on blurred snapshots and no skeleton runs mid-spin.
 
 Live demo (spine-skins-3-4-4-4-4-3): https://pixi-reels.schmooky.dev/mechanics/symbols/#multi-skin-spine-tiers-on-a-compact-grid
+
+##### Shared Spine instances
+
+A `SpineReelSymbol` makes its own skeleton instances and keeps them. Hand every registration one `SpinePool` and the symbols share: a symbol takes an instance when it enters a cell and gives it back when it leaves. It is the pool of the pixi-marrow guide, [Keep instances in a pool](https://pixi-marrow.schmooky.dev/guide/assets/), ready made.
+
+```ts
+import { SpinePool, SpineReelSymbol } from 'pixi-reels/spine';
+
+const pool = new SpinePool({ spine: { ticker: app.ticker } });
+builder.symbols((r) => {
+  for (const id of ids) r.register(id, SpineReelSymbol, { spineMap, pool });
+});
+```
+
+The game can draw from the same pool. Here each wild that lands sends a copy of itself off the board: `pool.take(source)`, a flight, `pool.give(source, copy)`.
+
+Live demo (spine-pool-shared): https://pixi-reels.schmooky.dev/mechanics/symbols/#spine-pool-shared
+
+The symbols in these three demos are the rigs of the slot game Bzzz, the ones the pixi-marrow docs show. They are here with the leave of the owner of the game and are not under the MIT licence of the code: do not use them in another project.
+
+What a pool changes is how many instances get made. Counted on a 5x3 set with eight symbol ids, 20 rounds a set, random results, three runs:
+
+| Set-up | No pool | Shared pool |
+|---|---|---|
+| One set, each id its own skeleton | 60 to 65 | 57 to 61 |
+| One set, eight ids on one skeleton | 58 to 66 | 25 |
+| The same set built three times in a row | 178 to 180 | 66 to 70 |
+| Three sets on screen, eight skeletons | 179 to 187 | 135 to 140 |
+| Three sets on screen, one skeleton | 183 to 184 | 75 |
+
+A single set whose ids each have their own skeleton gains nothing: the engine already recycles symbols per id, and each keeps its instance. A pool pays when several ids share a skeleton (the coin tiers of a Hold & Win game), when a set is torn down and built again (a feature board, a new orientation), and when several sets or the game itself use the same skeletons.
+
+The pool is opt-in, and it is yours. The game creates it, decides who shares it, and calls `pool.destroy()` when the sets that use it are gone.
+
+##### Tune the pool
+
+The pool creates the instances, so pixi-marrow's settings are the pool's to pass on. Nothing of pixi-marrow is out of reach:
+
+- `spine` takes any `MarrowSpine` option: `ticker`, `renderMode`, `perf`, `bake`, `idleCache`, `offscreen`, `updateRate`, `lod`, `skinning`, `instancing`, `tightMesh`, `occlusion`. A function picks them per source.
+- `maxIdle` is how many instances of one source may wait. Default 20.
+- A subclass overrides `reset()`, which puts a returned instance back to what the next taker expects, and `create()`, which makes one.
+
+In this demo the bee and the wild keep every frame, and the cards and the flowers update 30 times a second. The plaque reads the settings back from the skeletons on screen.
+
+Live demo (spine-pool-tuned): https://pixi-reels.schmooky.dev/mechanics/symbols/#spine-pool-tuned
+
+##### A pool of your own
+
+A symbol asks two methods of its pool, `take(source)` and `give(source, instance)`, and nothing else. Any object with them is a pool, so you can leave `SpinePool` out. This one is written in the recipe: it makes its instances before the first spin, which `SpinePool` does not do. Copy it and change it.
+
+`give` has one duty: leave the instance off the display list, stopped, in its setup pose and not updating itself. The next `take` hands it to another symbol as it is.
+
+Live demo (spine-pool-own): https://pixi-reels.schmooky.dev/mechanics/symbols/#spine-pool-own
 
 #### After the reels land
 
@@ -4287,7 +4317,7 @@ The built-in `SpineSymbol` sets its `idle` and `win` tracks internally. A
 walking wild needs a small subclass that exposes track control:
 
 ```ts
-import { SpineSymbol, type SpineSymbolOptions } from 'pixi-reels';
+import { SpineSymbol, type SpineSymbolOptions } from 'pixi-reels/spine';
 
 export class WalkingSpineSymbol extends SpineSymbol {
   constructor(options: SpineSymbolOptions) {
@@ -4296,10 +4326,10 @@ export class WalkingSpineSymbol extends SpineSymbol {
 
   /** Publicly swap the current animation track. */
   setAnimation(name: string, loop = true): void {
-    const spine = (this as any)._spine;
+    const spine = this.spine;
     if (!spine) return;
-    if (!spine.skeleton.data.findAnimation(name)) return;
-    spine.state.setAnimation(0, name, loop);
+    if (!spine.info.animations.some((a) => a.name === name)) return;
+    spine.play(name, { loop });
   }
 }
 ```
@@ -4938,15 +4968,15 @@ pixi-reels is a reel engine for a PixiJS v8 app. You add it to the stage like an
 #### You need
 
 - Node 20 or newer, and pnpm, npm or yarn
-- A PixiJS v8 app. The engine runs off `app.ticker`
-- For Spine symbols, `@esotericsoftware/spine-pixi-v8` as well
+- A PixiJS app on 8.23 or newer. The engine runs off `app.ticker`
+- For Spine symbols, `pixi-marrow` as well
 
 #### Install
 
 ```bash
 pnpm add pixi-reels pixi.js gsap
 # only if you want Spine symbols
-pnpm add @esotericsoftware/spine-pixi-v8
+pnpm add pixi-marrow
 ```
 
 #### Boot Pixi, build a ReelSet
@@ -7876,9 +7906,339 @@ Or set `stopDelay` on each profile, which is what the wave reads now.
 - `DebugPlaque`: the readout plate every panel and every recipe label uses.
 - `__PIXI_REELS_DEBUG.metrics()`: the same rounds as plain JSON for an agent.
 
+### Migrating to 5.0.0
+URL: https://pixi-reels.schmooky.dev/reference/migrating-to-5-0/
+Spine symbols are drawn by pixi-marrow instead of the official spine-pixi-v8 runtime, two peers move up, and a few things the engine does change on screen - the default mask, the dim, reel speed off 60 Hz, destroy() mid-round, pin turns in a cascade - while the builder rejects input it used to accept.
+
+5.0.0 changes the Spine runtime, raises two peer versions, and changes a few
+things the engine does that a game can see. A game with no Spine symbols has
+two sections to read: [Peer versions](#peer-versions) and
+[Engine behaviour](#engine-behaviour). Apart from the Spine exports, the API of
+the main entry, the builder, the reels and the events is as it was in 4.4.
+
+#### Why
+
+`pixi-reels/spine` drew with `@esotericsoftware/spine-pixi-v8`. A reel set is a
+grid of small skeletons, most of them at rest, recycled on every spin.
+[pixi-marrow](https://pixi-marrow.schmooky.dev) is a Spine runtime for PixiJS v8
+built for that case: small skeletons share draw calls, a skeleton at rest costs
+close to nothing, and one that is not drawn is not posed. It plays the same
+exports (Spine 4.1, 4.2 and 4.3), and its parity suite checks every pose
+against the official runtime. Its
+[migration page](https://pixi-marrow.schmooky.dev/migrate/) lists what it does
+not have: read it if your game reaches past `SpineReelSymbol` into the skeleton.
+
+#### Peer versions
+
+Two peers moved, for every game:
+
+| Peer | 4.x | 5.0 |
+|---|---|---|
+| `pixi.js` | `^8.18.1` | `^8.23.0` |
+| `pixi-silk` (optional, for `pixi-reels/debug`) | `^0.1.0` | `^1.0.1` |
+
+```bash
+pnpm add pixi.js@^8.23.0
+pnpm add -D pixi-silk@^1
+```
+
+pixi.js 8.23 is what pixi-marrow needs, so the engine has one floor whether or
+not a game draws Spine. Nothing in `pixi-reels/debug` changed with pixi-silk
+1.x. If your own code draws with `SilkGraphics`, read the
+[pixi-silk 1.0 notes](https://github.com/schmooky/pixi-silk/blob/main/packages/pixi-silk/CHANGELOG.md):
+strokes are mitered by default now, so a stroked `rect` has sharp corners
+unless you pass `join: 'round'`.
+
+#### Install pixi-marrow
+
+```bash
+pnpm remove @esotericsoftware/spine-pixi-v8
+pnpm add pixi-marrow
+```
+
+pixi-marrow is ESM only, and it is an optional peer of `pixi-reels`: only
+`pixi-reels/spine` imports it. Do not keep both
+runtimes in one game, because both claim the `.skel` and `.atlas` extensions
+in Pixi `Assets`.
+
+#### Register the loaders before the first load
+
+The official runtime registered its `Assets` loaders when a file imported it.
+pixi-marrow registers nothing at import. Call `registerMarrowAssets()` once,
+before the first Spine file loads:
+
+```ts
+import { Assets } from 'pixi.js';
+import { registerMarrowAssets } from 'pixi-marrow';
+
+registerMarrowAssets();
+await Assets.load(['wild.json', 'symbols.atlas']);
+```
+
+A `spineMap` that names those aliases works as before. Forget the call and the
+first symbol throws a `MarrowError` whose `fix` says so.
+
+#### `spineMap` can take a loaded asset
+
+A game that loads without Pixi `Assets` hands the asset over directly:
+
+```ts
+import { MarrowAsset } from 'pixi-marrow';
+import { SpineReelSymbol } from 'pixi-reels/spine';
+
+const wild = await MarrowAsset.load({ skeleton: 'wild.skel', atlas: 'symbols.atlas' });
+
+builder.symbols((r) => {
+  r.register('wild', SpineReelSymbol, { spineMap: { wild: { asset: wild } } });
+});
+```
+
+#### `SpineReelSymbol`: what changed
+
+`playWin()`, `playLanding()`, `playOut()`, `playOneShot()`, `playBlur()`,
+`stopAnimation()`, the animation names and every option keep their meaning.
+Three things have new types:
+
+| 4.x | 5.0 |
+|---|---|
+| `symbol.spine` is a `Spine` | `symbol.spine` is a `MarrowSpine` |
+| `playOnTrack()` returns a `TrackEntry` | `playOnTrack()` returns a pixi-marrow `Track` |
+| `symbol.spine.state.getCurrent(0)` | `symbol.trackOn(0)` |
+
+`trackOn(track)` returns what the symbol last put on a track (the idle loop,
+the blur, a one-shot, a `playOnTrack()` animation) or `null`. pixi-marrow has
+no `getCurrent()`, so the symbol keeps the handle for you.
+
+Code that set fields on the entry moves to the track:
+
+```ts
+// 4.x
+const entry = symbol.playOnTrack(0, 'explode');
+entry.timeScale = 2.4;
+await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+
+// 5.0
+const track = symbol.playOnTrack(0, 'explode');
+track.speed = 2.4;
+await track.finished;
+```
+
+`finished` resolves with `'complete'`, `'interrupted'`, `'stopped'` or
+`'destroyed'`, and never hangs. Prefer `symbol.playOneShot(name)` where you
+only wait: it also puts idle back.
+
+##### The `spine` option
+
+Options for every skeleton the symbol creates go through `spine`:
+
+```ts
+r.register('wild', SpineReelSymbol, {
+  spineMap,
+  spine: { ticker: app.ticker },
+});
+```
+
+A skeleton updates itself from `Ticker.shared` unless `ticker` names another
+one. Pass `app.ticker` so that its `speed`, `maxFPS` and `stop()` reach the
+symbols. `renderMode`, `perf` and the other
+[pixi-marrow options](https://pixi-marrow.schmooky.dev/api/pixi-marrow/) go
+there too.
+
+##### New: a shared pool of instances
+
+Not a migration step, but it comes with the runtime. A `SpinePool` handed to every registration makes the symbols share skeleton instances, and `spine` moves to the pool:
+
+```ts
+import { SpinePool, SpineReelSymbol } from 'pixi-reels/spine';
+
+const pool = new SpinePool({ spine: { ticker: app.ticker } });
+r.register('wild', SpineReelSymbol, { spineMap, pool });
+```
+
+[Shared Spine instances](/mechanics/symbols/#spine-pool-shared) shows when it pays, how to tune it, and how to write a pool of your own.
+
+#### Code that used `spine.state` and `spine.skeleton`
+
+pixi-marrow has no `state` and no `skeleton`. The calls a slot game makes map
+like this:
+
+| spine-pixi-v8 | pixi-marrow |
+|---|---|
+| `Spine.from({ skeleton, atlas })` | `MarrowSpine.from({ skeleton, atlas })` |
+| `spine.state.setAnimation(0, name, true)` | `spine.play(name, { loop: true })` |
+| `spine.state.setAnimation(1, name, false)` | `spine.play(name, { track: 1 })` |
+| `spine.state.addAnimation(0, name, true, 0)` | `spine.queue(name, { loop: true })` |
+| `spine.state.setEmptyAnimation(1, 0.2)` | `spine.stop({ track: 1, mix: 0.2 })` |
+| `spine.state.clearTracks()` | `spine.stop()` |
+| `spine.state.addListener({ complete })` | `spine.on('complete', (track) => ...)` |
+| `spine.skeleton.data.findAnimation(name)` | `spine.info.animations.find((a) => a.name === name)` |
+| `spine.skeleton.setSkinByName(name)` | `spine.skin = name` |
+| `spine.skeleton.setToSetupPose()` | `spine.setupPose()` |
+| `spine.skeleton.color.set(r, g, b, a)` | `spine.tint` and `spine.alpha` |
+| `spine.skeleton.findBone(name)` | `spine.bone(name)` |
+| `entry.timeScale`, `entry.trackTime` | `track.speed`, `track.time` |
+| `entry.listener = { complete }` | `await track.finished` |
+
+Three behaviours differ and are easy to miss:
+
+- **An unknown name throws.** `spine.play('typo')` throws a `MarrowError` with
+  the closest name. `SpineReelSymbol` still skips an animation its skeleton
+  lacks, as before.
+- **`stop()` with no mix leaves the pose.** `spine.stop({ track: 1 })` clears
+  the track and the bones stay where the track put them. Give it a mix, however
+  short, to hand them back to the tracks below. `SpineReelSymbol` does this for
+  its own overlays.
+- **Events fire at the end of `update()`.** A listener hears `complete` in the
+  update that reached the end, after the pose is drawn.
+
+#### `SpineSymbol` moved to the subpath
+
+`SpineSymbol` was exported from the main entry and loaded its runtime with a
+dynamic import, which `whenSpineReady()` let you wait for. Both are gone from
+the main entry:
+
+```ts
+// 4.x
+import { SpineSymbol, whenSpineReady } from 'pixi-reels';
+await whenSpineReady();
+
+// 5.0
+import { SpineSymbol } from 'pixi-reels/spine';
+```
+
+The runtime loads with the subpath, so there is nothing to wait for, and the
+main entry imports no Spine code at all.
+
+Its `skeletonDataMap` option, a spine-core `SkeletonData` per symbol id, is
+`assets` now: a `MarrowAsset` per symbol id.
+
+```ts
+import { MarrowAsset } from 'pixi-marrow';
+
+const coin = await MarrowAsset.load({ skeleton: 'coin.skel', atlas: 'coin.atlas' });
+r.register('coin', SpineSymbol, { assets: { coin } });
+```
+
+Passing `skeletonDataMap` throws an error that names `assets`. A subclass that
+read the private `_spine` field uses the public `spine` getter.
+
+##### The fit changed, because it was wrong
+
+`SpineSymbol.resize()` stretched the skeleton over the cell from
+`getBounds()`. Those bounds already held the scale the last `resize()` set, and
+`resize()` runs on every symbol swap, so the scale flipped between two values.
+The skeleton was also never moved: it sat centred on the cell's top-left
+corner. 5.0 measures the setup pose once and maps that box onto the cell. If
+your game compensated for the old placement in a subclass, remove that code.
+
+#### `@pixi-reels/kit/spine`
+
+`freezeAtEnd()` and `settleMoneyFace()` take a `MarrowSpine` and return a
+`Track`. `CloverSpineSymbol` and `GoldCoinSymbol` keep their surface.
+
+#### Engine behaviour
+
+These change what a game sees without changing a call. Each says how to get
+the 4.x behaviour back where that is still possible.
+
+##### The default mask covers the gaps between reels
+
+The default `RectMaskStrategy` drew one rect per reel that stopped at the
+reel's own edge, so with a gap between reels (`symbolGap.x` on a vertical
+set) it cut a strip out of anything that crossed the gap: a glow, a wing, a
+block two reels wide. Each rect now reaches the middle of the gap to its
+neighbour. Each reel is still clipped at its own two ends, so a pyramid keeps
+its steps and its buffer cells stay hidden. `RoundedRectMaskStrategy` with
+`scope: 'outer'` works the same way, and `SilhouetteMaskStrategy` now draws
+one outline across a gap instead of a rounded rect per reel.
+
+Two things follow:
+
+- `curveBleed()` and `inset()` move only the two outer edges of these masks.
+  An `inset()` of the default mask no longer opens a slit between reels.
+- The builder no longer picks `SharedRectMaskStrategy` for blocks wider than
+  one reel or for `unmask: true` symbols, because the default covers the gaps
+  they cross. It still picks it for a `curveFocus` other than `'reel'`.
+
+A game that wants every reel clipped to its own column, as in 4.x:
+
+```ts
+import { RoundedRectMaskStrategy } from 'pixi-reels';
+
+builder.maskStrategy(new RoundedRectMaskStrategy({ radius: 0, scope: 'reel' }));
+```
+
+##### `destroy()` rejects the round in flight
+
+A set destroyed in the middle of a round left the round's promise pending for
+good, so the code after `await reelSet.spin()` never ran. It now rejects with
+an `AbortError`, as `nudge()` already did. That covers `spin()`, `refill()`,
+and `runCascade()`, `expand()` and Hold & Win `respin()`, which wait on them.
+
+If your game can tear a set down mid-round (a feature board closing, a scene
+change) and awaits the round, catch the abort:
+
+```ts
+try {
+  await reelSet.spin();
+} catch (e) {
+  if ((e as Error).name !== 'AbortError') throw e;
+}
+```
+
+##### Pin turns count spins, not cascade stages
+
+`refill()` fires `spin:start` and `spin:allLanded`, and the pins counted each
+refill as a spin: a `turns: 3` sticky wild could run out inside one cascade
+round, and a `turns: 'eval'` pin was gone at the first refill. A refill is now
+a stage of the round its spin started, as an `expand()` step already was. A
+numeric pin loses one turn per spin, and an `'eval'` pin lasts until the next
+`spin()`. If your game compensated by pinning with a larger `turns` in a
+cascade, pin with the number of spins you mean.
+
+##### The dim is as dark as asked
+
+`dimAmount` is the opacity of the black over the losing cells, and it drew
+half of that: the overlay was filled at 50 percent and `showDim(alpha)`
+multiplied on top, so the default `dimAmount: 0.5` drew 25 percent black. It
+now draws what it says, in `spotlight.show()`, `spotlight.cycle()`,
+`viewport.showDim()` and `destroySymbols({ dim })`. To keep the 4.x look, pass
+half the value you passed, and `dimAmount: 0.25` where you relied on the
+default.
+
+##### `build()` rejects input it used to accept
+
+`ReelSetBuilder.build()` throws, naming the input, where it used to build a
+set that misbehaved later:
+
+- a `symbolSize()` that is zero, negative or not a number,
+- a weight in `weights()`, `randomSymbols()` or `symbolData()` that is
+  negative, infinite or not a number,
+- a `size` that is not a whole number of cells of at least 1 (a 0-cell size
+  hung `splitSymbol()`),
+- `symbolData()` for an id the set does not register.
+
+The last is the one a working game can hit: a `symbolData` table shared by
+sets that register different symbols. Hand each set only its own ids.
+
+##### Reels spin at the same speed on every display
+
+`StandardMode` capped each frame's step at half a slot, so how fast a reel
+spun depended on the refresh rate. At 60 Hz every profile above 30 slots a
+second spun at 30, so Turbo (`spinSpeed: 50`) and SuperTurbo (80) scrolled no
+faster than Normal; at 120 Hz they reached 50 and 60; below 60 fps Normal
+slowed down. The cap is now `MAX_SPIN_SPEED`, 30 slots a second, on every
+display. Nothing changes at 60 Hz. On a faster display a profile above 30
+spins at 30, and on a slower one a reel keeps its speed instead of slowing.
+`CascadeMode` is capped the same way at `MAX_CASCADE_SPEED`, 60 slots a second.
+
+A profile's `spinSpeed` still sets its acceleration and its rank (a skip boost
+picks the fastest profile), so Turbo and SuperTurbo stay faster through their
+delays and their stop.
+
 ### Changelog
 URL: https://pixi-reels.schmooky.dev/reference/changelog/
-Per-release notes for the pixi-reels engine. Latest published version: v4.4.0.
+Per-release notes for the pixi-reels engine. Latest published version: v4.4.1.
 
 ## Generated API (TypeDoc)
 
@@ -7980,7 +8340,7 @@ Factory for creating reel phase instances.
 
 ### RectMaskStrategy
 URL: https://pixi-reels.schmooky.dev/api/classes/index.RectMaskStrategy/
-v1 default: a per-reel rectangular mask. Each reel is clipped to its own (mainOffset, extent) box so pyramid shapes clip cleanly without buffer-cell peek…
+The default mask: the reels as one window, one rect per reel.
 
 ### Reel
 URL: https://pixi-reels.schmooky.dev/api/classes/index.Reel/
@@ -8020,7 +8380,7 @@ Rounded-corner rectangles, per reel or per set.
 
 ### SharedRectMaskStrategy
 URL: https://pixi-reels.schmooky.dev/api/classes/index.SharedRectMaskStrategy/
-Single bounding-box mask covering every reel. Use this when symbols need to overlap across reel boundaries. typical for slots with big symbols that span…
+Single bounding-box mask covering every reel. On a set whose reels are all the same length it draws the same window as the default RectMaskStrategy. Reach for…
 
 ### SilhouetteMaskStrategy
 URL: https://pixi-reels.schmooky.dev/api/classes/index.SilhouetteMaskStrategy/
@@ -8029,10 +8389,6 @@ Rounds the OUTLINE of the whole reel set, staircase and all.
 ### SpeedManager
 URL: https://pixi-reels.schmooky.dev/api/classes/index.SpeedManager/
 The tempo of your reels, as named presets.
-
-### SpineSymbol
-URL: https://pixi-reels.schmooky.dev/api/classes/index.SpineSymbol/
-Symbol implementation using Spine 2D skeletal animation.
 
 ### SpinPhase
 URL: https://pixi-reels.schmooky.dev/api/classes/index.SpinPhase/
@@ -8078,9 +8434,17 @@ Safe wrapper around PixiJS Ticker subscriptions.
 URL: https://pixi-reels.schmooky.dev/api/classes/index.WinPresenter/
 Highlights winning cells on a reel set. One job: animate the symbols.
 
+### SpinePool
+URL: https://pixi-reels.schmooky.dev/api/classes/spine.SpinePool/
+Instances of each skeleton, shared by every symbol that is given this pool.
+
 ### SpineReelSymbol
 URL: https://pixi-reels.schmooky.dev/api/classes/spine.SpineReelSymbol/
 ReelSymbol implementation using Spine 2D skeletons.
+
+### SpineSymbol
+URL: https://pixi-reels.schmooky.dev/api/classes/spine.SpineSymbol/
+Symbol implementation using Spine 2D skeletal animation, drawn by pixi-marrow: one skeleton per symbol, stretched over its cell.
 
 ### FakeTicker
 URL: https://pixi-reels.schmooky.dev/api/classes/testing.FakeTicker/
@@ -8262,13 +8626,13 @@ Detach the recorder previously installed by startRecording. No-op if none.
 URL: https://pixi-reels.schmooky.dev/api/functions/index.textureCellInset/
 The slice of its cell a texture''s opaque art really occupies.
 
-### whenSpineReady
-URL: https://pixi-reels.schmooky.dev/api/functions/index.whenSpineReady/
-Resolves once the optional @esotericsoftware/spine-pixi-v8 import has settled (whether or not it was installed). Await this before constructing SpineSymbols…
-
 ### zvukPort
 URL: https://pixi-reels.schmooky.dev/api/functions/index.zvukPort/
 A ReelAudioPort over a zvuk engine. A name loaded with loadVariants plays its next take; one loaded with loadSound plays as is. A name that is not loaded is…
+
+### createSpine
+URL: https://pixi-reels.schmooky.dev/api/functions/spine.createSpine/
+Make one skeleton instance from a source: from the loaded asset, or from the aliases of the files Pixi Assets loaded, with the source''s skin. It does not…
 
 ### captureEvents
 URL: https://pixi-reels.schmooky.dev/api/functions/testing.captureEvents/
@@ -8778,10 +9142,6 @@ The slice of a PixiJS renderer the cache needs. Renderer (WebGL or WebGPU) satis
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.SpeedProfileBase/
 The flat timing fields every speed profile has carried since v1.
 
-### SpineSymbolOptions
-URL: https://pixi-reels.schmooky.dev/api/interfaces/index.SpineSymbolOptions/
-The SpineSymbolOptions interface in the pixi-reels API.
-
 ### SpinningMode
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.SpinningMode/
 Strategy interface for different reel spinning behaviors.
@@ -8922,13 +9282,21 @@ The ZvukVoiceLike interface in the pixi-reels API.
 URL: https://pixi-reels.schmooky.dev/api/interfaces/spine.OneShotOptions/
 Options for SpineReelSymbol.playOneShot.
 
+### SpineInstancePool
+URL: https://pixi-reels.schmooky.dev/api/interfaces/spine.SpineInstancePool/
+Where skeleton instances come from, and where they wait while no symbol shows them. SpineReelSymbol asks nothing else of its pool, so a game can hand it any…
+
+### SpinePoolOptions
+URL: https://pixi-reels.schmooky.dev/api/interfaces/spine.SpinePoolOptions/
+Options for SpinePool.
+
 ### SpineReelSymbolOptions
 URL: https://pixi-reels.schmooky.dev/api/interfaces/spine.SpineReelSymbolOptions/
 The SpineReelSymbolOptions interface in the pixi-reels API.
 
-### SpineSymbolSource
-URL: https://pixi-reels.schmooky.dev/api/interfaces/spine.SpineSymbolSource/
-One spine source: a skeleton/atlas alias pair plus an optional skin.
+### SpineSymbolOptions
+URL: https://pixi-reels.schmooky.dev/api/interfaces/spine.SpineSymbolOptions/
+The SpineSymbolOptions interface in the pixi-reels API.
 
 ### TestReelSetHandle
 URL: https://pixi-reels.schmooky.dev/api/interfaces/testing.TestReelSetHandle/
@@ -9175,6 +9543,14 @@ What a Spine symbol does on a landing: true for its configured landing one-shot,
 URL: https://pixi-reels.schmooky.dev/api/types/spine.OneShotEnd/
 What a one-shot leaves on its track once it completes. See SpineReelSymbol.playOneShot.
 
+### SpineInstanceOptions
+URL: https://pixi-reels.schmooky.dev/api/types/spine.SpineInstanceOptions/
+The pixi-marrow options of a skeleton instance: ticker, renderMode, perf, bake, idleCache, offscreen, updateRate, lod, skinning, instancing, tightMesh…
+
+### SpineSymbolSource
+URL: https://pixi-reels.schmooky.dev/api/types/spine.SpineSymbolSource/
+One spine source, plus an optional skin. Either the aliases of a skeleton and an atlas that Pixi Assets loaded (after registerMarrowAssets() from…
+
 ### SymbolAnimOverrides
 URL: https://pixi-reels.schmooky.dev/api/types/spine.SymbolAnimOverrides/
 Per-symbol overrides so a skeleton with unusual animation names still works.
@@ -9214,6 +9590,14 @@ Nominal frame length in ms. Reel.speed is pixels per FRAME, not per millisecond,
 ### MASK_STRATEGY_VERSION
 URL: https://pixi-reels.schmooky.dev/api/variables/index.MASK_STRATEGY_VERSION/
 Version marker every strategy must carry. A v1 strategy has positional (rects, totalWidth, totalHeight) parameters and no axis; handed a MaskContext it would…
+
+### MAX_CASCADE_SPEED
+URL: https://pixi-reels.schmooky.dev/api/variables/index.MAX_CASCADE_SPEED/
+The fastest a cascade reel falls, in slots per second, on every display: a slot a frame at 60 Hz, which is what this mode allowed per frame before.
+
+### MAX_SPIN_SPEED
+URL: https://pixi-reels.schmooky.dev/api/variables/index.MAX_SPIN_SPEED/
+The fastest a standard reel moves, in slots per second, on every display.
 
 ### PHASE_CARD_COLORS
 URL: https://pixi-reels.schmooky.dev/api/variables/index.PHASE_CARD_COLORS/
@@ -9391,7 +9775,7 @@ A: Use `AnimatedSpriteSymbol` with `{ frames: Record<id, Texture[]>, animationSp
 
 #### Q: How do I make a symbol from a Spine skeleton?
 URL: https://pixi-reels.schmooky.dev/faq/symbols-004/
-A: Use `SpineSymbol` (or `SpineReelSymbol`) from `pixi-reels/spine` with a `skeletonDataMap` / `spineMap`.
+A: Use `SpineReelSymbol` from `pixi-reels/spine` with a `spineMap`, or `SpineSymbol` with `assets`. Both draw with `pixi-marrow`.
 
 #### Q: How do I render nothing for an empty cell?
 URL: https://pixi-reels.schmooky.dev/faq/symbols-005/
@@ -11214,7 +11598,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     const plot = (series: number[], y: (v: number) => number, color: number) => {
       const pts = [];
       for (let i = 0; i < series.length; i++) pts.push((i / SPAN) * W, y(series[i]));
-      trace.polyline(pts).stroke({ width: 2, color, cap: 'round' });
+      trace.polyline(pts).stroke({ width: 2, color, cap: 'round', join: 'round' });
     };
     plot(speeds, speedY, 0x6ad0ff);
     // A tween model spikes here at the start of every transition. A drive shows a
@@ -11560,7 +11944,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     if (samples.length < 2) return;
     const pts = [];
     for (let i = 0; i < samples.length; i++) pts.push((i / SPAN) * W, yFor(samples[i]));
-    trace.polyline(pts).stroke({ width: 2, color: 0x6ad0ff, cap: 'round' });
+    trace.polyline(pts).stroke({ width: 2, color: 0x6ad0ff, cap: 'round', join: 'round' });
   };
   app.ticker.add(tick);
 
@@ -13297,15 +13681,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -13808,15 +14192,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -14099,7 +14483,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     });
     // Translucent, and the joints still do not double-blend.
-    overlayGfx.polyline(pts).stroke({ color, width: 3, alpha: 0.85, cap: 'round' });
+    overlayGfx.polyline(pts).stroke({ color, width: 3, alpha: 0.85, cap: 'round', join: 'round' });
   }
 
   // Fixed result: middle cell is all SEVEN. a full-cell payline win.
@@ -14383,7 +14767,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
           .stroke({ color: 0xff6b35, width: 3 });
         pts.push({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
       }
-      overlayGfx.polyline(pts).stroke({ color: 0xff6b35, width: 3, alpha: 0.85, cap: 'round' });
+      overlayGfx.polyline(pts).stroke({ color: 0xff6b35, width: 3, alpha: 0.85, cap: 'round', join: 'round' });
     },
   });
   return {
@@ -15028,7 +15412,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#collector-symbol-pi
 ```ts
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
@@ -15057,9 +15441,10 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const ASSETS = { 'hw-atlas': '/hw-spine/skeletons.atlas', 'hw-goldfont': '/hw-spine/goldfont.fnt', 'hw-jackpot': '/hw-spine/jackpot.json', 'hw-collector': '/hw-spine/collector.json' };
   for (const [alias, src] of Object.entries(ASSETS)) { if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} } }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   const SPINE_MAP = { [COIN]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' }, [COLLECTOR]: { skeleton: 'hw-collector', atlas: 'hw-atlas' } };
-  const probeScale = (skeleton: string, pose: string, pad: number) => { const s = Spine.from({ skeleton, atlas: 'hw-atlas' }); if (s.skeleton.data.findAnimation(pose)) s.state.setAnimation(0, pose, true); try { s.update(0); } catch {} const b = s.getLocalBounds(); const sc = (CELL + pad) / Math.max(1, b.width, b.height); s.destroy(); return sc; };
+  const probeScale = (skeleton: string, pose: string, pad: number) => { const s = MarrowSpine.from({ skeleton, atlas: 'hw-atlas' }); if (s.info.animations.some((a) => a.name === pose)) s.play(pose, { loop: true }); s.update(0); const b = s.getLocalBounds(); const sc = (CELL + pad) / Math.max(1, b.width, b.height); s.destroy(); return sc; };
   const COIN_SCALE = probeScale('hw-jackpot', 'mini_x', -6);
   const ORB_SCALE = probeScale('hw-collector', 'idle_counter', 6);
 
@@ -15235,10 +15620,8 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => {
-        entry.listener = { complete: () => resolve() };
-      });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -16520,8 +16903,8 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -16633,7 +17016,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/symbols/#emptysymbol-render-nothing-for-a-registered-id
 ```ts
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { EmptySymbol, ReelSetBuilder, SharedRectMaskStrategy, SpeedPresets } from 'pixi-reels';
 import { pickWeighted, tapToSpin } from '@pixi-reels/kit';
 import { GoldCoinSymbol } from '@pixi-reels/kit/spine';
@@ -16678,11 +17061,12 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   const SPINE_MAP = { [COIN]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' } };
-  const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-  probe.state.setAnimation(0, 'mini_x', true);
-  try { probe.update(0); } catch {}
+  const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+  probe.play('mini_x', { loop: true });
+  probe.update(0);
   const pb = probe.getLocalBounds();
   const COIN_SCALE = (CELL - 8) / Math.max(1, pb.width, pb.height);
   probe.destroy();
@@ -16875,15 +17259,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -16996,15 +17380,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -17119,15 +17503,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -17240,15 +17624,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -17582,7 +17966,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-anticipation
 ```ts
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
 import { GoldCoinSymbol } from '@pixi-reels/kit/spine';
@@ -17616,6 +18000,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   // the source game's anticipation glow FX (sprite frames): a build-up `in`
@@ -17635,9 +18020,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const scaleFor: Record<string, number> = {};
   {
-    const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    probe.state.setAnimation(0, 'mini_x', true);
-    try { probe.update(0); } catch {}
+    const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    probe.play('mini_x', { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();
@@ -19228,7 +19613,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   const VALUES = [1, 1.5, 2, 2.5, 3, 5];
 
   const art = await assets.cloverSpines();
-  const UNMASK = Object.fromEntries(['gold', 'collect', 'multi', 'super', 'capsule'].map((id) => [id, { unmask: true }]));
+  const UNMASK = Object.fromEntries(['gold', 'collect', 'multi', 'super'].map((id) => [id, { unmask: true }]));
 
   const board = new HoldAndWinBuilder<{ value: number }>()
     .grid(COLS, ROWS)
@@ -19799,7 +20184,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   const VALUES = [1, 1.5, 2, 2.5, 3, 5];
 
   const art = await assets.cloverSpines();
-  const UNMASK = Object.fromEntries(['gold', 'collect', 'multi', 'super', 'capsule'].map((id) => [id, { unmask: true }]));
+  const UNMASK = Object.fromEntries(['gold', 'collect', 'multi', 'super'].map((id) => [id, { unmask: true }]));
 
   const board = new HoldAndWinBuilder<{ value: number }>()
     .grid(COLS, ROWS)
@@ -19936,7 +20321,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   const VALUES = [1, 1.5, 2, 2.5, 3, 5];
 
   const art = await assets.cloverSpines();
-  const UNMASK = Object.fromEntries(['gold', 'collect', 'multi', 'super', 'capsule'].map((id) => [id, { unmask: true }]));
+  const UNMASK = Object.fromEntries(['gold', 'collect', 'super', 'capsule'].map((id) => [id, { unmask: true }]));
 
   // The at-rest order every recipe on this page uses: lower rows in front, so a
   // clover's glow hangs down over the cell below. It is exactly the rule the
@@ -20776,7 +21161,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-collec
 ```ts
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell, HwCoin } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
@@ -20816,6 +21201,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       try { PIXI.Assets.add({ alias, src }); } catch {}
     }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -20833,16 +21219,16 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   // fit scales: gold coin at the clean mini_x pose, collector at its idle
   const scaleFor: Record<string, number> = {};
   {
-    const coinProbe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    coinProbe.state.setAnimation(0, 'mini_x', true);
-    try { coinProbe.update(0); } catch {}
+    const coinProbe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    coinProbe.play('mini_x', { loop: true });
+    coinProbe.update(0);
     let b = coinProbe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     coinProbe.destroy();
 
-    const orbProbe = Spine.from({ skeleton: 'hw-collector', atlas: 'hw-atlas' });
-    if (orbProbe.skeleton.data.findAnimation('idle_counter')) orbProbe.state.setAnimation(0, 'idle_counter', true);
-    try { orbProbe.update(0); } catch {}
+    const orbProbe = MarrowSpine.from({ skeleton: 'hw-collector', atlas: 'hw-atlas' });
+    if (orbProbe.info.animations.some((a) => a.name === 'idle_counter')) orbProbe.play('idle_counter', { loop: true });
+    orbProbe.update(0);
     b = orbProbe.getLocalBounds();
     scaleFor.collector = (CELL + 6) / Math.max(1, b.width, b.height); // the orb may breathe past the cell
     orbProbe.destroy();
@@ -21071,7 +21457,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-countu
 ```ts
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -21106,6 +21492,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -21119,9 +21506,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const scaleFor: Record<string, number> = {};
   {
-    const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    probe.state.setAnimation(0, 'mini_x', true);
-    try { probe.update(0); } catch {}
+    const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    probe.play('mini_x', { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();
@@ -21500,7 +21887,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-meter
 ```ts
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -21536,6 +21923,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -21549,9 +21937,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const scaleFor: Record<string, number> = {};
   {
-    const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    probe.state.setAnimation(0, 'mini_x', true);
-    try { probe.update(0); } catch {}
+    const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    probe.play('mini_x', { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();
@@ -21581,8 +21969,8 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   // -- the feature meter above the reels: spine counter + progress bar + total
   const meterPos = { x: app.screen.width / 2, y: 52 };
-  const counter = Spine.from({ skeleton: 'hw-counter', atlas: 'hw-atlas' });
-  if (counter.skeleton.data.findAnimation('idle')) { counter.state.setAnimation(0, 'idle', true); try { counter.update(0); } catch {} }
+  const counter = MarrowSpine.from({ skeleton: 'hw-counter', atlas: 'hw-atlas' });
+  if (counter.info.animations.some((a) => a.name === 'idle')) { counter.play('idle', { loop: true }); counter.update(0); }
   const cb = counter.getLocalBounds();
   const cScale = Math.min(64 / Math.max(1, cb.height), 220 / Math.max(1, cb.width));
   counter.scale.set(cScale);
@@ -21590,9 +21978,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   counter.y = meterPos.y - (cb.y + cb.height / 2) * cScale;
   app.stage.addChild(counter);
   const playCounter = (name: string, loop = false) => {
-    if (!counter.skeleton.data.findAnimation(name)) return;
-    counter.state.setAnimation(0, name, loop);
-    if (!loop && counter.skeleton.data.findAnimation('idle')) counter.state.addAnimation(0, 'idle', true, 0);
+    if (!counter.info.animations.some((a) => a.name === name)) return;
+    counter.play(name, { loop });
+    if (!loop && counter.info.animations.some((a) => a.name === 'idle')) counter.queue('idle', { loop: true });
   };
 
   const BAR_W = boardW, BAR_H = 8, TARGET = 100;
@@ -21894,7 +22282,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-myster
 ```ts
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -21930,6 +22318,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -21944,9 +22333,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   // fit the coin at its clean money-face (mini_x) pose
   const scaleFor: Record<string, number> = {};
   {
-    const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    probe.state.setAnimation(0, 'mini_x', true);
-    try { probe.update(0); } catch {}
+    const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    probe.play('mini_x', { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();
@@ -22282,7 +22671,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-payer-
 ```ts
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
@@ -22319,6 +22708,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -22335,16 +22725,16 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const scaleFor: Record<string, number> = {};
   {
-    const coinProbe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    coinProbe.state.setAnimation(0, 'mini_x', true);
-    try { coinProbe.update(0); } catch {}
+    const coinProbe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    coinProbe.play('mini_x', { loop: true });
+    coinProbe.update(0);
     let b = coinProbe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     coinProbe.destroy();
 
-    const orbProbe = Spine.from({ skeleton: 'hw-collector', atlas: 'hw-atlas' });
-    if (orbProbe.skeleton.data.findAnimation('idle_counter')) orbProbe.state.setAnimation(0, 'idle_counter', true);
-    try { orbProbe.update(0); } catch {}
+    const orbProbe = MarrowSpine.from({ skeleton: 'hw-collector', atlas: 'hw-atlas' });
+    if (orbProbe.info.animations.some((a) => a.name === 'idle_counter')) orbProbe.play('idle_counter', { loop: true });
+    orbProbe.update(0);
     b = orbProbe.getLocalBounds();
     scaleFor[PAYER] = (CELL + 6) / Math.max(1, b.width, b.height);
     orbProbe.destroy();
@@ -22912,7 +23302,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-row-ja
 ```ts
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -22948,6 +23338,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -22961,9 +23352,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const scaleFor: Record<string, number> = {};
   {
-    const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    probe.state.setAnimation(0, 'mini_x', true);
-    try { probe.update(0); } catch {}
+    const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    probe.play('mini_x', { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();
@@ -22993,8 +23384,8 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   // -- the MINI plaque above the board, fired on a cell complete --
   const plaquePos = { x: app.screen.width / 2, y: 50 };
-  const plaque = Spine.from({ skeleton: 'hw-panel-mini', atlas: 'hw-atlas' });
-  if (plaque.skeleton.data.findAnimation('idle')) { plaque.state.setAnimation(0, 'idle', true); try { plaque.update(0); } catch {} }
+  const plaque = MarrowSpine.from({ skeleton: 'hw-panel-mini', atlas: 'hw-atlas' });
+  if (plaque.info.animations.some((a) => a.name === 'idle')) { plaque.play('idle', { loop: true }); plaque.update(0); }
   const pb = plaque.getLocalBounds();
   const pScale = Math.min(70 / Math.max(1, pb.height), 150 / Math.max(1, pb.width));
   plaque.scale.set(pScale);
@@ -23044,9 +23435,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     awardedRows.add(cell);
     hud.text = `Row ${cell + 1} complete, MINI!`;
     const rowCoins = lockedInRow(cell).sort((a, b) => a.cell.reel - b.cell.reel);
-    if (plaque.skeleton.data.findAnimation('win')) {
-      plaque.state.setAnimation(0, 'win', false);
-      if (plaque.skeleton.data.findAnimation('idle')) plaque.state.addAnimation(0, 'idle', true, 0);
+    if (plaque.info.animations.some((a) => a.name === 'win')) {
+      plaque.play('win');
+      if (plaque.info.animations.some((a) => a.name === 'idle')) plaque.queue('idle', { loop: true });
     }
     // flash each coin in reading order
     for (const wave of coinWaves(rowCoins, 'sequence')) {
@@ -23276,7 +23667,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-spine
 ```ts
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -23286,7 +23677,7 @@ import type { HwCoin } from 'pixi-reels';
 import { boardSounds } from '@pixi-reels/kit/sound';
 
 export const meta = {
-  title: 'Hold & Win: Spine coins + collect',
+  title: 'Hold & Win: MarrowSpine coins + collect',
   topic: 'hold-and-win',
   tags: ['hold-and-win', 'coins', 'collector', 'respin', 'spine', 'horizontal', 'reverse', 'orientation', 'rectangular', 'clovers'],
   height: 520,
@@ -23328,6 +23719,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       try { PIXI.Assets.add({ alias, src }); } catch {}
     }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   // Gold digit BitmapText (the game's own number font: 0-9 , .)
@@ -23380,19 +23772,19 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   const scaleFor: Record<string, number> = {};
   let FLOURISH_MS = 600; // lock-flourish duration, read off the skeleton below
   for (const [id, cfg] of Object.entries(SPINE_MAP)) {
-    const probe = Spine.from({ skeleton: cfg.skeleton, atlas: cfg.atlas });
+    const probe = MarrowSpine.from({ skeleton: cfg.skeleton, atlas: cfg.atlas });
     // Coin-skeleton ids all measure at the clean mini_x pose: the money-face
     // frame drags huge fx attachment bounds along and skews the fit.
     const poseName =
       cfg.skeleton === 'hw-jackpot' ? 'mini_x' : (TIER_OVERRIDES[id]?.idle ?? 'idle');
-    if (probe.skeleton.data.findAnimation(poseName)) {
-      probe.state.setAnimation(0, poseName, true);
+    if (probe.info.animations.some((a) => a.name === poseName)) {
+      probe.play(poseName, { loop: true });
     }
     if (cfg.skeleton === 'hw-jackpot') {
-      const flourish = probe.skeleton.data.findAnimation('coin');
+      const flourish = probe.info.animations.find((a) => a.name === 'coin');
       if (flourish) FLOURISH_MS = flourish.duration * 1000 + 80;
     }
-    try { probe.update(0); } catch {}
+    probe.update(0);
     const b = probe.getLocalBounds();
     probe.destroy();
     scaleFor[id] = (CELL - 6) / Math.max(1, b.width, b.height);
@@ -23444,10 +23836,10 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   app.stage.addChild(board.container);
 
   // -- counter widget (their game's counter skeleton) + running total --
-  const counter = Spine.from({ skeleton: 'hw-counter', atlas: 'hw-atlas' });
-  if (counter.skeleton.data.findAnimation('idle')) {
-    counter.state.setAnimation(0, 'idle', true);
-    try { counter.update(0); } catch {}
+  const counter = MarrowSpine.from({ skeleton: 'hw-counter', atlas: 'hw-atlas' });
+  if (counter.info.animations.some((a) => a.name === 'idle')) {
+    counter.play('idle', { loop: true });
+    counter.update(0);
   }
   const cb = counter.getLocalBounds();
   const cScale = Math.min(72 / Math.max(1, cb.height), 240 / Math.max(1, cb.width));
@@ -23457,10 +23849,10 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   counter.y = counterPos.y - (cb.y + cb.height / 2) * cScale;
   app.stage.addChild(counter);
   const playCounter = (name: string, loop = false) => {
-    if (!counter.skeleton.data.findAnimation(name)) return;
-    counter.state.setAnimation(0, name, loop);
-    if (!loop && counter.skeleton.data.findAnimation('idle')) {
-      counter.state.addAnimation(0, 'idle', true, 0);
+    if (!counter.info.animations.some((a) => a.name === name)) return;
+    counter.play(name, { loop });
+    if (!loop && counter.info.animations.some((a) => a.name === 'idle')) {
+      counter.queue('idle', { loop: true });
     }
   };
 
@@ -23471,13 +23863,13 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   // -- the four jackpot plaques, above the reels: MINI MINOR | counter | MAJOR GRAND --
   const JACKPOTS = { mini: 100, minor: 250, major: 500, grand: 2500 };
   const PANEL_X: Record<string, number> = { mini: 0.13, minor: 0.32, major: 0.68, grand: 0.87 };
-  const panels: Record<string, { plaque: Spine; label: PIXI.BitmapText }> = {};
+  const panels: Record<string, { plaque: MarrowSpine; label: PIXI.BitmapText }> = {};
   const panelW = Math.min(120, app.screen.width * 0.17);
   for (const [tier, value] of Object.entries(JACKPOTS)) {
-    const plaque = Spine.from({ skeleton: `hw-panel-${tier}`, atlas: 'hw-atlas' });
-    if (plaque.skeleton.data.findAnimation('idle')) {
-      plaque.state.setAnimation(0, 'idle', true);
-      try { plaque.update(0); } catch {}
+    const plaque = MarrowSpine.from({ skeleton: `hw-panel-${tier}`, atlas: 'hw-atlas' });
+    if (plaque.info.animations.some((a) => a.name === 'idle')) {
+      plaque.play('idle', { loop: true });
+      plaque.update(0);
     }
     const pb = plaque.getLocalBounds();
     const pScale = panelW / Math.max(1, pb.width);
@@ -23495,9 +23887,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
   const flashPanel = (tier: string) => {
     const p = panels[tier];
-    if (!p || !p.plaque.skeleton.data.findAnimation('win')) return;
-    p.plaque.state.setAnimation(0, 'win', false);
-    if (p.plaque.skeleton.data.findAnimation('idle')) p.plaque.state.addAnimation(0, 'idle', true, 0);
+    if (!p || !p.plaque.info.animations.some((a) => a.name === 'win')) return;
+    p.plaque.play('win');
+    if (p.plaque.info.animations.some((a) => a.name === 'idle')) p.plaque.queue('idle', { loop: true });
   };
 
   // -- HUD + per-coin value labels, driven only by board events --
@@ -23545,12 +23937,18 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     // Jackpot reveal: spin the tier word off, settle on the money face, then
     // paint the amount - the source game's exact sequence.
     flashPanel(coin.data.kind);
-    const spine = (board.symbolAt(coin.cell) as SpineReelSymbol).spine;
-    if (spine && spine.skeleton.data.findAnimation(coin.data.kind)) {
-      // the reveal's final frame IS the money face - settle there on complete
-      const entry = spine.state.setAnimation(0, coin.data.kind, false);
-      entry.listener = { complete: () => settleMoneyFace(spine, SETTLE_SIZE, coin.data!.kind) };
-      const delay = ((entry.animation && entry.animation.duration) || 0.6) * 1000 + 80;
+    const kind = coin.data.kind;
+    const symbol = board.symbolAt(coin.cell) as SpineReelSymbol;
+    const spine = symbol.spine;
+    const reveal = spine?.info.animations.find((a) => a.name === kind);
+    if (spine && reveal) {
+      // the reveal's final frame IS the money face - settle there once it has
+      // played to its end. `hold` keeps it on the track, which tells that
+      // from a coin that was recycled or replaced mid-reveal.
+      void symbol.playOneShot(kind, { then: 'hold' }).then(() => {
+        if (symbol.spine === spine && symbol.trackOn(0)?.animation === kind) settleMoneyFace(spine, SETTLE_SIZE, kind);
+      });
+      const delay = reveal.duration * 1000 + 80;
       const k = `${coin.cell.reel},${coin.cell.cell}`;
       pendingFx.push(new Promise<void>((res) => setTimeout(() => {
         // still locked and not replaced by a replay?
@@ -23570,7 +23968,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
 
   // -- collect: released coins arc to the counter, column waves --
-  const flyers = new Set<Spine>();
+  const flyers = new Set<MarrowSpine>();
   let total = 0;
   async function collectAll() {
     // coinWaves picks the choreography: 'by-reel' sweeps left to right;
@@ -23579,9 +23977,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       await Promise.all(wave.map((coin, i) => {
         const from = board.cellCenter(coin.cell);
         // every coin flies as the skeleton's own spinning-coin animation
-        const fly = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+        const fly = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
         fly.scale.set(scaleFor[coin.id] ?? scaleFor[COIN]);
-        if (fly.skeleton.data.findAnimation('coin')) fly.state.setAnimation(0, 'coin', true);
+        if (fly.info.animations.some((a) => a.name === 'coin')) fly.play('coin', { loop: true });
         app.stage.addChild(fly);
         flyers.add(fly);
         board.release([coin.cell]); // cell empties under the flying clone
@@ -23959,7 +24357,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-tier-swap
 ```ts
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
@@ -23990,6 +24388,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const ASSETS = { 'hw-atlas': '/hw-spine/skeletons.atlas', 'hw-goldfont': '/hw-spine/goldfont.fnt', 'hw-jackpot': '/hw-spine/jackpot.json' };
   for (const [alias, src] of Object.entries(ASSETS)) { if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} } }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const SPINE_MAP = { [COIN]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' }, [MINI]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' }, [MAJOR]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' } };
@@ -24000,10 +24399,10 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   // fit each id at its clean pose
   const scaleFor: Record<string, number> = {};
   for (const [id, cfg] of Object.entries(SPINE_MAP)) {
-    const probe = Spine.from({ skeleton: cfg.skeleton, atlas: cfg.atlas });
+    const probe = MarrowSpine.from({ skeleton: cfg.skeleton, atlas: cfg.atlas });
     const pose = TIER_OVERRIDES[id]?.idle ?? 'mini_x';
-    if (probe.skeleton.data.findAnimation(pose)) probe.state.setAnimation(0, pose, true);
-    try { probe.update(0); } catch {}
+    if (probe.info.animations.some((a) => a.name === pose)) probe.play(pose, { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[id] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();
@@ -24235,7 +24634,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-upgrad
 ```ts
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell, HwCoin } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -24270,6 +24669,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -24283,9 +24683,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const scaleFor: Record<string, number> = {};
   {
-    const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    probe.state.setAnimation(0, 'mini_x', true);
-    try { probe.update(0); } catch {}
+    const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    probe.play('mini_x', { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();
@@ -24414,7 +24814,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win
 ```ts
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -24448,13 +24848,14 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const SPINE_MAP = { [COIN]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' } };
   const SETTLE_SIZE = CELL - 8;
-  const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-  probe.state.setAnimation(0, 'mini_x', true);
-  try { probe.update(0); } catch {}
+  const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+  probe.play('mini_x', { loop: true });
+  probe.update(0);
   const pb = probe.getLocalBounds();
   const scale = (CELL - 6) / Math.max(1, pb.width, pb.height);
   probe.destroy();
@@ -26787,8 +27188,8 @@ export const meta = {
 // reel never shows its buffer cells) and rounds a reel corner only where it
 // sits on a corner of the union box: the first reel's left pair, the last
 // reel's right pair, and nothing on the reels in between. Every inner edge
-// stays square, so unlike `scope: 'reel'` this is fine at cross gap 0 - the
-// reels butt together and the set reads as one rounded window.
+// stays square and every gap is closed, so unlike `scope: 'reel'` this is
+// fine at any cross gap, 0 included - the set reads as one rounded window.
 //
 // `corners` narrows it further to named SCREEN corners, in any scope. Set
 // CORNERS below to `{ topLeft: true }` and only that one corner rounds.
@@ -27175,9 +27576,8 @@ export const meta = {
 // their own (usually smaller) `concaveRadius` - the step they sit on is much
 // shorter than the outer edges, so one radius for both reads badly.
 //
-// Reels must butt together (cross gap 0). With a gap the reels are genuinely
-// disjoint, their union is several rings rather than one, and the strategy says
-// so once and falls back to per-reel rounded rects.
+// A cross gap is closed down its middle first, as the default mask does, so
+// the outline runs straight across it.
 export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
   const { textures } = await createAssets().genericSymbols();
   // The reels spin a baked motion blur of each sticker: one cache per set, filled on the first spin.
@@ -27240,7 +27640,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/wilds-and-pins/#multiplier-wild-pin
 ```ts
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { CARD_DECK, ReelSetBuilder, SpeedPresets, SpinTextureCache, StaticSpinSymbol } from 'pixi-reels';
 import { GoldCoinSymbol } from '@pixi-reels/kit/spine';
 import { tapToSpin, StickerSymbol, createAssets } from '@pixi-reels/kit';
@@ -27277,12 +27677,13 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   await PIXI.Assets.load('/hw-sprites/hwfont-mult.fnt'); // the game's ×N multiplier bitmap font
   const SPINE_MAP = Object.fromEntries(MULTIPLIERS.map((m) => [wildId(m), { skeleton: 'hw-jackpot', atlas: 'hw-atlas' }]));
-  const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-  probe.state.setAnimation(0, 'mini_x', true);
-  try { probe.update(0); } catch {}
+  const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+  probe.play('mini_x', { loop: true });
+  probe.update(0);
   const pb = probe.getLocalBounds();
   const COIN_SCALE = (SIZE - 8) / Math.max(1, pb.width, pb.height);
   probe.destroy();
@@ -27663,7 +28064,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/wilds-and-pins/#mystery-reveal-ce
 ```ts
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { CARD_DECK, ReelSetBuilder, SpeedPresets, SpinTextureCache, StaticSpinSymbol } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
 import { tapToSpin, StickerSymbol, createAssets } from '@pixi-reels/kit';
@@ -27701,11 +28102,12 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   const SPINE_MAP = { [MYSTERY]: { skeleton: 'hw-collector', atlas: 'hw-atlas' } };
-  const probe = Spine.from({ skeleton: 'hw-collector', atlas: 'hw-atlas' });
-  if (probe.skeleton.data.findAnimation('idle_counter')) probe.state.setAnimation(0, 'idle_counter', true);
-  try { probe.update(0); } catch {}
+  const probe = MarrowSpine.from({ skeleton: 'hw-collector', atlas: 'hw-atlas' });
+  if (probe.info.animations.some((a) => a.name === 'idle_counter')) probe.play('idle_counter', { loop: true });
+  probe.update(0);
   const pb = probe.getLocalBounds();
   const MYSTERY_SCALE = (SIZE - 6) / Math.max(1, pb.width, pb.height);
   probe.destroy();
@@ -29374,7 +29776,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       const b = reelSet.getCellBounds(c.reelIndex, c.cellIndex);
       return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     });
-    gfx.polyline(pts).stroke({ color, width: 6, alpha: 0.95, cap: 'round' });
+    gfx.polyline(pts).stroke({ color, width: 6, alpha: 0.95, cap: 'round', join: 'round' });
     lineLayer.addChild(gfx);
     gsap.fromTo(gfx, { alpha: 0 }, { alpha: 1, duration: 0.18, ease: 'power1.out' });
     gsap.to(gfx, { alpha: 0, duration: 0.3, delay: 1.0, onComplete: () => gfx.destroy() });
@@ -30852,7 +31254,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/wilds-and-pins/#positional-multiplier-pin
 ```ts
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { CARD_DECK, ReelSetBuilder, SpeedPresets, SpinTextureCache, StaticSpinSymbol } from 'pixi-reels';
 import { settleMoneyFace } from '@pixi-reels/kit/spine';
 import { tapToSpin, StickerSymbol, createAssets } from '@pixi-reels/kit';
@@ -30896,6 +31298,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   await PIXI.Assets.load('/hw-sprites/hwfont-mult.fnt'); // the game's ×N multiplier bitmap font
 
@@ -30938,9 +31341,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     const cx = cell.reel * (SIZE + 4) + SIZE - CHIP / 2 - 6;
     const cy = cell.cell * (SIZE + 4) + CHIP / 2 + 6;
 
-    const coin = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    const coin = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
     settleMoneyFace(coin, CHIP, 'mini'); // pose + scale onto the gold money face
-    try { coin.update(0); } catch {}
+    coin.update(0);
     const cb = coin.getLocalBounds();
     coin.x = cx - (cb.x + cb.width / 2) * coin.scale.x;
     coin.y = cy - (cb.y + cb.height / 2) * coin.scale.y;
@@ -31791,15 +32194,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -31915,15 +32318,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -32035,15 +32438,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -34340,8 +34743,8 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -34490,15 +34893,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -34866,7 +35269,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/wilds-and-pins/#reveal-a-mystery-symbol-out-swap-in
 ```ts
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine } from 'pixi-marrow';
 import {
   prewarmSpinTextures,
   ReelSetBuilder,
@@ -35002,7 +35405,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       const sym = reelSet.getReel(c.reel).getSymbolAt(c.cell);
       if (!sym) continue;
 
-      const bush = Spine.from({
+      const bush = MarrowSpine.from({
         skeleton: spineMap.mystery.skeleton,
         atlas: spineMap.mystery.atlas,
       });
@@ -35010,7 +35413,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       const pos = overlayLayer.toLocal(sym.view.getGlobalPosition());
       bush.position.set(pos.x + CELL_W / 2, pos.y + CELL_H / 2);
       overlayLayer.addChild(bush);
-      bush.state.setAnimation(0, 'revealWin', false);
+      const reveal = bush.play('revealWin');
       bush.update(0);
 
       // The bush fully covers the tile until its `explode` event (0.83s), so
@@ -35018,10 +35421,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       // leaves, the real symbol is already underneath.
       sym.activate(target);
 
-      bush.state.addListener({
-        complete: () => {
-          if (!bush.destroyed) bush.destroy();
-        },
+      // Played to its end, or cut short by the cleanup that destroys the layer.
+      void reveal.finished.then(() => {
+        if (!bush.destroyed) bush.destroy();
       });
     }
   });
@@ -35033,6 +35435,358 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     next: nextResult,
   });
   return { reelSet };
+}
+```
+
+### spine-pool-own
+URL: https://pixi-reels.schmooky.dev/mechanics/symbols/#spine-pool-own
+```ts
+import type { MarrowSpine } from 'pixi-marrow';
+import { RectMaskStrategy, ReelSetBuilder, SpeedPresets, inset } from 'pixi-reels';
+import { createSpine, SpineReelSymbol } from 'pixi-reels/spine';
+import type { SpineInstancePool, SpineSymbolSource } from 'pixi-reels/spine';
+import { createAssets, readout, tapToSpin } from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'A pool of your own',
+  topic: 'symbols',
+  tags: ['spine', 'pools', 'performance', 'symbols'],
+  height: 560,
+  needs: ['spine:bzzz'],
+} as const satisfies RecipeMeta;
+
+// `SpineReelSymbol` asks two things of a pool: `take(source)` and
+// `give(source, instance)`. So a pool can be yours from the first line. This
+// one is the pool of the pixi-marrow guide with one thing `SpinePool` does
+// not do: it makes six of each symbol before the first spin, so a spin seldom
+// has to make one. The plaque counts each time one did.
+//
+// Copy it and change it. `createSpine` is how the library makes an instance;
+// call `new MarrowSpine(asset, options)` instead if you want every option.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const { spineMap, symbolIds, symbolScale } = await createAssets().spineSet('bzzz');
+
+  const REELS = 5, ROWS = 3, SIZE = 140, GAP = 4, OVERHANG = 40;
+  const W = REELS * SIZE + (REELS - 1) * GAP;
+  const H = ROWS * SIZE + (ROWS - 1) * GAP;
+
+  const waiting = new Map<SpineSymbolSource, MarrowSpine[]>();
+  let made = 0;
+  let closed = false;
+  const pool: SpineInstancePool = {
+    take(source) {
+      const instance = waiting.get(source)?.pop();
+      if (instance) return instance;
+      made += 1;
+      // Any pixi-marrow option goes here: this pool is the only place that makes instances.
+      return createSpine(source, { ticker: app.ticker, perf: 'balanced' });
+    },
+    give(source, instance) {
+      if (instance.destroyed) return;
+      instance.removeFromParent();
+      if (closed) {
+        instance.destroy();
+        return;
+      }
+      // The contract: stopped, in its setup pose, not updating itself.
+      instance.stop();
+      instance.setupPose();
+      instance.autoUpdate = false;
+      if (!waiting.has(source)) waiting.set(source, []);
+      waiting.get(source)!.push(instance);
+    },
+  };
+
+  // Warm up: six of each symbol, made now and put straight back.
+  const WARM = 6;
+  for (const id of symbolIds) {
+    const batch = Array.from({ length: WARM }, () => pool.take(spineMap[id]));
+    for (const instance of batch) pool.give(spineMap[id], instance);
+  }
+  const warmed = made;
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS)
+    .visibleCells(ROWS)
+    .symbolSize(SIZE, SIZE)
+    .symbolGap(GAP, GAP)
+    // This art hangs over its cell: a glow, a wing. The default mask draws it
+    // across the gaps between reels but stops at the board's two outer edges;
+    // widen those so the outer reels' glow draws too.
+    .maskStrategy(inset(new RectMaskStrategy(), { left: -OVERHANG, right: -OVERHANG }))
+    .symbols((r) => {
+      for (const id of symbolIds) {
+        // The bee and the wild are drawn taller than a cell: the set says what fits them in.
+        r.register(id, SpineReelSymbol, { spineMap, pool, scale: symbolScale[id] ?? 1, autoPlayLanding: true });
+      }
+    })
+    .speed('normal', SpeedPresets.NORMAL)
+    .speed('turbo', SpeedPresets.TURBO)
+    .ticker(app.ticker)
+    .build();
+
+  const hud = readout.plaque({ text: '', minWidth: W, maxWidth: W });
+  hud.position.set(0, H + 10);
+  reelSet.addChild(hud);
+  const report = (): void => {
+    hud.text = `made before the first spin ${warmed}, made since ${made - warmed}`;
+  };
+  report();
+  reelSet.events.on('spin:complete', report);
+
+  app.stage.addChild(reelSet);
+  reelSounds(reelSet);
+  tapToSpin(app, {
+    reelSet,
+    next: () =>
+      Array.from({ length: REELS }, () =>
+        Array.from({ length: ROWS }, () => symbolIds[Math.floor(Math.random() * symbolIds.length)]),
+      ),
+  });
+  return {
+    reelSet,
+    cleanup: () => {
+      // The pool is the game's, so the game ends it. An instance still on the
+      // board comes back through `give` and is destroyed there.
+      closed = true;
+      for (const list of waiting.values()) for (const instance of list) instance.destroy();
+      waiting.clear();
+    },
+  };
+}
+```
+
+### spine-pool-shared
+URL: https://pixi-reels.schmooky.dev/mechanics/symbols/#spine-pool-shared
+```ts
+import { gsap } from 'gsap';
+import type { MarrowSpine } from 'pixi-marrow';
+import { RectMaskStrategy, ReelSetBuilder, SpeedPresets, inset } from 'pixi-reels';
+import { SpinePool, SpineReelSymbol } from 'pixi-reels/spine';
+import { createAssets, readout, tapToSpin } from '@pixi-reels/kit';
+import { bezierFly } from '@pixi-reels/kit/spine';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'One pool of Spine instances',
+  topic: 'symbols',
+  tags: ['spine', 'pools', 'performance', 'symbols'],
+  height: 560,
+  needs: ['spine:bzzz'],
+} as const satisfies RecipeMeta;
+
+// One SpinePool, handed to every registration. A symbol that enters a cell
+// takes a skeleton instance from the pool and gives it back when it leaves:
+// the pool of the pixi-marrow guide ("Keep instances in a pool"), ready made.
+//
+// The game draws from the same pool. Each wild that lands sends a copy of
+// itself off the board: an instance taken from the pool, flown, and given
+// back. Watch "made": it stops growing once the pool covers the busiest spin.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const { spineMap, symbolIds, symbolScale } = await createAssets().spineSet('bzzz');
+
+  const REELS = 5, ROWS = 3, SIZE = 140, GAP = 4, OVERHANG = 40;
+  const W = REELS * SIZE + (REELS - 1) * GAP;
+  const H = ROWS * SIZE + (ROWS - 1) * GAP;
+
+  // Out of the box. `spine` is what pixi-marrow gets for every instance.
+  const pool = new SpinePool({ spine: { ticker: app.ticker } });
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS)
+    .visibleCells(ROWS)
+    .symbolSize(SIZE, SIZE)
+    .symbolGap(GAP, GAP)
+    // This art hangs over its cell: a glow, a wing. The default mask draws it
+    // across the gaps between reels but stops at the board's two outer edges;
+    // widen those so the outer reels' glow draws too.
+    .maskStrategy(inset(new RectMaskStrategy(), { left: -OVERHANG, right: -OVERHANG }))
+    .symbols((r) => {
+      for (const id of symbolIds) {
+        // The bee and the wild are drawn taller than a cell: the set says what fits them in.
+        r.register(id, SpineReelSymbol, { spineMap, pool, scale: symbolScale[id] ?? 1, autoPlayLanding: true });
+      }
+    })
+    .speed('normal', SpeedPresets.NORMAL)
+    .speed('turbo', SpeedPresets.TURBO)
+    .ticker(app.ticker)
+    .build();
+
+  const hud = readout.plaque({ text: '', minWidth: W, maxWidth: W });
+  hud.position.set(0, H + 10);
+  reelSet.addChild(hud);
+  let sent = 0;
+  const report = (): void => {
+    hud.text = `instances made ${pool.made}, waiting in the pool ${pool.idle}, wilds sent ${sent}`;
+  };
+  report();
+
+  // The game's own use of the pool: nothing here is a reel symbol.
+  const flying = new Set<MarrowSpine>();
+  reelSet.events.on('spin:complete', (result) => {
+    result.symbols.forEach((column, reel) => {
+      column.forEach((id, cell) => {
+        if (id !== 'wild') return;
+        const from = reelSet.getCellBounds(reel, cell);
+        const copy = pool.take(spineMap.wild);
+        // The pool hands it out at scale 1; the symbol it copies is not.
+        copy.scale.set(symbolScale.wild ?? 1);
+        copy.autoUpdate = true;
+        copy.play('win', { loop: true });
+        reelSet.addChild(copy);
+        flying.add(copy);
+        void bezierFly(
+          copy,
+          { x: from.x + from.width / 2, y: from.y + from.height / 2 },
+          { x: W / 2, y: H + 24 },
+          { duration: 0.7, arriveScale: 0.2 },
+        ).then(() => {
+          flying.delete(copy);
+          pool.give(spineMap.wild, copy);
+          sent += 1;
+          report();
+        });
+      });
+    });
+    report();
+  });
+
+  app.stage.addChild(reelSet);
+  reelSounds(reelSet);
+  tapToSpin(app, {
+    reelSet,
+    // Two wilds a round, so there is always something to send.
+    next: () =>
+      Array.from({ length: REELS }, (_, reel) =>
+        Array.from({ length: ROWS }, (_, cell) =>
+          cell === 1 && (reel === 1 || reel === 3)
+            ? 'wild'
+            : symbolIds[Math.floor(Math.random() * symbolIds.length)],
+        ),
+      ),
+  });
+  return {
+    reelSet,
+    cleanup: () => {
+      // A flight that is cut short still gives its copy back, to a pool that
+      // is gone by then and destroys it.
+      pool.destroy();
+      for (const copy of flying) gsap.killTweensOf(copy);
+    },
+  };
+}
+```
+
+### spine-pool-tuned
+URL: https://pixi-reels.schmooky.dev/mechanics/symbols/#spine-pool-tuned
+```ts
+import type { MarrowSpine } from 'pixi-marrow';
+import { RectMaskStrategy, ReelSetBuilder, SpeedPresets, inset } from 'pixi-reels';
+import { SpinePool, SpineReelSymbol } from 'pixi-reels/spine';
+import { createAssets, readout, tapToSpin } from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Tune the pool',
+  topic: 'symbols',
+  tags: ['spine', 'pools', 'performance', 'symbols'],
+  height: 560,
+  needs: ['spine:bzzz'],
+} as const satisfies RecipeMeta;
+
+// The pool creates the skeletons, so every pixi-marrow setting is the pool's
+// to pass on. Three places to change what it does, from least to most:
+//
+//   1. `spine`: the options of the instances. A function picks them per source.
+//   2. `maxIdle`: how many instances of one source may wait.
+//   3. A subclass: `reset()` for what a returned instance is put back to,
+//      `create()` to make an instance your own way.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const { spineMap, symbolIds, symbolScale } = await createAssets().spineSet('bzzz');
+
+  const REELS = 5, ROWS = 3, SIZE = 140, GAP = 4, OVERHANG = 40;
+  const W = REELS * SIZE + (REELS - 1) * GAP;
+  const H = ROWS * SIZE + (ROWS - 1) * GAP;
+  const PREMIUM = new Set(['bee', 'wild']);
+  const premiumSources = new Set([spineMap.bee, spineMap.wild]);
+
+  // This game speeds a wild up while it celebrates, so a wild that goes back
+  // to the pool must go back at normal speed.
+  class GamePool extends SpinePool {
+    protected override reset(instance: MarrowSpine): void {
+      super.reset(instance);
+      instance.timeScale = 1;
+    }
+  }
+
+  const pool = new GamePool({
+    // The bee and the wild keep every frame. The cards and the flowers pose
+    // 30 times a second: on a board full of them, that is half the pose work.
+    spine: (source) =>
+      premiumSources.has(source)
+        ? { ticker: app.ticker }
+        : { ticker: app.ticker, updateRate: 30 },
+    maxIdle: 12,
+  });
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS)
+    .visibleCells(ROWS)
+    .symbolSize(SIZE, SIZE)
+    .symbolGap(GAP, GAP)
+    // This art hangs over its cell: a glow, a wing. The default mask draws it
+    // across the gaps between reels but stops at the board's two outer edges;
+    // widen those so the outer reels' glow draws too.
+    .maskStrategy(inset(new RectMaskStrategy(), { left: -OVERHANG, right: -OVERHANG }))
+    .symbols((r) => {
+      for (const id of symbolIds) {
+        // The bee and the wild are drawn taller than a cell: the set says what fits them in.
+        r.register(id, SpineReelSymbol, { spineMap, pool, scale: symbolScale[id] ?? 1, autoPlayLanding: true });
+      }
+    })
+    .speed('normal', SpeedPresets.NORMAL)
+    .speed('turbo', SpeedPresets.TURBO)
+    .ticker(app.ticker)
+    .build();
+
+  const hud = readout.plaque({ text: 'Tap: the plaque reads the settings back from the skeletons.', minWidth: W, maxWidth: W });
+  hud.position.set(0, H + 10);
+  reelSet.addChild(hud);
+
+  reelSet.events.on('spin:complete', () => {
+    // Read back from what is on screen, not from what was asked for.
+    const rates = new Map<string, string>();
+    for (let reel = 0; reel < REELS; reel++) {
+      for (let cell = 0; cell < ROWS; cell++) {
+        const symbol = reelSet.getReel(reel).getSymbolAt(cell) as SpineReelSymbol;
+        if (!symbol.spine) continue;
+        rates.set(PREMIUM.has(symbol.symbolId) ? 'bee and wild' : 'cards and flowers', String(symbol.spine.perfSettings.updateRate));
+        if (symbol.symbolId === 'wild') {
+          symbol.spine.timeScale = 2;
+          void symbol.playWin();
+        }
+      }
+    }
+    const read = [...rates].map(([kind, rate]) => `${kind} update at ${rate}`).join(', ');
+    hud.text = `${read}. Made ${pool.made}, waiting ${pool.idle} (at most 12 per skeleton).`;
+  });
+
+  app.stage.addChild(reelSet);
+  reelSounds(reelSet);
+  tapToSpin(app, {
+    reelSet,
+    next: () =>
+      Array.from({ length: REELS }, (_, reel) =>
+        Array.from({ length: ROWS }, (_, cell) =>
+          reel === 2 && cell === 1 ? 'wild' : symbolIds[Math.floor(Math.random() * symbolIds.length)],
+        ),
+      ),
+  });
+  return { reelSet, cleanup: () => pool.destroy() };
 }
 ```
 
@@ -35272,7 +36026,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         const spine = spineAt(c.reel, c.cell);
         if (!spine?.spine) continue;
         spine.playOnTrack(0, i === 0 ? 'firstReelScatterNearWin' : 'nearWinStart');
-        spine.spine.state.addAnimation(0, 'nearWinLoop', true, 0);
+        spine.spine.queue('nearWinLoop', { loop: true });
       }
       return;
     }
@@ -35287,7 +36041,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         const spine = spineAt(c.reel, c.cell);
         if (!spine?.spine) continue;
         spine.playOnTrack(0, 'bonusGameWon');
-        spine.spine.state.addAnimation(0, 'bonusGameWonLoop', true, 0);
+        spine.spine.queue('bonusGameWonLoop', { loop: true });
       }
     }
   });
@@ -37975,7 +38729,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
           SIZE,
           SIZE,
         )
-        .stroke({ width: 3, color: 0xffd43b, alpha: 0.9 });
+        .stroke({ width: 3, color: 0xffd43b, alpha: 0.9, join: 'round' });
     }
   }
 
@@ -39019,15 +39773,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -39172,15 +39926,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -39308,15 +40062,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.0; // 1.27 s clip -> ~38 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -39430,15 +40184,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -39555,15 +40309,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -39676,15 +40430,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 3.2; // 1.27 s clip -> ~24 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -39795,15 +40549,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 
@@ -40143,7 +40897,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#value-coin-pin
 ```ts
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { pickWeighted, readout, tapToSpin, fitText } from '@pixi-reels/kit';
@@ -40172,12 +40926,13 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const ASSETS = { 'hw-atlas': '/hw-spine/skeletons.atlas', 'hw-jackpot': '/hw-spine/jackpot.json' };
   for (const [alias, src] of Object.entries(ASSETS)) { if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} } }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   await PIXI.Assets.load('/hw-sprites/hwfont-mult.fnt'); // the game's ×N multiplier bitmap font
   const SPINE_MAP = { [COIN]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' } };
-  const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-  probe.state.setAnimation(0, 'mini_x', true);
-  try { probe.update(0); } catch {}
+  const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+  probe.play('mini_x', { loop: true });
+  probe.update(0);
   const pb = probe.getLocalBounds();
   const COIN_SCALE = (CELL - 6) / Math.max(1, pb.width, pb.height);
   probe.destroy();

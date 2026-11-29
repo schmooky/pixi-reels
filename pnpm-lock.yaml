@@ -84,9 +84,6 @@ importers:
       '@astrojs/react':
         specifier: ^6.0.5
         version: 6.0.5(@types/node@26.5.0)(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(esbuild@0.28.0)(jiti@2.7.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)(tsx@4.23.13)(yaml@2.9.0)
-      '@esotericsoftware/spine-pixi-v8':
-        specifier: ~4.2.110
-        version: 4.2.110(pixi.js@8.20.1)
       '@keystatic/astro':
         specifier: ^6.0.0
         version: 6.0.0(@keystatic/core@0.6.9(@keystar/ui@0.10.0(react-aria@3.50.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react-stately@3.48.0(react@19.3.0))(react@19.3.0))(react-aria@3.50.0(react-dom@19.3.0(react@19.3.0))(react@19.3.0))(react-dom@19.3.0(react@19.3.0))(react-stately@3.48.0(react@19.3.0))(react@19.3.0))(astro@7.3.2(@astrojs/markdown-remark@7.3.1)(@emnapi/core@1.11.1)(@emnapi/runtime@1.11.3)(@types/node@26.5.0)(idb-keyval@6.2.5)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0))(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -141,15 +138,18 @@ importers:
       lucide-react:
         specifier: ^1.43.0
         version: 1.43.0(react@19.3.0)
+      pixi-marrow:
+        specifier: ^0.3.1
+        version: 0.3.1(pixi-silk@1.4.0(pixi.js@8.23.0))(pixi.js@8.23.0)
       pixi-reels:
         specifier: workspace:*
         version: link:../../packages/pixi-reels
       pixi-silk:
-        specifier: ^0.1.0
-        version: 0.1.0(pixi.js@8.20.1)
+        specifier: ^1.4.0
+        version: 1.4.0(pixi.js@8.23.0)
       pixi.js:
-        specifier: ^8.20.1
-        version: 8.20.1
+        specifier: ^8.23.0
+        version: 8.23.0
       react:
         specifier: ^19.3.0
         version: 19.3.0
@@ -218,24 +218,24 @@ importers:
 
   packages/kit:
     dependencies:
-      '@esotericsoftware/spine-pixi-v8':
-        specifier: ~4.2.110
-        version: 4.2.110(pixi.js@8.20.1)
       '@schmooky/zvuk':
         specifier: ^1.14.1
         version: 1.14.1
       gsap:
         specifier: ^3.15.0
         version: 3.15.0
+      pixi-marrow:
+        specifier: ^0.3.1
+        version: 0.3.1(pixi-silk@1.4.0(pixi.js@8.23.0))(pixi.js@8.23.0)
       pixi-reels:
         specifier: workspace:*
         version: link:../pixi-reels
       pixi-silk:
-        specifier: ^0.1.0
-        version: 0.1.0(pixi.js@8.20.1)
+        specifier: ^1.4.0
+        version: 1.4.0(pixi.js@8.23.0)
       pixi.js:
-        specifier: ^8.20.1
-        version: 8.20.1
+        specifier: ^8.23.0
+        version: 8.23.0
     devDependencies:
       typescript:
         specifier: ^6.0.3
@@ -243,9 +243,6 @@ importers:
 
   packages/pixi-reels:
     devDependencies:
-      '@esotericsoftware/spine-pixi-v8':
-        specifier: ~4.2.110
-        version: 4.2.110(pixi.js@8.20.1)
       '@pixi-reels/cheats':
         specifier: workspace:*
         version: link:../cheats
@@ -255,12 +252,15 @@ importers:
       gsap:
         specifier: ^3.15.0
         version: 3.15.0
+      pixi-marrow:
+        specifier: ^0.3.1
+        version: 0.3.1(pixi-silk@1.4.0(pixi.js@8.23.0))(pixi.js@8.23.0)
       pixi-silk:
-        specifier: ^0.1.0
-        version: 0.1.0(pixi.js@8.20.1)
+        specifier: ^1.4.0
+        version: 1.4.0(pixi.js@8.23.0)
       pixi.js:
-        specifier: ^8.20.1
-        version: 8.20.1
+        specifier: ^8.23.0
+        version: 8.23.0
       typescript:
         specifier: ^6.0.3
         version: 6.0.3
@@ -282,21 +282,21 @@ importers:
 
   tests/e2e/fixtures/orientation-matrix:
     dependencies:
-      '@esotericsoftware/spine-pixi-v8':
-        specifier: ~4.2.110
-        version: 4.2.110(pixi.js@8.20.1)
       '@pixi-reels/kit':
         specifier: workspace:*
         version: link:../../../../packages/kit
       gsap:
         specifier: ^3.15.0
         version: 3.15.0
+      pixi-marrow:
+        specifier: ^0.3.1
+        version: 0.3.1(pixi-silk@1.4.0(pixi.js@8.23.0))(pixi.js@8.23.0)
       pixi-reels:
         specifier: workspace:*
         version: link:../../../../packages/pixi-reels
       pixi.js:
-        specifier: ^8.20.1
-        version: 8.20.1
+        specifier: ^8.23.0
+        version: 8.23.0
     devDependencies:
       typescript:
         specifier: ^6.0.3
@@ -1231,17 +1231,6 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@esotericsoftware/spine-canvas@4.2.110':
-    resolution: {integrity: sha512-3qN6oRoatl5+cjm+GW1nF/Bj8yoQ8EGz3TVcLhPnO9Z8tKxj2mWhEdcBGC3+fE0aIrZoDYVaHa+/+mOcK853Kw==}
-
-  '@esotericsoftware/spine-core@4.2.110':
-    resolution: {integrity: sha512-1j/EBTCfVziHsupcsl/LatvW5vA55PRf3SolwAMuEwHFBU9oEyS1A1+QfZCPlhFAQzcTo+4iHqgR8gqEsCKVZQ==}
-
-  '@esotericsoftware/spine-pixi-v8@4.2.110':
-    resolution: {integrity: sha512-H99FZ0fEU9eGOAIXiOLxF2pMjvMxnNEFr+pMnjQ2qcagmUOJfgC1p2HZ40Ij52vP46wBOmOpvYIaVvbcmGpVGQ==}
-    peerDependencies:
-      pixi.js: ^8.16.0
-
   '@floating-ui/core@1.7.5':
     resolution: {integrity: sha512-1Ih4WTWyw0+lKyFMcBHGbb5U5FtuHJuujoyyr5zTaWS5EYMeT6Jb2AuDeftsCsEuchO+mM2ij5+q9crhydzLhQ==}
 
@@ -1587,9 +1576,6 @@ packages:
     resolution: {integrity: sha512-Fa2Iyw7kaDRzGMfNYNUXNW2zbL5FQVDgSOcbDHdzBrDEdpqOqg8TcZ68F22ol6NJ9IGzvUdmeyZypLW5dyhqsg==}
     cpu: [x64]
     os: [win32]
-
-  '@pixi/colord@2.9.6':
-    resolution: {integrity: sha512-nezytU2pw587fQstUu1AsJZDVEynjskwOL+kibwcdxsMBFqPsFFNA7xl0ii/gXuDi6M0xj3mfRJj8pBSc2jCfA==}
 
   '@playwright/test@1.63.0':
     resolution: {integrity: sha512-oxMK4vllB9RK5NQ2l1pq1IfOf2AvnEuj/vYGDj0H2nMtmtZpKtCwt/l00GEO6xjGfpBNAvjovvYdCm50dRQkpQ==}
@@ -2857,6 +2843,9 @@ packages:
 
   color-name@1.1.4:
     resolution: {integrity: sha512-dOy+3AuW3a2wNbZHIuMZpTcgjGuLU/uBL/ubcZF9OXbDo8ff4O8yVp5Bf0efS8uEoYo5q4Fx7dY9OgQGXgAsQA==}
+
+  colord@2.14.1:
+    resolution: {integrity: sha512-oAnRdUZtIoONz9y5JZEM/Ogg4m/eYIvpCvzFZIFOPfraLqVYTmevf61yeIhcLq/9EXztGOwF4O36pCu143BqGw==}
 
   comma-separated-tokens@2.0.3:
     resolution: {integrity: sha512-Fu4hJdvzeylCfQPp9SGWidpzrMs7tTrlu6Vb8XGaRGck8QSNZJJp538Wrb60Lax4fPwR64ViY468OIUTbRlGZg==}
@@ -4306,13 +4295,23 @@ packages:
     resolution: {integrity: sha512-TfySrs/5nm8fQJDcBDuUng3VOUKsd7S+zqvbOTiGXHfxX4wK31ard+hoNuvkicM/2YFzlpDgABOevKSsB4G/FA==}
     engines: {node: '>= 6'}
 
-  pixi-silk@0.1.0:
-    resolution: {integrity: sha512-PpgCdVyGPBdgahn/Dp0Kh2ChXmah13jrhNwRaMYh6E+AluHcoY7qojhf/qe3HZl+yXcUaI9otMHmedq+3aUeeg==}
+  pixi-marrow@0.3.1:
+    resolution: {integrity: sha512-0YP5Pj/FZelL140N4iCrdL0r/tisyLYDDIxNAjQGBECjXNAKluPDa/yET8JsDSQB0fbIZJbua6bwyWtPonHa9w==}
+    hasBin: true
+    peerDependencies:
+      pixi-silk: ^1.0.1
+      pixi.js: ^8.23.0
+    peerDependenciesMeta:
+      pixi-silk:
+        optional: true
+
+  pixi-silk@1.4.0:
+    resolution: {integrity: sha512-tDfuf/3RDsdrdCSZyzYkBdcNmS4gbIPQnDEyLRXfXME+xGB4wMW+gFISqbTgRvDxF/pI/Le/ZLbiARx8TWsR0w==}
     peerDependencies:
       pixi.js: ^8.6.0
 
-  pixi.js@8.20.1:
-    resolution: {integrity: sha512-akLVBMLvQbaEViqsmVraK0Njer1q4Q4lm4iNKuzvBiFrV8q+6/+HluJN3sWIwO663IBeQtUUS/CaXFJZs6ffXQ==}
+  pixi.js@8.23.0:
+    resolution: {integrity: sha512-RkWSwo+mAR0d7MKnJ20IjKkWGPdFh1C0adBRYYLa+SGdxTfbrr6RnQyZZRwjBaG/bDAIQqgBcTBbiNsN6iKFVQ==}
 
   pkg-dir@3.0.0:
     resolution: {integrity: sha512-/E57AYkoeQ25qkxMj5PBOVgF8Kiu/h7cYS30Z5+R7WaiCCBfLq58ZI/dSeaEKb9WVJV5n/03QwrN3IeWIFllvw==}
@@ -6380,17 +6379,6 @@ snapshots:
   '@esbuild/win32-x64@0.28.0':
     optional: true
 
-  '@esotericsoftware/spine-canvas@4.2.110':
-    dependencies:
-      '@esotericsoftware/spine-core': 4.2.110
-
-  '@esotericsoftware/spine-core@4.2.110': {}
-
-  '@esotericsoftware/spine-pixi-v8@4.2.110(pixi.js@8.20.1)':
-    dependencies:
-      '@esotericsoftware/spine-canvas': 4.2.110
-      pixi.js: 8.20.1
-
   '@floating-ui/core@1.7.5':
     dependencies:
       '@floating-ui/utils': 0.2.11
@@ -6804,8 +6792,6 @@ snapshots:
 
   '@pagefind/windows-x64@1.5.2':
     optional: true
-
-  '@pixi/colord@2.9.6': {}
 
   '@playwright/test@1.63.0':
     dependencies:
@@ -7991,6 +7977,8 @@ snapshots:
   collapse-white-space@2.1.0: {}
 
   color-name@1.1.4: {}
+
+  colord@2.14.1: {}
 
   comma-separated-tokens@2.0.3: {}
 
@@ -9680,16 +9668,22 @@ snapshots:
 
   pirates@4.0.7: {}
 
-  pixi-silk@0.1.0(pixi.js@8.20.1):
+  pixi-marrow@0.3.1(pixi-silk@1.4.0(pixi.js@8.23.0))(pixi.js@8.23.0):
     dependencies:
-      pixi.js: 8.20.1
+      pixi.js: 8.23.0
+    optionalDependencies:
+      pixi-silk: 1.4.0(pixi.js@8.23.0)
 
-  pixi.js@8.20.1:
+  pixi-silk@1.4.0(pixi.js@8.23.0):
     dependencies:
-      '@pixi/colord': 2.9.6
+      pixi.js: 8.23.0
+
+  pixi.js@8.23.0:
+    dependencies:
       '@types/earcut': 3.0.0
       '@webgpu/types': 0.1.69
       '@xmldom/xmldom': 0.8.15
+      colord: 2.14.1
       earcut: 3.0.2
       eventemitter3: 5.0.4
       gifuct-js: 2.1.2

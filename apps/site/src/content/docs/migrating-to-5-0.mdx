@@ -1,0 +1,335 @@
+---
+title: Migrating to 5.0.0
+order: 8
+description: Spine symbols are drawn by pixi-marrow instead of the official
+  spine-pixi-v8 runtime, two peers move up, and a few things the engine does
+  change on screen - the default mask, the dim, reel speed off 60 Hz,
+  destroy() mid-round, pin turns in a cascade - while the builder rejects
+  input it used to accept.
+---
+
+5.0.0 changes the Spine runtime, raises two peer versions, and changes a few
+things the engine does that a game can see. A game with no Spine symbols has
+two sections to read: [Peer versions](#peer-versions) and
+[Engine behaviour](#engine-behaviour). Apart from the Spine exports, the API of
+the main entry, the builder, the reels and the events is as it was in 4.4.
+
+## Why
+
+`pixi-reels/spine` drew with `@esotericsoftware/spine-pixi-v8`. A reel set is a
+grid of small skeletons, most of them at rest, recycled on every spin.
+[pixi-marrow](https://pixi-marrow.schmooky.dev) is a Spine runtime for PixiJS v8
+built for that case: small skeletons share draw calls, a skeleton at rest costs
+close to nothing, and one that is not drawn is not posed. It plays the same
+exports (Spine 4.1, 4.2 and 4.3), and its parity suite checks every pose
+against the official runtime. Its
+[migration page](https://pixi-marrow.schmooky.dev/migrate/) lists what it does
+not have: read it if your game reaches past `SpineReelSymbol` into the skeleton.
+
+## Peer versions
+
+Two peers moved, for every game:
+
+| Peer | 4.x | 5.0 |
+|---|---|---|
+| `pixi.js` | `^8.18.1` | `^8.23.0` |
+| `pixi-silk` (optional, for `pixi-reels/debug`) | `^0.1.0` | `^1.0.1` |
+
+```bash
+pnpm add pixi.js@^8.23.0
+pnpm add -D pixi-silk@^1
+```
+
+pixi.js 8.23 is what pixi-marrow needs, so the engine has one floor whether or
+not a game draws Spine. Nothing in `pixi-reels/debug` changed with pixi-silk
+1.x. If your own code draws with `SilkGraphics`, read the
+[pixi-silk 1.0 notes](https://github.com/schmooky/pixi-silk/blob/main/packages/pixi-silk/CHANGELOG.md):
+strokes are mitered by default now, so a stroked `rect` has sharp corners
+unless you pass `join: 'round'`.
+
+## Install pixi-marrow
+
+```bash
+pnpm remove @esotericsoftware/spine-pixi-v8
+pnpm add pixi-marrow
+```
+
+pixi-marrow is ESM only, and it is an optional peer of `pixi-reels`: only
+`pixi-reels/spine` imports it. Do not keep both
+runtimes in one game, because both claim the `.skel` and `.atlas` extensions
+in Pixi `Assets`.
+
+## Register the loaders before the first load
+
+The official runtime registered its `Assets` loaders when a file imported it.
+pixi-marrow registers nothing at import. Call `registerMarrowAssets()` once,
+before the first Spine file loads:
+
+```ts
+import { Assets } from 'pixi.js';
+import { registerMarrowAssets } from 'pixi-marrow';
+
+registerMarrowAssets();
+await Assets.load(['wild.json', 'symbols.atlas']);
+```
+
+A `spineMap` that names those aliases works as before. Forget the call and the
+first symbol throws a `MarrowError` whose `fix` says so.
+
+## `spineMap` can take a loaded asset
+
+A game that loads without Pixi `Assets` hands the asset over directly:
+
+```ts
+import { MarrowAsset } from 'pixi-marrow';
+import { SpineReelSymbol } from 'pixi-reels/spine';
+
+const wild = await MarrowAsset.load({ skeleton: 'wild.skel', atlas: 'symbols.atlas' });
+
+builder.symbols((r) => {
+  r.register('wild', SpineReelSymbol, { spineMap: { wild: { asset: wild } } });
+});
+```
+
+## `SpineReelSymbol`: what changed
+
+`playWin()`, `playLanding()`, `playOut()`, `playOneShot()`, `playBlur()`,
+`stopAnimation()`, the animation names and every option keep their meaning.
+Three things have new types:
+
+| 4.x | 5.0 |
+|---|---|
+| `symbol.spine` is a `Spine` | `symbol.spine` is a `MarrowSpine` |
+| `playOnTrack()` returns a `TrackEntry` | `playOnTrack()` returns a pixi-marrow `Track` |
+| `symbol.spine.state.getCurrent(0)` | `symbol.trackOn(0)` |
+
+`trackOn(track)` returns what the symbol last put on a track (the idle loop,
+the blur, a one-shot, a `playOnTrack()` animation) or `null`. pixi-marrow has
+no `getCurrent()`, so the symbol keeps the handle for you.
+
+Code that set fields on the entry moves to the track:
+
+```ts
+// 4.x
+const entry = symbol.playOnTrack(0, 'explode');
+entry.timeScale = 2.4;
+await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+
+// 5.0
+const track = symbol.playOnTrack(0, 'explode');
+track.speed = 2.4;
+await track.finished;
+```
+
+`finished` resolves with `'complete'`, `'interrupted'`, `'stopped'` or
+`'destroyed'`, and never hangs. Prefer `symbol.playOneShot(name)` where you
+only wait: it also puts idle back.
+
+### The `spine` option
+
+Options for every skeleton the symbol creates go through `spine`:
+
+```ts
+r.register('wild', SpineReelSymbol, {
+  spineMap,
+  spine: { ticker: app.ticker },
+});
+```
+
+A skeleton updates itself from `Ticker.shared` unless `ticker` names another
+one. Pass `app.ticker` so that its `speed`, `maxFPS` and `stop()` reach the
+symbols. `renderMode`, `perf` and the other
+[pixi-marrow options](https://pixi-marrow.schmooky.dev/api/pixi-marrow/) go
+there too.
+
+### New: a shared pool of instances
+
+Not a migration step, but it comes with the runtime. A `SpinePool` handed to every registration makes the symbols share skeleton instances, and `spine` moves to the pool:
+
+```ts
+import { SpinePool, SpineReelSymbol } from 'pixi-reels/spine';
+
+const pool = new SpinePool({ spine: { ticker: app.ticker } });
+r.register('wild', SpineReelSymbol, { spineMap, pool });
+```
+
+[Shared Spine instances](/mechanics/symbols/#spine-pool-shared) shows when it pays, how to tune it, and how to write a pool of your own.
+
+## Code that used `spine.state` and `spine.skeleton`
+
+pixi-marrow has no `state` and no `skeleton`. The calls a slot game makes map
+like this:
+
+| spine-pixi-v8 | pixi-marrow |
+|---|---|
+| `Spine.from({ skeleton, atlas })` | `MarrowSpine.from({ skeleton, atlas })` |
+| `spine.state.setAnimation(0, name, true)` | `spine.play(name, { loop: true })` |
+| `spine.state.setAnimation(1, name, false)` | `spine.play(name, { track: 1 })` |
+| `spine.state.addAnimation(0, name, true, 0)` | `spine.queue(name, { loop: true })` |
+| `spine.state.setEmptyAnimation(1, 0.2)` | `spine.stop({ track: 1, mix: 0.2 })` |
+| `spine.state.clearTracks()` | `spine.stop()` |
+| `spine.state.addListener({ complete })` | `spine.on('complete', (track) => ...)` |
+| `spine.skeleton.data.findAnimation(name)` | `spine.info.animations.find((a) => a.name === name)` |
+| `spine.skeleton.setSkinByName(name)` | `spine.skin = name` |
+| `spine.skeleton.setToSetupPose()` | `spine.setupPose()` |
+| `spine.skeleton.color.set(r, g, b, a)` | `spine.tint` and `spine.alpha` |
+| `spine.skeleton.findBone(name)` | `spine.bone(name)` |
+| `entry.timeScale`, `entry.trackTime` | `track.speed`, `track.time` |
+| `entry.listener = { complete }` | `await track.finished` |
+
+Three behaviours differ and are easy to miss:
+
+- **An unknown name throws.** `spine.play('typo')` throws a `MarrowError` with
+  the closest name. `SpineReelSymbol` still skips an animation its skeleton
+  lacks, as before.
+- **`stop()` with no mix leaves the pose.** `spine.stop({ track: 1 })` clears
+  the track and the bones stay where the track put them. Give it a mix, however
+  short, to hand them back to the tracks below. `SpineReelSymbol` does this for
+  its own overlays.
+- **Events fire at the end of `update()`.** A listener hears `complete` in the
+  update that reached the end, after the pose is drawn.
+
+## `SpineSymbol` moved to the subpath
+
+`SpineSymbol` was exported from the main entry and loaded its runtime with a
+dynamic import, which `whenSpineReady()` let you wait for. Both are gone from
+the main entry:
+
+```ts
+// 4.x
+import { SpineSymbol, whenSpineReady } from 'pixi-reels';
+await whenSpineReady();
+
+// 5.0
+import { SpineSymbol } from 'pixi-reels/spine';
+```
+
+The runtime loads with the subpath, so there is nothing to wait for, and the
+main entry imports no Spine code at all.
+
+Its `skeletonDataMap` option, a spine-core `SkeletonData` per symbol id, is
+`assets` now: a `MarrowAsset` per symbol id.
+
+```ts
+import { MarrowAsset } from 'pixi-marrow';
+
+const coin = await MarrowAsset.load({ skeleton: 'coin.skel', atlas: 'coin.atlas' });
+r.register('coin', SpineSymbol, { assets: { coin } });
+```
+
+Passing `skeletonDataMap` throws an error that names `assets`. A subclass that
+read the private `_spine` field uses the public `spine` getter.
+
+### The fit changed, because it was wrong
+
+`SpineSymbol.resize()` stretched the skeleton over the cell from
+`getBounds()`. Those bounds already held the scale the last `resize()` set, and
+`resize()` runs on every symbol swap, so the scale flipped between two values.
+The skeleton was also never moved: it sat centred on the cell's top-left
+corner. 5.0 measures the setup pose once and maps that box onto the cell. If
+your game compensated for the old placement in a subclass, remove that code.
+
+## `@pixi-reels/kit/spine`
+
+`freezeAtEnd()` and `settleMoneyFace()` take a `MarrowSpine` and return a
+`Track`. `CloverSpineSymbol` and `GoldCoinSymbol` keep their surface.
+
+## Engine behaviour
+
+These change what a game sees without changing a call. Each says how to get
+the 4.x behaviour back where that is still possible.
+
+### The default mask covers the gaps between reels
+
+The default `RectMaskStrategy` drew one rect per reel that stopped at the
+reel's own edge, so with a gap between reels (`symbolGap.x` on a vertical
+set) it cut a strip out of anything that crossed the gap: a glow, a wing, a
+block two reels wide. Each rect now reaches the middle of the gap to its
+neighbour. Each reel is still clipped at its own two ends, so a pyramid keeps
+its steps and its buffer cells stay hidden. `RoundedRectMaskStrategy` with
+`scope: 'outer'` works the same way, and `SilhouetteMaskStrategy` now draws
+one outline across a gap instead of a rounded rect per reel.
+
+Two things follow:
+
+- `curveBleed()` and `inset()` move only the two outer edges of these masks.
+  An `inset()` of the default mask no longer opens a slit between reels.
+- The builder no longer picks `SharedRectMaskStrategy` for blocks wider than
+  one reel or for `unmask: true` symbols, because the default covers the gaps
+  they cross. It still picks it for a `curveFocus` other than `'reel'`.
+
+A game that wants every reel clipped to its own column, as in 4.x:
+
+```ts
+import { RoundedRectMaskStrategy } from 'pixi-reels';
+
+builder.maskStrategy(new RoundedRectMaskStrategy({ radius: 0, scope: 'reel' }));
+```
+
+### `destroy()` rejects the round in flight
+
+A set destroyed in the middle of a round left the round's promise pending for
+good, so the code after `await reelSet.spin()` never ran. It now rejects with
+an `AbortError`, as `nudge()` already did. That covers `spin()`, `refill()`,
+and `runCascade()`, `expand()` and Hold & Win `respin()`, which wait on them.
+
+If your game can tear a set down mid-round (a feature board closing, a scene
+change) and awaits the round, catch the abort:
+
+```ts
+try {
+  await reelSet.spin();
+} catch (e) {
+  if ((e as Error).name !== 'AbortError') throw e;
+}
+```
+
+### Pin turns count spins, not cascade stages
+
+`refill()` fires `spin:start` and `spin:allLanded`, and the pins counted each
+refill as a spin: a `turns: 3` sticky wild could run out inside one cascade
+round, and a `turns: 'eval'` pin was gone at the first refill. A refill is now
+a stage of the round its spin started, as an `expand()` step already was. A
+numeric pin loses one turn per spin, and an `'eval'` pin lasts until the next
+`spin()`. If your game compensated by pinning with a larger `turns` in a
+cascade, pin with the number of spins you mean.
+
+### The dim is as dark as asked
+
+`dimAmount` is the opacity of the black over the losing cells, and it drew
+half of that: the overlay was filled at 50 percent and `showDim(alpha)`
+multiplied on top, so the default `dimAmount: 0.5` drew 25 percent black. It
+now draws what it says, in `spotlight.show()`, `spotlight.cycle()`,
+`viewport.showDim()` and `destroySymbols({ dim })`. To keep the 4.x look, pass
+half the value you passed, and `dimAmount: 0.25` where you relied on the
+default.
+
+### `build()` rejects input it used to accept
+
+`ReelSetBuilder.build()` throws, naming the input, where it used to build a
+set that misbehaved later:
+
+- a `symbolSize()` that is zero, negative or not a number,
+- a weight in `weights()`, `randomSymbols()` or `symbolData()` that is
+  negative, infinite or not a number,
+- a `size` that is not a whole number of cells of at least 1 (a 0-cell size
+  hung `splitSymbol()`),
+- `symbolData()` for an id the set does not register.
+
+The last is the one a working game can hit: a `symbolData` table shared by
+sets that register different symbols. Hand each set only its own ids.
+
+### Reels spin at the same speed on every display
+
+`StandardMode` capped each frame's step at half a slot, so how fast a reel
+spun depended on the refresh rate. At 60 Hz every profile above 30 slots a
+second spun at 30, so Turbo (`spinSpeed: 50`) and SuperTurbo (80) scrolled no
+faster than Normal; at 120 Hz they reached 50 and 60; below 60 fps Normal
+slowed down. The cap is now `MAX_SPIN_SPEED`, 30 slots a second, on every
+display. Nothing changes at 60 Hz. On a faster display a profile above 30
+spins at 30, and on a slower one a reel keeps its speed instead of slowing.
+`CascadeMode` is capped the same way at `MAX_CASCADE_SPEED`, 60 slots a second.
+
+A profile's `spinSpeed` still sets its acceleration and its rank (a skip boost
+picks the fastest profile), so Turbo and SuperTurbo stay faster through their
+delays and their stop.

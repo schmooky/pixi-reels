@@ -643,10 +643,10 @@ describe('expand()', () => {
       const controller = new AbortController();
       const added = vi.spyOn(controller.signal, 'addEventListener');
       const removed = vi.spyOn(controller.signal, 'removeEventListener');
-      // Torn down mid-step: that step's spin never settles.
+      // Torn down mid-step: that step's spin, and with it expand(), rejects.
       h.reelSet.events.on('spin:start', () => queueMicrotask(() => h.reelSet.destroy()));
-      void h.reelSet.expand({ columns: [col('a', 'a', 'a')], signal: controller.signal });
-      await new Promise((r) => setTimeout(r, 30));
+      const expanding = h.reelSet.expand({ columns: [col('a', 'a', 'a')], signal: controller.signal });
+      expect(await expanding.catch((e: Error) => e.name)).toBe('AbortError');
 
       expect(h.reelSet.isDestroyed).toBe(true);
       const listeners = added.mock.calls.filter(([type]) => type === 'abort').map(([, fn]) => fn);

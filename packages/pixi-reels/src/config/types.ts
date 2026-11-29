@@ -54,10 +54,11 @@ export interface SpinOptions {
   signal?: AbortSignal;
 
   /**
-   * Watchdog ceiling, in milliseconds. If the reels have not landed within
-   * `timeoutMs` of `spin()` starting (i.e. `setResult()` / `requestSkip()` /
-   * `slamStop()` was never called), the `spin()` promise REJECTS and the reels
-   * are force-stopped to a clean grid.
+   * Watchdog ceiling, in milliseconds, for a result that never comes. If
+   * `setResult()` has not been called within `timeoutMs` of `spin()` starting,
+   * and nothing else ended the round, the `spin()` promise REJECTS and the
+   * reels are force-stopped to a clean grid. Once a result is set the watchdog
+   * is off: the landing takes as long as its stops and teases take.
    *
    * Off by default — the engine imposes no timeout. Opt in for defence in depth
    * against an integration whose error path forgets to settle the spin. Values
@@ -326,7 +327,12 @@ export interface SpeedProfileBase {
   readonly name: string;
   /** Milliseconds between each reel starting to spin. */
   readonly spinDelay: number;
-  /** Pixels per frame at full spin speed. */
+  /**
+   * Slots per second at full spin speed. The strip never moves faster than
+   * `MAX_SPIN_SPEED` (30) on any display, so a higher value spins at 30; it
+   * still sets the profile's acceleration and its rank among the profiles (a
+   * skip boost picks the fastest).
+   */
   readonly spinSpeed: number;
   /**
    * Milliseconds between each reel stopping. On a Hold & Win board, the step
@@ -566,13 +572,8 @@ export interface SymbolData {
    * the offset. Because lifted views exist only at rest, the frequent
    * mid-spin snaps never touch them.
    *
-   * **Mask-strategy auto-pick:** when any registered symbol sets
-   * `unmask: true` and `symbolGap.x > 0`, the builder switches the
-   * default `RectMaskStrategy` to `SharedRectMaskStrategy` so that
-   * neighboring (masked) symbols don't get clipped at the column gap
-   * next to the unmasked overlay. Passing `.maskStrategy(...)`
-   * explicitly always wins. For symbols that need to overlap across
-   * reel boundaries while unmasked, prefer `SharedRectMaskStrategy`.
+   * The default mask does not cut art at the gap between two reels, so a
+   * masked neighbour next to the unmasked overlay draws whole.
    */
   unmask?: boolean;
   /**

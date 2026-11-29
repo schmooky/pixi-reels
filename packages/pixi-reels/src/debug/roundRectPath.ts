@@ -4,7 +4,7 @@ import type { SilkGraphics } from 'pixi-silk';
  * Add a rounded rectangle to `g` as one closed PATH instead of a shape, and
  * return `g` so the stroke chains on.
  *
- * pixi-silk 0.1 dashes paths and ellipses, but strokes `rect` / `roundRect`
+ * pixi-silk dashes paths and ellipses, but strokes `rect` / `roundRect`
  * solid whatever `dash` says. Stroke what this adds and the dashes come out,
  * running continuously round the corners:
  *

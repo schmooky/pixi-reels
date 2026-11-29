@@ -26,7 +26,7 @@ const quads: Quad[] = [
 
 const laws = [
   ['Rigidity and order', 'Neighbours in the array are always exactly one pitch apart on screen, and the array is sorted by screen position. Array index is screen order, so getSymbolAt, getVisibleSymbols, placeSymbols and the z-index formula all index by array position.'],
-  ['Any step size is legal', 'There is no "at most one wrap per call" rule. A step of three pitches applies three rotations inside the same advance() call. The half-pitch cap in StandardMode exists only for smoothness.'],
+  ['Any step size is legal', 'There is no "at most one wrap per call" rule. A step of three pitches applies three rotations inside the same advance() call. StandardMode caps the speed, not the step: 30 pitches a second on every display.'],
   ['Inverse and additivity', 'advance(d) followed by advance(-d) restores the exact state, and advance(a) then advance(b) equals advance(a + b). Frame rate therefore cannot change where a reel ends up.'],
   ['Nobody else writes a main coordinate', 'The reel reads each view\'s position back to work out which seat it is in (in beginMotion, notifyLanded and _replaceSymbol), so a bent or shifted value would compound on every round trip. The one documented exception is ReelSymbol.playDestroy, which restores what it touched. Curves hand the symbol a quad instead of moving it.'],
   ['Travel is not facing', 'Direction changes which way the strip moves and which edge feeds it. It never rotates or mirrors the art (ADR 017); view.rotation stays 0 in every combination.'],
@@ -392,7 +392,7 @@ const geometry = [
     <Group x={140} y={192} w={440} h={396} kind="tint" label="for each reel" />
     <Box x={180} y={232} w={360} h={60} title="Reel.update(deltaMs)" sub="dt = min(deltaMs, MAX_TICK_MS)" />
     <Box x={180} y={316} w={360} h={60} kind="ghost" title="stepDrive(state, target, dt)" sub="drive model only, then reel.speed" />
-    <Box x={180} y={400} w={360} h={78} title="computeDelta(pitch, speed, dt)" sub={['StandardMode: pitch * speed * dt / 1000', 'clamped to half a pitch either way']} />
+    <Box x={180} y={400} w={360} h={78} title="computeDelta(pitch, speed, dt)" sub={['StandardMode: pitch * speed * dt / 1000', 'speed capped at 30 a second either way']} />
     <Box x={180} y={502} w={360} h={60} title="ReelMotion.advance(delta)" kind="primary" sub="rotations, wraps, then _render()" />
     <Edge from={[360, 164]} to={[360, 232]} />
     <Edge from={[360, 292]} to={[360, 316]} />
@@ -410,7 +410,10 @@ const geometry = [
     clamp the strip would leap a thousand cells in a single frame. Then the
     default spinning mode, <code>StandardMode</code>, turns speed into
     distance: pitch times speed times seconds elapsed. Speed is therefore in
-    cells per second, whatever the cell size. The sign of the result is kept
+    cells per second, whatever the cell size, and it is capped at <code>MAX_SPIN_SPEED</code>, 30 cells a second: half a pitch a frame at
+    60 Hz, the most a strip moves before it strobes. The cap is per second
+    rather than per frame, so a reel spins at the same speed at 30, 60 or
+    144 Hz. The sign of the result is kept
     as is, which is how the brief backwards pull at the start of a spin (a
     short negative speed) travels through the same path; "travel" always
     means relative to the reel's own direction, not always positive.
@@ -733,7 +736,7 @@ const geometry = [
     per frame". It is not: <code>StandardMode</code> multiplies speed by the
     pitch and by elapsed seconds, so <code>spinSpeed: 30</code> moves 30 cell
     pitches per second (half a pitch per frame at 60 fps) whatever your cell
-    size. The drive bounds are in that same unit, per frame. Tune speeds in
+    size, and nothing moves faster: that is <code>MAX_SPIN_SPEED</code>. The drive bounds are in that same unit, per frame. Tune speeds in
     cells, not pixels.
   </Callout>
 

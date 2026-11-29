@@ -26,9 +26,8 @@ export const meta = {
 // their own (usually smaller) `concaveRadius` - the step they sit on is much
 // shorter than the outer edges, so one radius for both reads badly.
 //
-// Reels must butt together (cross gap 0). With a gap the reels are genuinely
-// disjoint, their union is several rings rather than one, and the strategy says
-// so once and falls back to per-reel rounded rects.
+// A cross gap is closed down its middle first, as the default mask does, so
+// the outline runs straight across it.
 export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
   const { textures } = await createAssets().genericSymbols();
   // The reels spin a baked motion blur of each sticker: one cache per set, filled on the first spin.

@@ -363,8 +363,8 @@ poolCapacity = builder.poolCapacity(n) ?? max(20, sum over reels of (visible + b
         {[
           ['SpriteSymbol', 'textures: Record<id, Texture>; anchor, in code { 0, 0 }', 'onActivate swaps the texture and syncs the perspective mesh. playWin: scale pulse to 1.15 over 0.15 s, yoyo, one repeat, power2.inOut; _killWinTween always settles a pending await. resize sets sprite width and height only. On curved reels it draws through a PerspectiveMesh and falls back to the affine fit for atlas sub-frames; cellInset comes from the texture trim.'],
           ['AnimatedSpriteSymbol', 'frames: Record<id, Texture[]>; animationSpeed 1; anchor, in code { 0, 0 }; loop = false', 'onActivate sets textures and gotoAndStop(0). playWin is gotoAndPlay(0), returning to frame 0 on complete. onFrameChange pushes every frame to the perspective mesh so a curved win does not freeze. resize sets the size and positions the sprite at size * anchor.'],
-          ['SpineSymbol (core, optional peer)', "skeletonDataMap; idleAnimation 'idle'; winAnimation 'win'; defaultSkin 'default'; strict false", 'Loaded by a dynamic import; constructing before whenSpineReady() resolves throws. One Spine per instance, rebuilt on a new id, idle looped on track 0. playWin plays win once; listener on the TrackEntry. onDeactivate settles the win and clearTracks() only. resize is a non-uniform stretch from getBounds() with no positioning; from reading the code, a second resize at the same size can undo the fit because getBounds() includes the current scale.'],
-          ['SpineReelSymbol (pixi-reels/spine)', "spineMap { skeleton, atlas, skin? }; idle 'idle', win 'win', landing 'landing', out 'disintegration', blur 'blur'; animations overrides per id; scale 1; autoPlayBlur false; autoPlayLanding false | fn", 'One Spine per id, parked (visible false, autoUpdate false) when not on screen, update(0) on activate so a snapshot sees the pose. playOneShot(name, { track = 0, then }) returns a promise settled on complete, interrupt or end; then defaults to idle on track 0 and clear elsewhere, hold keeps an overlay. playWin, playLanding (via trackLanding) and playOut (then: hold) are built on it. playDestroy plays the out animation or falls back to the base poof. playBlur is idempotent. onDeactivate settles one-shots, clearTracks, setToSetupPose, parks. resize re-centres only: no fit-scaling, author at cell size or use scale.'],
+          ['SpineSymbol (pixi-reels/spine)', "assets: Record<id, MarrowAsset>; idleAnimation 'idle'; winAnimation 'win'; defaultSkin 'default'; strict false", 'One MarrowSpine per instance, rebuilt on a new id, idle looped on track 0. playWin plays win once and settles on the skeleton\'s complete, interrupt or end event for that track. onDeactivate settles the win and stops the tracks. resize is a non-uniform stretch of the setup-pose bounds, measured once per skeleton, onto the cell rectangle.'],
+          ['SpineReelSymbol (pixi-reels/spine)', "spineMap { skeleton, atlas, skin? }; idle 'idle', win 'win', landing 'landing', out 'disintegration', blur 'blur'; animations overrides per id; scale 1; autoPlayBlur false; autoPlayLanding false | fn", 'One MarrowSpine per id, parked (visible false, autoUpdate false) when not on screen, update(0) on activate so a snapshot sees the pose. playOneShot(name, { track = 0, then }) returns a promise settled on complete, interrupt or end; then defaults to idle on track 0 and clear elsewhere, hold keeps an overlay. playWin, playLanding (via trackLanding) and playOut (then: hold) are built on it. playDestroy plays the out animation or falls back to the base poof. playBlur is idempotent. onDeactivate settles one-shots, clearTracks, setToSetupPose, parks. resize re-centres only: no fit-scaling, author at cell size or use scale.'],
           ['CardSymbol (debug)', 'color; label; textColor 0xffffff; font Roboto Condensed 32 bold', 'identity fixed at construction, so onActivate and onDeactivate are no-ops. playWin: glyph to 1.4 over 0.18 s with back.out(2), a rotation wobble of 0.12 rad, back to 1 at 0.32 s, fill flashes 0xffe168 at 0.06 s and restores at 0.42 s. resize draws a (0, 0, w, h) rect with an inset 2 px stroke at alpha 0.25 and sets fontSize = max(7, floor(min(0.38 * h, 0.7 * w / (len * 0.45)))). Exports CARD_DECK (7, 8, 9, 10, J, Q, K, A) and WILD_CARD.'],
           ['PhaseCardSymbol (debug)', 'label; textColor; colors; landedMs 350', "extends CardSymbol. setPhase(phase) repaints; 'landed' reverts to 'rest' after landedMs. static watch(reels) subscribes to phase:enter, landed and symbol:created and returns an unsubscribe."],
           ['EmptySymbol', 'none', 'every hook is a no-op; renders nothing. Hold & Win blanks, cascade holes, placeholders. HoldAndWinBuilder registers it under emptyId.'],
@@ -403,7 +403,7 @@ poolCapacity = builder.poolCapacity(n) ?? max(20, sum over reels of (visible + b
           ['Win', 'win', 'no', 'playWin()'],
           ['Cascade pop / exit', 'disintegration', 'no', 'playOut() / playDestroy()'],
           ['Fast spin', 'blur', 'yes', 'playBlur() or autoPlayBlur'],
-          ['Neighbour cue', 'reactions/react_{u,d,l,r,ul,ur,dl,dr}', 'no', 'raw spine.state, or playOneShot(name, { track: 1 })'],
+          ['Neighbour cue', 'reactions/react_{u,d,l,r,ul,ur,dl,dr}', 'no', 'playOneShot(name, { track: 1 }), or spine.play() itself'],
         ].map((row) => (
           <tr class="border-t border-border">
             {row.map((v, i) => <td class:list={['px-4 py-2', i === 1 ? 'font-mono text-xs' : 'text-foreground/80']}>{v}</td>)}
@@ -415,14 +415,12 @@ poolCapacity = builder.poolCapacity(n) ?? max(20, sum over reels of (visible + b
 
   <p>
     A missing animation is a silent no-op. The library never throws because
-    a skeleton lacks a name; the one opt-in exception is the core <code>SpineSymbol</code>'s <code>strict</code> mode (ADR 011). There is
-    one rule about listeners that comes from a real bug. Attach completion
-    listeners to the <code>TrackEntry</code>, never to the whole animation
-    state, and null the listener once it has fired, because Spine pools track
-    entries. Never clear the state's listeners during the symbol's life
-    either, since the game may have added some of its own; <code>clearListeners()</code> runs only in <code>onDestroy</code>.
-    Removing a state listener in the middle of a dispatch once made the other
-    listeners miss their events. The Spine runtime stays out of the core
+    a skeleton lacks a name; the one opt-in exception is <code>SpineSymbol</code>'s <code>strict</code> mode (ADR 011). The
+    Spine runtime is <code>pixi-marrow</code> (ADR 024), which has no listener
+    on one track entry. A symbol hears the skeleton's own <code>complete</code>,
+    <code>interrupt</code> and <code>end</code> events and matches each to the
+    <code>Track</code> it started, so the listeners a game adds to the skeleton
+    are never touched. Those events fire at the end of an update. The Spine runtime stays out of the core
     bundle: import <code>SpineReelSymbol</code> only from <code>pixi-reels/spine</code>.
   </p>
 

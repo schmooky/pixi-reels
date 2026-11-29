@@ -12,7 +12,13 @@
  * quietly means something subtly different.
  */
 
-export const CODEMOD_HINT = 'run npx pixi-reels-codemod v1-to-v2';
+/**
+ * Where a thrown rename sends the user. The codemod is not on npm, so this
+ * must never name an `npx` command: anyone could publish a package under
+ * that name, and the error would tell users to run it.
+ */
+export const CODEMOD_HINT =
+  'the codemod in the 2.0 migration guide renames it (https://pixi-reels.schmooky.dev/reference/migrating-to-2-0/)';
 
 /** Renamed `ReelSetBuilder` methods. The v1 name throws on call. */
 export const V1_BUILDER_METHODS: Readonly<Record<string, string>> = {

@@ -28,7 +28,7 @@ export default defineConfig({
       external: [
         'pixi.js',
         'gsap',
-        '@esotericsoftware/spine-pixi-v8',
+        'pixi-marrow',
         'pixi-silk',
       ],
     },

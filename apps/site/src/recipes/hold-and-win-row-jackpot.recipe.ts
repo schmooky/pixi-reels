@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -36,6 +36,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -49,9 +50,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const scaleFor: Record<string, number> = {};
   {
-    const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    probe.state.setAnimation(0, 'mini_x', true);
-    try { probe.update(0); } catch {}
+    const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    probe.play('mini_x', { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();
@@ -81,8 +82,8 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   // -- the MINI plaque above the board, fired on a cell complete --
   const plaquePos = { x: app.screen.width / 2, y: 50 };
-  const plaque = Spine.from({ skeleton: 'hw-panel-mini', atlas: 'hw-atlas' });
-  if (plaque.skeleton.data.findAnimation('idle')) { plaque.state.setAnimation(0, 'idle', true); try { plaque.update(0); } catch {} }
+  const plaque = MarrowSpine.from({ skeleton: 'hw-panel-mini', atlas: 'hw-atlas' });
+  if (plaque.info.animations.some((a) => a.name === 'idle')) { plaque.play('idle', { loop: true }); plaque.update(0); }
   const pb = plaque.getLocalBounds();
   const pScale = Math.min(70 / Math.max(1, pb.height), 150 / Math.max(1, pb.width));
   plaque.scale.set(pScale);
@@ -132,9 +133,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     awardedRows.add(cell);
     hud.text = `Row ${cell + 1} complete, MINI!`;
     const rowCoins = lockedInRow(cell).sort((a, b) => a.cell.reel - b.cell.reel);
-    if (plaque.skeleton.data.findAnimation('win')) {
-      plaque.state.setAnimation(0, 'win', false);
-      if (plaque.skeleton.data.findAnimation('idle')) plaque.state.addAnimation(0, 'idle', true, 0);
+    if (plaque.info.animations.some((a) => a.name === 'win')) {
+      plaque.play('win');
+      if (plaque.info.animations.some((a) => a.name === 'idle')) plaque.queue('idle', { loop: true });
     }
     // flash each coin in reading order
     for (const wave of coinWaves(rowCoins, 'sequence')) {

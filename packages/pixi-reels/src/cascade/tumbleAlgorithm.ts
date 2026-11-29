@@ -13,8 +13,8 @@
  *     the gravity-exit edge to fill the gaps; new symbols enter from the
  *     gravity-entry edge into the holes left behind. The new grid follows
  *     the server convention that survivors keep their relative order and
- *     pack against the exit edge, with `winnerCells.length` new symbols
- *     stacked behind them.
+ *     pack against the exit edge, with one new symbol per distinct winner
+ *     cell stacked behind them.
  *
  * Which edge is which comes from `gravity` (ADR 016 section 3.6), NOT from
  * the screen axis: `'forward'` settles toward the larger cell index (down on
@@ -68,7 +68,8 @@ export interface DropOffset {
  * didn't move.
  *
  * **Convention** (Moment B): the new grid must place new symbols at the
- * top `winnerCells.length` cells and survivors at the bottom cells in their
+ * top N cells, N being the number of distinct cells in `winnerCells` (a
+ * cell listed twice counts once), and survivors at the bottom cells in their
  * original top-to-bottom order. This matches how server-side gravity
  * simulations emit cascade results.
  *
@@ -90,8 +91,10 @@ export function computeDropOffsets(
   // Initial: every visible cell is new (Moment A). The empty-winners case
   // in refill (Moment B) gives winCount=0 → all cells resolve to survivors
   // with originalCell === cell → offsetCells === 0 → no animation.
-  const winCount = initial ? visibleCells : winnerCells.length;
   const winSet = initial ? new Set<number>() : new Set(winnerCells);
+  // Distinct cells, not entries: overlapping wins can name one cell twice,
+  // and counting it twice pulled an untouched survivor into the drop.
+  const winCount = initial ? visibleCells : winSet.size;
 
   // Survivor cells in the OLD grid, ascending. Indexed by survivor-position
   // so the cells nearest the gravity-exit edge can pull their original cell

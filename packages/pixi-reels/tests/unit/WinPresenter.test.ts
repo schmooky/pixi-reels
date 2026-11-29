@@ -208,6 +208,60 @@ describe('WinPresenter — cancellation', () => {
     }
   });
 
+  it('a show() during a running show() supersedes it: the old one ends first, the new dim stays', async () => {
+    const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: ['a'] });
+    try {
+      await h.spinAndLand([ { visible: ['a', 'a', 'a'] }, { visible: ['a', 'a', 'a'] }, { visible: ['a', 'a', 'a'] } ]);
+      const log: string[] = [];
+      h.reelSet.events.on('win:start', (wins) => log.push(`start:${wins[0].id}`));
+      h.reelSet.events.on('win:end', (r) => log.push(`end:${r}`));
+
+      // Each win's animation holds until released, so the second show()
+      // arrives while the first is mid-animation.
+      const release: Record<number, () => void> = {};
+      const held = (id: number) => new Promise<void>((r) => { release[id] = r; });
+      const p = new WinPresenter(h.reelSet, {
+        cycleGap: 0,
+        dimLosers: { alpha: 0.2 },
+        symbolAnim: (_s, _c, win) => held(win.id!),
+      });
+
+      const first = p.show([mkWin([cell(0, 0)], 10, 1)]);
+      const second = p.show([mkWin([cell(1, 1)], 10, 2)]);
+      release[1]();
+      await first;
+
+      // The second win is still playing: its losers stay dimmed.
+      expect(h.reelSet.getReel(0).getSymbolAt(0).view.alpha).toBeCloseTo(0.2, 5);
+      expect(h.reelSet.getReel(1).getSymbolAt(1).view.alpha).toBe(1);
+      expect(log).toEqual(['start:1', 'end:aborted', 'start:2']);
+      expect(p.isActive).toBe(true);
+
+      release[2]();
+      await second;
+      expect(log).toEqual(['start:1', 'end:aborted', 'start:2', 'end:complete']);
+      expect(h.reelSet.getReel(0).getSymbolAt(0).view.alpha).toBe(1);
+      p.destroy();
+    } finally {
+      h.destroy();
+    }
+  });
+
+  it('destroy() after the reel set is gone ends a running show without throwing', async () => {
+    const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: ['a'] });
+    await h.spinAndLand([ { visible: ['a', 'a', 'a'] }, { visible: ['a', 'a', 'a'] }, { visible: ['a', 'a', 'a'] } ]);
+    let release!: () => void;
+    const p = new WinPresenter(h.reelSet, {
+      cycleGap: 0,
+      symbolAnim: () => new Promise<void>((r) => { release = r; }),
+    });
+    const running = p.show([mkWin([cell(0, 0)], 10)]);
+    h.destroy();
+    expect(() => p.destroy()).not.toThrow();
+    release();
+    await expect(running).resolves.toBeUndefined();
+  });
+
   it('show([]) is a no-op and does not fire events', async () => {
     const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: ['a'] });
     try {

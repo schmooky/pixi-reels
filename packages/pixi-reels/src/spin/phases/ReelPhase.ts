@@ -169,6 +169,8 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
   protected _reel: Reel;
   protected _speed: TProfile;
   protected _resolve: (() => void) | null = null;
+  /** Rejects the promise `run()` returned, for a step that throws after the first. */
+  private _reject: ((reason: unknown) => void) | null = null;
   protected _isActive = false;
   /** The config `run()` was given, for `ctx.config`. */
   protected _config: TConfig | null = null;
@@ -261,12 +263,13 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     this._primedQuicken = false;
     this._reel.events.emit('phase:enter', this.name);
 
-    return new Promise<void>((resolve) => {
+    return new Promise<void>((resolve, reject) => {
       this._resolve = () => {
         this._isActive = false;
         this._reel.events.emit('phase:exit', this.name);
         resolve();
       };
+      this._reject = reject;
       this.onEnter(config);
     });
   }
@@ -442,6 +445,11 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
       run.current = null;
       this._stepEvent(current.name, 'end');
       this._nextStep(run);
+    }).catch((err: unknown) => {
+      // A step started here throws outside `run()`'s executor. Reject the
+      // phase the way a throw from the first step does, so the controller's
+      // `phase-chain-threw` recovery lands the reel instead of the spin hanging.
+      this._reject?.(err);
     });
   }
 

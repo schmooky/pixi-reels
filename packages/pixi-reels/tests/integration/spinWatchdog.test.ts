@@ -45,6 +45,27 @@ describe('spin() watchdog / AbortSignal (C2)', () => {
     }
   });
 
+  it('does not fire once setResult() arrived, however long the landing takes', async () => {
+    vi.useFakeTimers();
+    const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: SYMBOLS });
+    try {
+      const p = h.reelSet.spin({ timeoutMs: 5000 });
+      let error: unknown = null;
+      p.catch((e: unknown) => { error = e; });
+      // The result arrives just inside the timeout; the reels are still landing when it runs out.
+      await vi.advanceTimersByTimeAsync(4900);
+      h.reelSet.setResult(GRID.map((visible) => ({ visible })));
+      await vi.advanceTimersByTimeAsync(400);
+      expect(error).toBeNull();
+      h.reelSet.slamStop();
+      const result = await p;
+      expect(result.symbols).toEqual(GRID);
+    } finally {
+      vi.useRealTimers();
+      h.destroy();
+    }
+  });
+
   it('rejects when the timeout watchdog fires without a result', async () => {
     vi.useFakeTimers();
     const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: SYMBOLS });

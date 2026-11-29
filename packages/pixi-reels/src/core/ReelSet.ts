@@ -623,6 +623,11 @@ export class ReelSet extends Container implements Disposable {
   /** True while `expand()` runs: the board is mid-chain, so nothing else may resize it. */
   private _expanding = false;
   /**
+   * True from a `refill()` call until its landing: a refill is a stage of the
+   * round its spin started, so it spends no pin turns and keeps `'eval'` pins.
+   */
+  private _refilling = false;
+  /**
    * True from the moment an `expand()` step adds its reels until they land:
    * the step's columns were sized for the rows the board had, so the rows may
    * only change between steps.
@@ -851,6 +856,7 @@ export class ReelSet extends Container implements Disposable {
     // an already-aborted signal checked before this point slammed nothing and
     // the whole animation played. `refill()` marks the round as spinning
     // synchronously, before its first await.
+    this._refilling = true;
     const refilling = this._spinController.refill(opts);
     if (opts.signal) {
       if (opts.signal.aborted) onAbort();
@@ -867,6 +873,9 @@ export class ReelSet extends Container implements Disposable {
         duration: performance.now() - startTime,
       };
     } finally {
+      // Cleared at the landing already; a refill that never lands (aborted,
+      // destroyed) clears it here.
+      this._refilling = false;
       this._bus.off('skip:requested', onSkip);
       if (opts.signal) {
         opts.signal.removeEventListener('abort', onAbort);
@@ -1172,6 +1181,10 @@ export class ReelSet extends Container implements Disposable {
     let wasSkipped = false;
     let skipContext: SkipContext | null = null;
     const onSkip = (info: SkipInfo): void => {
+      // A refill landing at once for a press made before the chain began (in
+      // the opening spin) is that press carried forward, not a new one: the
+      // cascade fast-forwards instead of ending.
+      if (this._spinController.isAutoSlamming) return;
       wasSkipped = true;
       skipContext = skipContextOf(info);
     };
@@ -1195,11 +1208,15 @@ export class ReelSet extends Container implements Disposable {
     let chainLength = 0;
     let totalWinners = 0;
     let current = this.getVisibleGrid();
+    // A skip press ends the chain, and so does `destroy()`: every await below
+    // can settle after the set is gone (a symbol's exit settles when it is
+    // destroyed), and the next step would move reels that no longer exist.
+    const stopped = (): boolean => wasSkipped || this._isDestroyed;
 
     try {
-      while (chainLength < maxChain && !wasSkipped) {
+      while (chainLength < maxChain && !stopped()) {
         const winners = await opts.detectWinners(current, chainLength);
-        if (winners.length === 0) break;
+        if (stopped() || winners.length === 0) break;
         totalWinners += winners.length;
 
         const stage = chainLength + 1;
@@ -1213,7 +1230,7 @@ export class ReelSet extends Container implements Disposable {
         // Awaited so the destroy waits for the presenter pass.
         if (opts.presentWinners) {
           await opts.presentWinners({ chain: stage, winners, currentGrid: current });
-          if (wasSkipped) break;
+          if (stopped()) break;
         }
 
         // Forward the round-level abort signal into destroySymbols so a
@@ -1225,11 +1242,11 @@ export class ReelSet extends Container implements Disposable {
           ? opts.destroyOptions
           : { ...opts.destroyOptions, signal: opts.signal };
         await this.destroySymbols(winners, destroyOpts);
-        if (wasSkipped) break;
+        if (stopped()) break;
 
         if (opts.onCascade) {
           await opts.onCascade({ chain: stage, winners, currentGrid: current });
-          if (wasSkipped) break;
+          if (stopped()) break;
         }
 
         if (pauseMs > 0) {
@@ -1248,11 +1265,11 @@ export class ReelSet extends Container implements Disposable {
             if (opts.signal.aborted) onAbortPause();
             else opts.signal.addEventListener('abort', onAbortPause, { once: true });
           });
-          if (wasSkipped) break;
+          if (stopped()) break;
         }
 
         const next = await opts.nextGrid(current, winners, chainLength);
-        if (wasSkipped) break;
+        if (stopped()) break;
 
         const refillMode = opts.refillMode ?? 'combined';
         // Wrap `opts.gravityHold` in a FACTORY so the user's builder is
@@ -2616,8 +2633,8 @@ export class ReelSet extends Container implements Disposable {
     const slam = (): void => {
       if (!this._isDestroyed && this._spinController.isSpinning) this.slamStop();
     };
-    // A set destroyed mid-step never settles that step's spin, so nothing
-    // after its `await` runs: let go of the caller's signal here instead.
+    // A set destroyed mid-step rejects that step's spin, and the `finally`
+    // below runs on a torn-down set: let go of the caller's signal here.
     const onDestroyed = (): void => signal?.removeEventListener('abort', slam);
     if (signal) this._bus.on('destroyed', onDestroyed);
     this._expanding = true;
@@ -3941,9 +3958,13 @@ export class ReelSet extends Container implements Disposable {
     // Overlays are only needed during spin motion. destroy them all.
     this._destroyAllPinOverlays();
 
-    // An expansion step is part of the round its first spin started, not a
-    // round of its own: a 3-turn sticky wild must not lose a turn per step.
-    if (this._pins.size === 0 || this._expanding) return;
+    // An expansion step or a cascade refill is part of the round its first
+    // spin started, not a round of its own: a 3-turn sticky wild must not lose
+    // a turn per step. The refill ends here, so a spin started from a
+    // `spin:complete` listener is a round again.
+    const refill = this._refilling;
+    this._refilling = false;
+    if (this._pins.size === 0 || this._expanding || refill) return;
 
     const expired: CellPin[] = [];
     for (const pin of this._pins.values()) {
@@ -3971,8 +3992,9 @@ export class ReelSet extends Container implements Disposable {
     // allowed again until setResult() flips this back.
     this._resultSetForCurrentSpin = false;
 
-    // 'eval' pins last until the next ROUND; an expansion step continues one.
-    if (this._pins.size > 0 && !this._expanding) {
+    // 'eval' pins last until the next ROUND; an expansion step or a cascade
+    // refill continues one.
+    if (this._pins.size > 0 && !this._expanding && !this._refilling) {
       const expired: CellPin[] = [];
       for (const pin of this._pins.values()) {
         if (pin.turns === 'eval') expired.push(pin);

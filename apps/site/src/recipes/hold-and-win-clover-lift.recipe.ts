@@ -34,7 +34,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   const VALUES = [1, 1.5, 2, 2.5, 3, 5];
 
   const art = await assets.cloverSpines();
-  const UNMASK = Object.fromEntries(['gold', 'collect', 'multi', 'super', 'capsule'].map((id) => [id, { unmask: true }]));
+  const UNMASK = Object.fromEntries(['gold', 'collect', 'super', 'capsule'].map((id) => [id, { unmask: true }]));
 
   // The at-rest order every recipe on this page uses: lower rows in front, so a
   // clover's glow hangs down over the cell below. It is exactly the rule the

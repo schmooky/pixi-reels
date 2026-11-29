@@ -106,7 +106,8 @@ export class WinPresenter implements Disposable {
   }
 
   /**
-   * Present the given wins. Cancels any in-flight sequence first.
+   * Present the given wins. Cancels any in-flight sequence first, so its
+   * `win:end('aborted')` fires before this one's `win:start`.
    * Resolves when all cycles complete or when `abort()` is called.
    *
    * Empty input resolves immediately without firing any events.
@@ -137,17 +138,27 @@ export class WinPresenter implements Disposable {
         loop++;
       }
     } finally {
-      this._restoreAlpha();
-      const wasAborted = abort.signal.aborted;
-      if (this._abort === abort) this._abort = null;
-      this._isActive = false;
-      this._reelSet.events.emit('win:end', wasAborted ? 'aborted' : 'complete');
+      // An aborted run was ended by abort(), and a newer show() may own the
+      // dim by now: only a run that is still current ends here.
+      if (this._abort === abort) this._end('complete');
     }
   }
 
-  /** Abort any in-flight `show()`. */
+  /**
+   * Abort any in-flight `show()`. It ends at once: the dim lifts and
+   * `win:end('aborted')` fires before this returns.
+   */
   abort(): void {
-    if (this._abort) this._abort.abort();
+    if (!this._abort) return;
+    this._abort.abort();
+    this._end('aborted');
+  }
+
+  private _end(reason: 'complete' | 'aborted'): void {
+    this._abort = null;
+    this._isActive = false;
+    this._restoreAlpha();
+    this._reelSet.events.emit('win:end', reason);
   }
 
   destroy(): void {
@@ -215,6 +226,8 @@ export class WinPresenter implements Disposable {
   }
 
   private _restoreAlpha(): void {
+    // A destroyed set has handed its symbols back to the pool: nothing to restore.
+    if (this._reelSet.isDestroyed) return;
     const reels = this._reelSet.reels;
     for (const reel of reels) {
       for (let cell = 0; cell < reel.visibleCells; cell++) {

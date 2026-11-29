@@ -101,8 +101,6 @@ export { SpriteSymbol } from './symbols/SpriteSymbol.js';
 export type { SpriteSymbolOptions } from './symbols/SpriteSymbol.js';
 export { AnimatedSpriteSymbol } from './symbols/AnimatedSpriteSymbol.js';
 export type { AnimatedSpriteSymbolOptions } from './symbols/AnimatedSpriteSymbol.js';
-export { SpineSymbol, whenSpineReady } from './symbols/SpineSymbol.js';
-export type { SpineSymbolOptions } from './symbols/SpineSymbol.js';
 export { PerspectiveCell, textureCellInset, canProjectTexture } from './symbols/PerspectiveCell.js';
 export { SymbolRegistry } from './symbols/SymbolRegistry.js';
 export { EmptySymbol } from './symbols/EmptySymbol.js';
@@ -194,8 +192,8 @@ export type { CascadeDropInPhaseConfig } from './spin/phases/CascadeDropInPhase.
 
 // Spinning modes
 export type { SpinningMode } from './spin/modes/SpinningMode.js';
-export { StandardMode } from './spin/modes/StandardMode.js';
-export { CascadeMode } from './spin/modes/CascadeMode.js';
+export { StandardMode, MAX_SPIN_SPEED } from './spin/modes/StandardMode.js';
+export { CascadeMode, MAX_CASCADE_SPEED } from './spin/modes/CascadeMode.js';
 export { ImmediateMode } from './spin/modes/ImmediateMode.js';
 
 // Speed

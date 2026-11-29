@@ -52,7 +52,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     });
     // Translucent, and the joints still do not double-blend.
-    overlayGfx.polyline(pts).stroke({ color, width: 3, alpha: 0.85, cap: 'round' });
+    overlayGfx.polyline(pts).stroke({ color, width: 3, alpha: 0.85, cap: 'round', join: 'round' });
   }
 
   // Fixed result: middle cell is all SEVEN. a full-cell payline win.

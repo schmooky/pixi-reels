@@ -1,10 +1,10 @@
 import { fitText } from './fitText.js';
 import type { Container } from 'pixi.js';
 import { gsap } from 'gsap';
-// Type-only on purpose: this kit never constructs a Spine, it only drives
+// Type-only on purpose: this kit never constructs a skeleton, it only drives
 // ones the caller hands it. Types are erased, so importing the kit does not
 // pull the spine runtime in behind it.
-import type { Spine, TrackEntry } from '@esotericsoftware/spine-pixi-v8';
+import type { MarrowSpine, Track } from 'pixi-marrow';
 import { SpineReelSymbol, type SpineReelSymbolOptions } from 'pixi-reels/spine';
 
 /**
@@ -188,39 +188,35 @@ export function bezierFly(
 // ─────────────────────────────────────────────────────────────────────────
 // Coin settle mechanics for the demo skeleton.
 
+const durationOf = (spine: MarrowSpine, animName: string): number | undefined =>
+  spine.info.animations.find((animation) => animation.name === animName)?.duration;
+
 /**
- * Freeze a spine on an animation's final frame. A completed non-looping
- * entry is cleared back to the setup pose (degenerate on this skeleton),
- * so park the track just before the end with `timeScale 0` - it never
- * completes, never clears.
+ * Freeze a spine on an animation's final frame: park the track just before
+ * the end at a speed of 0, so it never completes and nothing puts another
+ * animation after it.
  */
-export function freezeAtEnd(spine: Spine, animName: string): TrackEntry {
-  const entry = spine.state.setAnimation(0, animName, false);
-  entry.trackTime = Math.max(0, entry.animation!.duration - 0.0001);
-  entry.timeScale = 0;
-  return entry;
+export function freezeAtEnd(spine: MarrowSpine, animName: string): Track {
+  const duration = durationOf(spine, animName) ?? 0;
+  return spine.play(animName, { speed: 0, entry: { trackTime: Math.max(0, duration - 0.0001) } });
 }
 
 /**
  * Settle a coin on the money face (the reveal's final frame) at `size`
  * pixels. The final frame keys the coin bone far down (the source game
  * re-scaled it externally), so re-fit the spine from the bone's world
- * scale. World transforms are computed explicitly: on a freshly created
- * spine they haven't run yet, and reading scale before the first update
- * returns garbage (the "gigantic first coin" failure mode).
+ * scale. The skeleton is posed first: a bone reads the pose of the last
+ * update, which is the setup pose on a fresh skeleton and the previous
+ * animation on any other (the "gigantic first coin" failure mode).
  */
-export function settleMoneyFace(spine: Spine, size: number, animName = 'mini'): TrackEntry {
+export function settleMoneyFace(spine: MarrowSpine, size: number, animName = 'mini'): Track {
   const entry = freezeAtEnd(spine, animName);
-  try {
-    spine.state.apply(spine.skeleton);
-    spine.skeleton.updateWorldTransform(2 as never); // Physics.update
-    const bone = spine.skeleton.findSlot('jp_coin_top')!.bone;
-    let ws = Math.abs(bone.getWorldScaleX ? bone.getWorldScaleX() : bone.scaleX);
-    if (!Number.isFinite(ws) || ws < 0.01 || ws > 100) ws = 1;
-    spine.scale.set(size / (250 * ws)); // jp_coin_top attachment is 242x250
-  } catch {
-    // keep the registration scale - a wrong-sized coin beats a crash
-  }
+  spine.update(0);
+  // The world scale of the bone along its x axis, as spine-core's `getWorldScaleX()`.
+  const world = spine.bone(spine.slot('jp_coin_top').bone).worldMatrix();
+  let ws = Math.hypot(world.a, world.b);
+  if (!Number.isFinite(ws) || ws < 0.01 || ws > 100) ws = 1;
+  spine.scale.set(size / (250 * ws)); // jp_coin_top attachment is 242x250
   return entry;
 }
 
@@ -257,15 +253,13 @@ export class GoldCoinSymbol extends SpineReelSymbol {
 
   override async playWin(): Promise<void> {
     const spine = this.spine;
-    if (!spine || !spine.skeleton.data.findAnimation('coin')) return;
-    await new Promise<void>((resolve) => {
-      const flourish = spine.state.setAnimation(0, 'coin', false);
-      flourish.listener = {
-        complete: () => {
-          settleMoneyFace(spine, this._settleSize, this._settleAnim);
-          resolve();
-        },
-      };
-    });
+    if (!spine || durationOf(spine, 'coin') === undefined) return;
+    // `hold`: the flourish stays on its track when it completes, so a symbol
+    // recycled or stopped mid-turn, whose promise settles early, is told
+    // apart from one that played to its end.
+    await this.playOneShot('coin', { then: 'hold' });
+    if (this.spine === spine && this.trackOn(0)?.animation === 'coin') {
+      settleMoneyFace(spine, this._settleSize, this._settleAnim);
+    }
   }
 }

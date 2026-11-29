@@ -141,7 +141,7 @@ The built-in `SpineSymbol` sets its `idle` and `win` tracks internally. A
 walking wild needs a small subclass that exposes track control:
 
 ```ts
-import { SpineSymbol, type SpineSymbolOptions } from 'pixi-reels';
+import { SpineSymbol, type SpineSymbolOptions } from 'pixi-reels/spine';
 
 export class WalkingSpineSymbol extends SpineSymbol {
   constructor(options: SpineSymbolOptions) {
@@ -150,10 +150,10 @@ export class WalkingSpineSymbol extends SpineSymbol {
 
   /** Publicly swap the current animation track. */
   setAnimation(name: string, loop = true): void {
-    const spine = (this as any)._spine;
+    const spine = this.spine;
     if (!spine) return;
-    if (!spine.skeleton.data.findAnimation(name)) return;
-    spine.state.setAnimation(0, name, loop);
+    if (!spine.info.animations.some((a) => a.name === name)) return;
+    spine.play(name, { loop });
   }
 }
 ```

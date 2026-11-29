@@ -27,6 +27,13 @@ import {
   loadThunderkickSpines,
 } from './thunderkickSpineLoader.js';
 import {
+  BZZZ_PLATE,
+  BZZZ_SYMBOL_SCALE,
+  BZZZ_SYMBOL_IDS,
+  buildBzzzSpineMap,
+  loadBzzzSpines,
+} from './bzzzSpineLoader.js';
+import {
   CASCADE_PLATE_H,
   CASCADE_PLATE_W,
   CASCADE_SYMBOL_IDS,
@@ -34,7 +41,7 @@ import {
   loadCascadeSpines,
 } from './cascadeSpineLoader.js';
 
-export type SpineSetId = 'generated' | 'thunderkick' | 'cascade';
+export type SpineSetId = 'generated' | 'thunderkick' | 'cascade' | 'bzzz';
 
 export interface SpineSet {
   readonly id: SpineSetId;
@@ -54,6 +61,11 @@ export interface SpineSet {
    * are non-square, so a demo that ignores this crops them.
    */
   readonly cellSize?: { width: number; height: number };
+  /**
+   * The scale per symbol id that fits its art into `cellSize`, for the
+   * `scale` option of `SpineReelSymbol`. An id not listed fits as authored.
+   */
+  readonly symbolScale?: Readonly<Record<string, number>>;
 }
 
 /** A set whose art has an authored cell size. */
@@ -93,7 +105,21 @@ export const SPINE_SETS = {
     buildMap: buildCascadeSpineMap,
     cellSize: { width: CASCADE_PLATE_W, height: CASCADE_PLATE_H },
   },
-} satisfies Record<SpineSetId, SpineSet> as { generated: SpineSet; thunderkick: SpineSet; cascade: SizedSpineSet };
+  bzzz: {
+    id: 'bzzz',
+    label: 'Bzzz',
+    symbolIds: BZZZ_SYMBOL_IDS,
+    load: loadBzzzSpines,
+    buildMap: buildBzzzSpineMap,
+    cellSize: { width: BZZZ_PLATE, height: BZZZ_PLATE },
+    symbolScale: BZZZ_SYMBOL_SCALE,
+  },
+} satisfies Record<SpineSetId, SpineSet> as {
+  generated: SpineSet;
+  thunderkick: SpineSet;
+  cascade: SizedSpineSet;
+  bzzz: SizedSpineSet;
+};
 
 /** Every set, for pickers and for "load them all" demo pages. */
 export const SPINE_SET_IDS = Object.keys(SPINE_SETS) as SpineSetId[];
@@ -113,6 +139,8 @@ export interface LoadedSpineSet<I extends SpineSetId = SpineSetId> {
   set: (typeof SPINE_SETS)[I];
   spineMap: Record<string, SpineSymbolSource>;
   symbolIds: readonly string[];
+  /** The set's `symbolScale`, or nothing listed: `symbolScale[id] ?? 1` is the scale of a symbol. */
+  symbolScale: Readonly<Record<string, number>>;
 }
 
 export async function loadSpineSet<I extends SpineSetId>(id: I, basePath?: string): Promise<LoadedSpineSet<I>> {
@@ -123,5 +151,10 @@ export async function loadSpineSet<I extends SpineSetId>(id: I, basePath?: strin
     );
   }
   await set.load(basePath);
-  return { set: SPINE_SETS[id], spineMap: set.buildMap(), symbolIds: set.symbolIds };
+  return {
+    set: SPINE_SETS[id],
+    spineMap: set.buildMap(),
+    symbolIds: set.symbolIds,
+    symbolScale: set.symbolScale ?? {},
+  };
 }

@@ -5,7 +5,40 @@
  * the other (flicker / lost dim in cascade+win sequences).
  */
 import { describe, it, expect } from 'vitest';
+import type { FillInstruction } from 'pixi.js';
+import type { ReelViewport } from '../../src/core/ReelViewport.js';
 import { createTestReelSet } from '../../src/testing/index.js';
+
+/** How dark the overlay draws: its alpha times its fill's, over black. */
+function drawnDarkness(vp: ReelViewport): number {
+  const fills = vp.dimOverlay.context.instructions.filter(
+    (i): i is FillInstruction => i.action === 'fill',
+  );
+  expect(fills).toHaveLength(1);
+  expect(fills[0].data.style.color).toBe(0x000000);
+  return vp.dimOverlay.alpha * fills[0].data.style.alpha;
+}
+
+describe('ReelViewport dim strength', () => {
+  it('draws the alpha it is given: dimAmount 0.5 is 50 percent black', async () => {
+    const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: ['a', 'b', 'c'] });
+    try {
+      const vp = h.reelSet.viewport;
+      await h.reelSet.spotlight.show([{ reelIndex: 0, cellIndex: 0 }], { dimAmount: 0.5 });
+      expect(drawnDarkness(vp)).toBeCloseTo(0.5, 5);
+      h.reelSet.spotlight.hide();
+
+      vp.showDim(0.8);
+      expect(drawnDarkness(vp)).toBeCloseTo(0.8, 5);
+      // A resize redraws the overlay; the strength must survive it.
+      vp.updateMaskSize(vp.maskWidth + 10, vp.maskHeight + 10);
+      expect(drawnDarkness(vp)).toBeCloseTo(0.8, 5);
+      vp.hideDim();
+    } finally {
+      h.destroy();
+    }
+  });
+});
 
 describe('ReelViewport dim ref-counting', () => {
   it('keeps the dim up until the last overlapping consumer releases it', () => {

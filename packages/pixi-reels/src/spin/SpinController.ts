@@ -1,5 +1,5 @@
 import type { Ticker } from 'pixi.js';
-import type { Reel } from '../core/Reel.js';
+import { OCCUPIED_SENTINEL, type Reel } from '../core/Reel.js';
 import type {
   AnticipationCurve,
   AnticipationOptions,
@@ -397,6 +397,8 @@ export class SpinController implements Disposable {
   private _pendingAbortError: Error | null = null;
   /** Removes the active spin's abort listener and clears its watchdog timer. */
   private _spinWatchdogCleanup: (() => void) | null = null;
+  /** The `timeoutMs` timer of the round in flight. `setResult()` clears it. */
+  private _spinTimer: ReturnType<typeof setTimeout> | null = null;
   /** Incremented on each new spin. If a callback sees a stale generation, it no-ops. */
   private _spinGeneration = 0;
   /**
@@ -449,6 +451,8 @@ export class SpinController implements Disposable {
    * alongside the rest of the stage state.
    */
   private _autoSlamRefills = false;
+  /** True while the engine lands a refill at once for an earlier press. See {@link isAutoSlamming}. */
+  private _autoSlamming = false;
 
   constructor(
     reels: Reel[],
@@ -662,7 +666,7 @@ export class SpinController implements Disposable {
     const speed = this._speedManager.active;
     this._activeSpinSpeed = speed;
 
-    this._events.emit('spin:start');
+    this._emitSpinStart();
 
     const resultPromise = new Promise<SpinResult>((resolve, reject) => {
       this._currentSpinResolve = resolve;
@@ -740,7 +744,10 @@ export class SpinController implements Disposable {
       const pendingShape = this._hooks.peekTargetShape();
       return pendingShape ? pendingShape[i] : this._reels[i].visibleCells;
     };
-    this._warnMisalignedBlocks(this._coordinateBigSymbols(symbols, visibleCellsForReel));
+    const decorated = this._coordinateBigSymbols(symbols, visibleCellsForReel);
+    this._warnMisalignedBlocks(decorated);
+    this._assertRegisteredIds(decorated, 'setResult()', this._heldReels);
+    this._disarmSpinTimeout();
     this._resultSymbols = symbols;
     this._tryBeginStopSequence();
     if (this._skipPending) {
@@ -759,7 +766,7 @@ export class SpinController implements Disposable {
       // once". `refill()` reads that flag; so does a later spin of the same
       // round, an `expand()` step. Pressed through the skip machine, so
       // groups and a step's protected tease still have their say.
-      this._pressSkip(false, { mode: 'slam', speed: null, payload: undefined });
+      this._autoSlam(() => this._pressSkip(false, { mode: 'slam', speed: null, payload: undefined }));
     }
   }
 
@@ -855,6 +862,11 @@ export class SpinController implements Disposable {
         );
       }
     }
+    // Here, with the other checks: a block that does not fit throws from the
+    // coordinator, and thrown after the state is taken it left the set
+    // spinning with nothing in flight.
+    const decorated = this._coordinateBigSymbols(normalizedGrid, (i) => this._reels[i].visibleCells);
+    this._assertRegisteredIds(decorated, 'refill(): grid');
 
     this._isSpinning = true;
     this._wasSkipped = false;
@@ -903,7 +915,6 @@ export class SpinController implements Disposable {
     // `setResult` here. the caller provided everything. Reuses the
     // already-validated `normalizedGrid` from the entry guards.
     this._resultSymbols = normalizedGrid;
-    const decorated = this._coordinateBigSymbols(normalizedGrid, (i) => this._reels[i].visibleCells);
     const frames: string[][] = [];
     for (let i = 0; i < this._reels.length; i++) {
       const reel = this._reels[i];
@@ -926,14 +937,13 @@ export class SpinController implements Disposable {
     }
     for (const arr of winnersByReel.values()) arr.sort((a, b) => a - b);
 
-    this._events.emit('spin:start');
+    this._emitSpinStart();
 
-    const resultPromise = new Promise<SpinResult>((resolve) => {
+    const resultPromise = new Promise<SpinResult>((resolve, reject) => {
       this._currentSpinResolve = resolve;
       // Refills are driven from an already-known grid, so they carry no
-      // external watchdog. Drop any stale reject handle from the spin() that
-      // opened this round.
-      this._currentSpinReject = null;
+      // external watchdog; the reject is for `destroy()` mid-refill.
+      this._currentSpinReject = reject;
     });
 
     // Auto-slam: skip() set this earlier in the round to mean "fast-forward
@@ -941,7 +951,7 @@ export class SpinController implements Disposable {
     // land instantly. `_slam()` sees no active phases, `_resultSymbols` is
     // set, and per-reel placement happens synchronously.
     if (this._autoSlamRefills) {
-      this._slam();
+      this._autoSlam(() => this._slam());
       this._skipStage = 2;
       return resultPromise;
     }
@@ -1667,6 +1677,26 @@ export class SpinController implements Disposable {
   }
 
   /**
+   * Whether the `skip:requested` being emitted right now is the engine
+   * landing a refill at once for a press made earlier in the round, rather
+   * than a press of its own. `runCascade()` reads it so that a press during
+   * the opening spin fast-forwards the chain instead of ending it.
+   * @internal
+   */
+  get isAutoSlamming(): boolean {
+    return this._autoSlamming;
+  }
+
+  private _autoSlam(land: () => void): void {
+    this._autoSlamming = true;
+    try {
+      land();
+    } finally {
+      this._autoSlamming = false;
+    }
+  }
+
+  /**
    * The reels the NEXT press should land, or `null` when no tease protection
    * is in force and the press is a plain full slam.
    *
@@ -2066,6 +2096,12 @@ export class SpinController implements Disposable {
       }
     }
 
+    // The last landing ends the round. A full slam with nothing left to land
+    // has no landing to do it: every reel is held, or the last reel's landing
+    // threw before it got that far. Without this the round never ends, since
+    // the generation moved above and every other way to finish checks it.
+    if (!partial && targets.size === 0 && this._isSpinning) this._finishSpin();
+
     this._events.emit('skip:completed', skipInfo([...targets], partial, ctx));
 
     if (partial) {
@@ -2147,6 +2183,20 @@ export class SpinController implements Disposable {
     this._tickerRef.destroy();
     this._activePhases.clear();
     this._isDestroyed = true;
+
+    // The round in flight can no longer land: its phase chains bail on the
+    // generation bumped above. Reject it, as `nudge()` does, so the code a
+    // game wrote after `await spin()` / `await refill()` runs.
+    if (this._isSpinning) {
+      const reject = this._currentSpinReject;
+      this._isSpinning = false;
+      this._currentSpinResolve = null;
+      this._currentSpinReject = null;
+      this._pendingAbortError = null;
+      const error = new Error('ReelSet.destroy() was called before the round landed.');
+      error.name = 'AbortError';
+      reject?.(error);
+    }
   }
 
   /**
@@ -2845,6 +2895,32 @@ export class SpinController implements Disposable {
     });
   }
 
+  /**
+   * Throw for a target cell that names a symbol nobody registered. Such an id
+   * fails inside the reel, when the symbol is swapped in: after the reels are
+   * moving, where the round can no longer end. Checked on the coordinated
+   * grid, because a cell a big symbol covers holds the sentinel by then,
+   * whatever the caller put in it. A held reel lands nothing, so its column
+   * is not read at all.
+   */
+  private _assertRegisteredIds(
+    decorated: readonly ColumnTarget[],
+    context: string,
+    held?: ReadonlySet<number>,
+  ): void {
+    const registered = this._hooks.symbolsData;
+    decorated.forEach((column, i) => {
+      if (held?.has(i)) return;
+      for (const id of [...(column.bufferStart ?? []), ...column.visible, ...(column.bufferEnd ?? [])]) {
+        if (id === undefined || id === OCCUPIED_SENTINEL) continue;
+        if (Object.prototype.hasOwnProperty.call(registered, id)) continue;
+        throw new Error(
+          `${context} column ${i}: symbol '${id}' is not registered. Register it with builder.symbols(...).`,
+        );
+      }
+    });
+  }
+
   private _markLanded(reelIndex: number): void {
     if (this._landedReels.has(reelIndex)) return;
     this._landedReels.add(reelIndex);
@@ -2882,7 +2958,10 @@ export class SpinController implements Disposable {
     // All NON-HELD reels accounted for → finish. Held reels never
     // _markLanded, but their slots count toward `reels.length`, so we
     // compare against the count that was supposed to actually animate.
-    if (this._landedReels.size === this._reels.length - this._heldReels.size) {
+    // `_isSpinning`: a `spin:reelLanded` listener that called `slamStop()`
+    // landed the rest of the round inside the emit above, and the last of
+    // those landings already finished it.
+    if (this._isSpinning && this._landedReels.size === this._reels.length - this._heldReels.size) {
       this._finishSpin();
     }
   }
@@ -2911,22 +2990,36 @@ export class SpinController implements Disposable {
     }
 
     if (timeoutMs !== undefined && timeoutMs > 0) {
-      const timer = setTimeout(() => {
+      this._spinTimer = setTimeout(() => {
+        this._spinTimer = null;
         if (generation !== this._spinGeneration) return;
         this._abortSpin(
           new Error(
-            `spin() exceeded its ${timeoutMs}ms watchdog without landing. ` +
-              'setResult() / requestSkip() / slamStop() was never called (most often a ' +
-              'failed or timed-out server request). The reels have been force-stopped.',
+            `spin() exceeded its ${timeoutMs}ms watchdog without a result. ` +
+              'setResult() was never called (most often a failed or timed-out server ' +
+              'request). The reels have been force-stopped.',
           ),
         );
       }, timeoutMs);
-      cleanups.push(() => clearTimeout(timer));
+      cleanups.push(() => this._disarmSpinTimeout());
     }
 
     this._spinWatchdogCleanup = () => {
       for (const c of cleanups) c();
     };
+  }
+
+  /**
+   * Turn the `timeoutMs` watchdog off for this round and leave the abort
+   * signal armed. Called once `setResult()` accepts a result: the watchdog is
+   * there for a result that never comes, and a landing that has its result
+   * takes as long as its stops, teases and bounces take.
+   */
+  private _disarmSpinTimeout(): void {
+    if (this._spinTimer !== null) {
+      clearTimeout(this._spinTimer);
+      this._spinTimer = null;
+    }
   }
 
   private _clearSpinWatchdog(): void {
@@ -2990,14 +3083,33 @@ export class SpinController implements Disposable {
     // spin starts fresh. Non-MultiWays: this is a no-op.
     this._hooks.clearTargetShape();
 
-    this._events.emit('spin:allLanded', result);
-    this._events.emit('spin:complete', result);
-
-    if (this._currentSpinResolve) {
-      this._currentSpinResolve(result);
-      this._currentSpinResolve = null;
-    }
+    // Taken before the events: a listener may start the next round (autoplay
+    // from `spin:complete`), and that round keeps its resolver in the same
+    // field. `finally`, so a listener that throws cannot keep the promise.
+    const resolve = this._currentSpinResolve;
+    this._currentSpinResolve = null;
     this._currentSpinReject = null;
+    try {
+      this._events.emit('spin:allLanded', result);
+      this._events.emit('spin:complete', result);
+    } finally {
+      resolve?.(result);
+    }
+  }
+
+  /**
+   * Emit `spin:start` for a round that has taken the spinning state but has
+   * started nothing yet. A listener that throws ends the round there: the
+   * error reaches the caller, and the set is at rest for the next call
+   * instead of "spinning" for good with no reel in flight.
+   */
+  private _emitSpinStart(): void {
+    try {
+      this._events.emit('spin:start');
+    } catch (error) {
+      this._isSpinning = false;
+      throw error;
+    }
   }
 
   private _onTick(ticker: Ticker): void {

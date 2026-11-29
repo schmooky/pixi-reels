@@ -119,7 +119,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     if (samples.length < 2) return;
     const pts = [];
     for (let i = 0; i < samples.length; i++) pts.push((i / SPAN) * W, yFor(samples[i]));
-    trace.polyline(pts).stroke({ width: 2, color: 0x6ad0ff, cap: 'round' });
+    trace.polyline(pts).stroke({ width: 2, color: 0x6ad0ff, cap: 'round', join: 'round' });
   };
   app.ticker.add(tick);
 

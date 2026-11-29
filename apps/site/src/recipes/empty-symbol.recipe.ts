@@ -1,5 +1,5 @@
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { EmptySymbol, ReelSetBuilder, SharedRectMaskStrategy, SpeedPresets } from 'pixi-reels';
 import { pickWeighted, tapToSpin } from '@pixi-reels/kit';
 import { GoldCoinSymbol } from '@pixi-reels/kit/spine';
@@ -44,11 +44,12 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   const SPINE_MAP = { [COIN]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' } };
-  const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-  probe.state.setAnimation(0, 'mini_x', true);
-  try { probe.update(0); } catch {}
+  const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+  probe.play('mini_x', { loop: true });
+  probe.update(0);
   const pb = probe.getLocalBounds();
   const COIN_SCALE = (CELL - 8) / Math.max(1, pb.width, pb.height);
   probe.destroy();

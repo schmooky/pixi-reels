@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -36,6 +36,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -49,9 +50,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const scaleFor: Record<string, number> = {};
   {
-    const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    probe.state.setAnimation(0, 'mini_x', true);
-    try { probe.update(0); } catch {}
+    const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    probe.play('mini_x', { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();
@@ -81,8 +82,8 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   // -- the feature meter above the reels: spine counter + progress bar + total
   const meterPos = { x: app.screen.width / 2, y: 52 };
-  const counter = Spine.from({ skeleton: 'hw-counter', atlas: 'hw-atlas' });
-  if (counter.skeleton.data.findAnimation('idle')) { counter.state.setAnimation(0, 'idle', true); try { counter.update(0); } catch {} }
+  const counter = MarrowSpine.from({ skeleton: 'hw-counter', atlas: 'hw-atlas' });
+  if (counter.info.animations.some((a) => a.name === 'idle')) { counter.play('idle', { loop: true }); counter.update(0); }
   const cb = counter.getLocalBounds();
   const cScale = Math.min(64 / Math.max(1, cb.height), 220 / Math.max(1, cb.width));
   counter.scale.set(cScale);
@@ -90,9 +91,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   counter.y = meterPos.y - (cb.y + cb.height / 2) * cScale;
   app.stage.addChild(counter);
   const playCounter = (name: string, loop = false) => {
-    if (!counter.skeleton.data.findAnimation(name)) return;
-    counter.state.setAnimation(0, name, loop);
-    if (!loop && counter.skeleton.data.findAnimation('idle')) counter.state.addAnimation(0, 'idle', true, 0);
+    if (!counter.info.animations.some((a) => a.name === name)) return;
+    counter.play(name, { loop });
+    if (!loop && counter.info.animations.some((a) => a.name === 'idle')) counter.queue('idle', { loop: true });
   };
 
   const BAR_W = boardW, BAR_H = 8, TARGET = 100;

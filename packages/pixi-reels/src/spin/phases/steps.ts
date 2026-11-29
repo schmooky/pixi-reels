@@ -3,6 +3,7 @@ import type { Container } from 'pixi.js';
 import type { Reel } from '../../core/Reel.js';
 import type { SpeedProfile, StepTiming } from '../../config/types.js';
 import type { Gsap } from '../../utils/gsap.js';
+import { noticeError } from '../../utils/notify.js';
 import type { ReelPhase } from './ReelPhase.js';
 
 /**
@@ -207,7 +208,15 @@ export function runStep<TCtx extends StepContext<any, any>>(
     // A killed animation never resolves its own promise; `cancel` settles.
     void result.then(() => settle());
   } else if (result && typeof (result as Promise<void>).then === 'function') {
-    (result as Promise<void>).then(settle, settle);
+    (result as Promise<void>).then(settle, (error: unknown) => {
+      // A step cancelled through `ctx.signal` may end by rejecting; that is
+      // its abort. Any other rejection is a step that failed: report it, and
+      // let the phase go on as it always has.
+      if (!controller.signal.aborted) {
+        noticeError('phase-step-rejected', "a phase step's promise rejected; the phase goes on:", error);
+      }
+      settle();
+    });
   } else {
     settle();
   }

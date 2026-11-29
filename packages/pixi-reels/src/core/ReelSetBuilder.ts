@@ -133,7 +133,7 @@ export class ReelSetBuilder {
   private _pinMigrationDuration: number | ((reelIndex: number) => number) = 200;
   /** GSAP easing string used by AdjustPhase. Default: 'power2.out'. */
   private _pinMigrationEase = 'power2.out';
-  /** Mask strategy. Default: per-reel `RectMaskStrategy`. */
+  /** Mask strategy. Default: `RectMaskStrategy`, the reels as one window. */
   private _maskStrategy: MaskStrategy = new RectMaskStrategy();
   /** True if the user explicitly set a mask strategy (no auto-pick override). */
   private _maskStrategyExplicit = false;
@@ -334,8 +334,9 @@ export class ReelSetBuilder {
    *
    * Only has an effect alongside `curve(...)` / `curvePerReel(...)`.
    *
-   * **Mask-strategy auto-pick:** leaning cells cross their own column, and the
-   * default per-reel {@link RectMaskStrategy} would clip them at the boundary.
+   * **Mask-strategy auto-pick:** leaning cells cross their own column; on a
+   * jagged set that takes a tall reel's cells over a shorter neighbour, past
+   * the ends the default {@link RectMaskStrategy} clips that neighbour at.
    * Anything other than `'reel'` therefore switches the default to
    * {@link SharedRectMaskStrategy}. Passing `.maskStrategy(...)` explicitly
    * always wins.
@@ -395,9 +396,8 @@ export class ReelSetBuilder {
    * only; ignored under `curveMode('symbol')`, where symbols are real display
    * objects and overflow already draws.
    *
-   * Pair it with {@link SharedRectMaskStrategy} (or a `curveFocus` other than
-   * `'reel'`, which selects it for you) or the per-reel mask clips the
-   * overhang straight back off.
+   * The built-in masks move their two outer edges out by the same amount, so
+   * the overhang of the outermost reels draws too.
    *
    * @example
    * builder.curve(0.45).curveMode('warp').curveBleed(40).renderer(app.renderer);
@@ -422,18 +422,16 @@ export class ReelSetBuilder {
 
   /**
    * Custom mask strategy for the viewport. Defaults to {@link RectMaskStrategy}
-   * (one clip rect per reel. clean for pyramid + uniform layouts).
+   * (the reels as one window: each reel clips at its own two ends, and
+   * nothing is cut at the gaps between reels. clean for pyramid + uniform
+   * layouts).
    *
-   * Use {@link SharedRectMaskStrategy} when reels have horizontal gaps
-   * AND symbols (typically big symbols) need to overlap across reel
-   * boundaries. the per-reel default would clip them at the gaps.
-   *
-   * Or pass any custom `MaskStrategy` for non-rectangular masks (rounded
-   * frames, hexagonal grids, etc.).
+   * Pass any `MaskStrategy` for other shapes: rounded frames, a silhouette,
+   * hexagonal grids, every reel its own card.
    *
    * @example
-   * import { SharedRectMaskStrategy } from 'pixi-reels';
-   * builder.maskStrategy(new SharedRectMaskStrategy())
+   * import { RoundedRectMaskStrategy } from 'pixi-reels';
+   * builder.maskStrategy(new RoundedRectMaskStrategy({ radius: 18 }))
    */
   maskStrategy(strategy: MaskStrategy): this {
     // TS catches `null`/`undefined` for typed callers, but plain-JS callers
@@ -1162,54 +1160,16 @@ export class ReelSetBuilder {
     const viewportWidth = viewportSize.x;
     const viewportHeight = viewportSize.y;
 
-    // Auto-pick `SharedRectMaskStrategy` when the layout has horizontal
-    // gaps AND any registered symbol needs to span across reel boundaries:
-    //
-    //   - **big symbols wider than one reel** (footprint w > 1). the
-    //     per-reel mask would clip them at every column gap (visible
-    //     vertical strips through the symbol), so we share a single mask.
-    //     A stack one reel wide (1 x N) never crosses a gap, and a board
-    //     whose reels change height (`setColumn()`, `splitSymbol()`) needs
-    //     per-reel masks: one shared rectangle shows a shorter reel's
-    //     buffer cells.
-    //   - **unmasked symbols** (`SymbolData.unmask: true`). these render
-    //     above the per-reel mask anyway, but neighboring (masked)
-    //     symbols still get clipped at the gap. Players see a
-    //     half-cropped neighbor next to the unmasked overlay. Sharing
-    //     one mask removes the gap stripe.
-    //
-    // Explicit `.maskStrategy(...)` calls always win.
-    const hasWideBlocks = Object.values(symbolsData).some((d) => d.size && d.size.reels > 1);
-    const hasUnmaskedSymbols = Object.values(symbolsData).some((d) => d.unmask);
-
     // Unmask works on jagged/pyramid layouts (non-zero reel `mainOffset`) too:
     // unmask is an at-rest presentation, so a lifted view only exists while
     // the reel is stopped, and `Reel._syncUnmaskedViewOffsets()` re-bakes
     // `container.y` after every absolute motion snap. No config-time guard.
-
-    if (
-      !this._maskStrategyExplicit &&
-      (hasWideBlocks || hasUnmaskedSymbols) &&
-      crossGap > 0
-    ) {
-      this._maskStrategy = new SharedRectMaskStrategy();
-      // Heads-up so devs see the auto-pick in their console.
-      const reason = hasWideBlocks
-        ? 'big symbols wider than one reel are registered'
-        : 'one or more symbols use `unmask: true`';
-      noticeInfo(
-        'mask-auto-shared',
-        `auto-selected SharedRectMaskStrategy because ${reason} ` +
-        `and the cross-axis gap (symbolGap.${vertical ? 'x' : 'y'}) is > 0. ` +
-        'Pass .maskStrategy(...) explicitly to override.',
-      );
-    }
+    const hasUnmaskedSymbols = Object.values(symbolsData).some((d) => d.unmask);
 
     // A set-focused curve makes receding cells LEAN toward the middle of the
-    // board, which walks them out of their own column. The per-reel mask would
-    // slice that overhang off at the boundary, so share one mask. Unlike the
-    // cases above this does not need a cross gap - the lean crosses the column
-    // edge whether or not there is a gap there.
+    // board, which walks them out of their own column. On a jagged set that
+    // carries a tall reel's cells over a shorter neighbour, past its ends,
+    // where the default mask clips, so share one mask.
     const curveLeans =
       this._curveFocus !== 'reel' && (this._curve !== undefined || this._curvePerReel !== undefined);
     if (!this._maskStrategyExplicit && curveLeans) {
@@ -1563,7 +1523,49 @@ export class ReelSetBuilder {
     }
     if (this._symbolWidth === undefined || this._symbolHeight === undefined) {
       errors.push('symbolSize() must be called with width and height.');
+    } else if (
+      !(Number.isFinite(this._symbolWidth) && this._symbolWidth > 0) ||
+      !(Number.isFinite(this._symbolHeight) && this._symbolHeight > 0)
+    ) {
+      errors.push(
+        `symbolSize(${this._symbolWidth}, ${this._symbolHeight}): width and height must be positive numbers, in pixels.`,
+      );
     }
+
+    // NaN or a negative weight fails nowhere: the random fill just draws the
+    // wrong symbols. A size under one cell hangs the loops that walk a block.
+    const isWeight = (w: number): boolean => Number.isFinite(w) && w >= 0;
+    const weightRule = 'a weight must be a finite number >= 0 (0 keeps it off the strip).';
+    for (const [id, w] of Object.entries(this._weights)) {
+      if (!isWeight(w)) errors.push(`weights(): '${id}' has weight ${w}; ${weightRule}`);
+    }
+    for (const { pool } of this._symbolPools) {
+      for (const [id, w] of Object.entries(pool.weights ?? {})) {
+        if (!isWeight(w)) errors.push(`randomSymbols(): '${id}' has weight ${w}; ${weightRule}`);
+      }
+    }
+    for (const [id, data] of Object.entries(this._symbolDataOverrides)) {
+      if (!this._symbolRegistry.has(id)) {
+        errors.push(
+          `symbolData() names '${id}', which is not registered. ` +
+            `Registered ids: ${this._symbolRegistry.symbolIds.join(', ')}.`,
+        );
+        continue;
+      }
+      if (data?.weight !== undefined && !isWeight(data.weight)) {
+        errors.push(`symbolData('${id}').weight is ${data.weight}; ${weightRule}`);
+      }
+      const size = data?.size;
+      if (
+        size &&
+        !(Number.isInteger(size.reels) && size.reels >= 1 && Number.isInteger(size.cells) && size.cells >= 1)
+      ) {
+        errors.push(
+          `symbolData('${id}').size is ${size.reels}x${size.cells}; reels and cells must be whole numbers >= 1.`,
+        );
+      }
+    }
+
     if (this._symbolRegistry.size === 0) {
       errors.push('symbols() must register at least one symbol.');
     }

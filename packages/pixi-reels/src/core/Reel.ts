@@ -23,6 +23,7 @@ import type { ReelViewport } from './ReelViewport.js';
 import type { SpinningMode } from '../spin/modes/SpinningMode.js';
 import { StandardMode } from '../spin/modes/StandardMode.js';
 import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
+import { noticeError } from '../utils/notify.js';
 import {
   isRelativeDriveConfig,
   resolveDriveConfig,
@@ -763,8 +764,23 @@ export class Reel implements Disposable {
       dt,
     );
 
-    if (deltaY !== 0) {
-      this.motion.advance(deltaY);
+    if (deltaY !== 0) this._advanceStrip(deltaY);
+  }
+
+  /**
+   * Move the strip by `delta`, half a slot at a time. The speed cap is per
+   * second, so one slow frame can carry the strip more than a slot. A stopping
+   * reel takes one target symbol per wrap, and a wrap after its frame ran out
+   * feeds a random symbol and lands the reel a slot off; so it stops advancing
+   * on the step that used up the frame, and the land snaps the rest.
+   */
+  private _advanceStrip(delta: number): void {
+    const half = this.motion.slotPitch / 2;
+    let left = delta;
+    while (left !== 0 && !(this.isStopping && !this.stopSequencer.hasRemaining)) {
+      const step = Math.abs(left) > half ? Math.sign(left) * half : left;
+      this.motion.advance(step);
+      left -= step;
     }
   }
 
@@ -1143,7 +1159,20 @@ export class Reel implements Disposable {
         this._placeSymbolView(symbol, reelLocalY, true);
       }
       if (only === null || only.has(i - this._bufferStart)) {
-        symbol.onReelLanded(this.landingContext(i - this._bufferStart, symbol.symbolId));
+        const cell = i - this._bufferStart;
+        // A symbol's own landing art throwing (a missing animation, say) must
+        // not leave the reel half landed: the round could never end, and the
+        // recovery slam lands through here again. Reported, and the landing
+        // goes on.
+        try {
+          symbol.onReelLanded(this.landingContext(cell, symbol.symbolId));
+        } catch (error) {
+          noticeError(
+            'symbol-hook-threw',
+            `reel ${this.reelIndex} cell ${cell}: onReelLanded() of '${symbol.symbolId}' threw; the reel lands anyway:`,
+            error,
+          );
+        }
       }
     }
     // The lift moved views between containers and flipped `atRest`; a
