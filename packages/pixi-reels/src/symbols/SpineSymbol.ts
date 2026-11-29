@@ -1,34 +1,12 @@
+import { MarrowSpine, type MarrowAsset, type Track } from 'pixi-marrow';
 import { ReelSymbol } from './ReelSymbol.js';
 
-// Spine types imported dynamically. this is an optional peer dependency
-let SpineClass: any = null;
-
-// Kick off the optional import at module init and keep the promise so callers
-// can wait for it. Without this, constructing a SpineSymbol on a cold start
-// (before the dynamic import resolves) throws the "not installed" error even
-// when Spine IS installed - it just hadn't finished loading yet.
-const spineReady: Promise<void> = (async () => {
-  try {
-    const spineModule = await import('@esotericsoftware/spine-pixi-v8');
-    SpineClass = spineModule.Spine;
-  } catch {
-    // Spine not available. SpineSymbol will throw on construction.
-  }
-})();
-
-/**
- * Resolves once the optional `@esotericsoftware/spine-pixi-v8` import has
- * settled (whether or not it was installed). Await this before constructing
- * `SpineSymbol`s if you build the reel set immediately on app start, so a cold
- * load can't throw the misleading "not installed" error.
- */
-export function whenSpineReady(): Promise<void> {
-  return spineReady;
-}
-
 export interface SpineSymbolOptions {
-  /** Map of symbolId → SkeletonData. */
-  skeletonDataMap: Record<string, any>;
+  /**
+   * Map of symbolId → the loaded skeleton, from `MarrowAsset.load()` (or
+   * `MarrowAsset.fromCache()` for files Pixi `Assets` loaded).
+   */
+  assets: Record<string, MarrowAsset>;
   /** Default animation name to play in idle. Default: 'idle'. */
   idleAnimation?: string;
   /** Animation name to play on win. Default: 'win'. */
@@ -45,63 +23,82 @@ export interface SpineSymbolOptions {
 }
 
 /**
- * Symbol implementation using Spine 2D skeletal animation.
+ * Symbol implementation using Spine 2D skeletal animation, drawn by
+ * `pixi-marrow`: one skeleton per symbol, stretched over its cell.
  *
- * Requires `@esotericsoftware/spine-pixi-v8` as an optional peer dependency.
- * If Spine is not installed, constructing a SpineSymbol will throw.
+ * Import it from the `pixi-reels/spine` subpath. `pixi-marrow` is an optional
+ * peer dependency that only that subpath needs.
  */
 export class SpineSymbol extends ReelSymbol {
-  private _spine: any = null;
-  private _skeletonDataMap: Record<string, any>;
+  private _spine: MarrowSpine | null = null;
+  private _assets: Record<string, MarrowAsset>;
   private _idleAnimation: string;
   private _winAnimation: string;
   private _defaultSkin: string;
-  /** The win in flight: its track entry and the resolve of its `playWin()`. */
-  private _win: { entry: any; resolve: () => void } | null = null;
+  /** The win in flight: its track and the resolve of its `playWin()`. */
+  private _win: { entry: Track; resolve: () => void } | null = null;
   private _currentSkeletonKey: string = '';
   private _strict: boolean;
+  /** The skeleton's own box in its setup pose, measured once when it is created. */
+  private _setupBounds = { x: 0, y: 0, width: 0, height: 0 };
+  private _cellWidth = 0;
+  private _cellHeight = 0;
 
   constructor(options: SpineSymbolOptions) {
     super();
-    if (!SpineClass) {
+    if ('skeletonDataMap' in options) {
       throw new Error(
-        'SpineSymbol could not use @esotericsoftware/spine-pixi-v8. Either it is ' +
-        'not installed (npm install @esotericsoftware/spine-pixi-v8), or its ' +
-        'dynamic import has not resolved yet on a cold start — await ' +
-        'whenSpineReady() before constructing SpineSymbols.',
+        "SpineSymbol: 'skeletonDataMap' was replaced by 'assets' in 5.0. Spine " +
+        'is drawn by pixi-marrow now: pass the MarrowAsset of each symbol, ' +
+        'from MarrowAsset.load({ skeleton, atlas }).',
       );
     }
-    this._skeletonDataMap = options.skeletonDataMap;
+    this._assets = options.assets;
     this._idleAnimation = options.idleAnimation ?? 'idle';
     this._winAnimation = options.winAnimation ?? 'win';
     this._defaultSkin = options.defaultSkin ?? 'default';
     this._strict = options.strict ?? false;
   }
 
+  /** The skeleton on screen, for advanced needs. `null` before the first activation. */
+  get spine(): MarrowSpine | null {
+    return this._spine;
+  }
+
   protected onActivate(symbolId: string): void {
     // A win left playing on the instance about to be reused, or destroyed
     // below, would never complete: settle its `await` now.
     this._settleWin();
-    const skeletonData = this._skeletonDataMap[symbolId];
-    if (!skeletonData) return;
+    const asset = this._assets[symbolId];
+    if (!asset) return;
 
-    // Reuse existing spine if same skeleton data
+    // Reuse existing spine if same skeleton
     if (this._currentSkeletonKey !== symbolId) {
       if (this._spine) {
         this.view.removeChild(this._spine);
         this._spine.destroy();
       }
-      this._spine = new SpineClass({ skeletonData });
-      this.view.addChild(this._spine);
+      const spine = new MarrowSpine(asset);
+      // pixi-marrow has no listener on one entry: the skeleton's own events,
+      // matched to the track they belong to. They fire at the end of an update.
+      spine.on('complete', this._onTrackComplete, this);
+      spine.on('interrupt', this._onTrackTaken, this);
+      spine.on('end', this._onTrackTaken, this);
+      // Measured now, in the setup pose: a box read later would follow
+      // whatever frame the animation happened to be on.
+      const { x, y, width, height } = spine.getLocalBounds();
+      this._setupBounds = { x, y, width, height };
+      this._spine = spine;
+      this.view.addChild(spine);
       this._currentSkeletonKey = symbolId;
+      this._fit();
     }
 
-    if (this._spine.skeleton.data.findSkin(this._defaultSkin)) {
-      this._spine.skeleton.setSkinByName(this._defaultSkin);
-      this._spine.skeleton.setSlotsToSetupPose();
-    }
-    if (this._spine.skeleton.data.findAnimation(this._idleAnimation)) {
-      this._spine.state.setAnimation(0, this._idleAnimation, true);
+    const spine = this._spine!;
+    // A new skin puts the slots into their setup pose by itself.
+    if (spine.info.skins.includes(this._defaultSkin)) spine.skin = this._defaultSkin;
+    if (this._has(this._idleAnimation)) {
+      spine.play(this._idleAnimation, { loop: true });
     } else if (this._strict) {
       throw new Error(
         `SpineSymbol(strict): idle animation '${this._idleAnimation}' not found ` +
@@ -114,13 +111,14 @@ export class SpineSymbol extends ReelSymbol {
     // Settle any pending playWin so awaiters don't hang when the symbol is
     // recycled mid-animation. Mirrors the same fix in SpineReelSymbol.
     this._settleWin();
-    // The tracks only: a listener on the state is not the symbol's to drop.
-    if (this._spine) this._spine.state.clearTracks();
+    // The tracks only: a listener on the skeleton is not the symbol's to drop.
+    if (this._spine && !this._spine.destroyed) this._spine.stop();
   }
 
   async playWin(): Promise<void> {
-    if (!this._spine) return;
-    if (!this._spine.skeleton.data.findAnimation(this._winAnimation)) {
+    const spine = this._spine;
+    if (!spine) return;
+    if (!this._has(this._winAnimation)) {
       if (this._strict) {
         throw new Error(
           `SpineSymbol(strict): win animation '${this._winAnimation}' not found ` +
@@ -133,71 +131,78 @@ export class SpineSymbol extends ReelSymbol {
     // A win still playing settles before this one takes its track, or its
     // `await` would wait on an animation that never completes.
     this._settleWin();
-    const spine = this._spine;
     return new Promise<void>((resolve) => {
-      const entry = spine.state.setAnimation(0, this._winAnimation, false);
-      // The entry's own listener, not one on the state: spine calls it for
-      // this entry alone, and nothing here ever edits the state's listener
-      // list. Clearing that list dropped every listener the game had added,
-      // and doing it inside spine's dispatch, which walks the list live, made
-      // the listeners after this one miss the event.
-      entry.listener = {
-        complete: () => {
-          if (!this._settleWin(entry)) return;
-          if (spine.skeleton.data.findAnimation(this._idleAnimation)) {
-            spine.state.setAnimation(0, this._idleAnimation, true);
-          }
-        },
-        // Something else took track 0 before the win completed: a subclass
-        // swapping the animation, `stopAnimation()`, the tracks cleared.
-        interrupt: () => this._settleWin(entry),
-        end: () => this._settleWin(entry),
-      };
-      this._win = { entry, resolve };
+      this._win = { entry: spine.play(this._winAnimation), resolve };
     });
   }
 
   stopAnimation(): void {
-    if (!this._spine) return;
+    const spine = this._spine;
+    // A view the game destroyed with its children took the spine with it.
+    if (!spine || spine.destroyed) return;
     this._settleWin();
-    if (this._spine.skeleton.data.findAnimation(this._idleAnimation)) {
-      this._spine.state.setAnimation(0, this._idleAnimation, true);
+    if (this._has(this._idleAnimation)) spine.play(this._idleAnimation, { loop: true });
+  }
+
+  /** The win played to its end: settle it and put idle back. */
+  private _onTrackComplete(entry: Track): void {
+    if (!this._settleWin(entry)) return;
+    if (this._spine && this._has(this._idleAnimation)) {
+      this._spine.play(this._idleAnimation, { loop: true });
     }
   }
 
   /**
-   * Settle the win in flight, if any: drop its track entry's listener and
-   * resolve its `playWin()`. A listener passes its own `entry`, so a late
-   * event from an earlier win cannot settle a newer one. `true` when it
-   * settled one.
+   * Something else took track 0 before the win completed: a subclass
+   * swapping the animation, `stopAnimation()`, the tracks cleared.
    */
-  private _settleWin(entry?: unknown): boolean {
+  private _onTrackTaken(entry: Track): void {
+    this._settleWin(entry);
+  }
+
+  private _has(animation: string): boolean {
+    return !!this._spine && this._spine.info.animations.some((a) => a.name === animation);
+  }
+
+  /**
+   * Settle the win in flight, if any: resolve its `playWin()`. An event
+   * passes its own `entry`, so a late event from an earlier win cannot settle
+   * a newer one. `true` when it settled one.
+   */
+  private _settleWin(entry?: Track): boolean {
     const win = this._win;
     if (!win || (entry !== undefined && win.entry !== entry)) return false;
     this._win = null;
-    // Spine pools its track entries: a listener left on this one would fire
-    // for whatever animation reuses it.
-    win.entry.listener = null;
     win.resolve();
     return true;
   }
 
   resize(width: number, height: number): void {
-    if (!this._spine) return;
-    const bounds = this._spine.getBounds();
-    if (bounds.width > 0 && bounds.height > 0) {
-      this._spine.scale.set(
-        width / bounds.width,
-        height / bounds.height,
-      );
-    }
+    this._cellWidth = width;
+    this._cellHeight = height;
+    this._fit();
+  }
+
+  /**
+   * Stretch the skeleton's setup-pose box over the cell rectangle. The box is
+   * local, so it leaves out the scale this method sets and the transform of
+   * every parent: a second call gives the same fit.
+   */
+  private _fit(): void {
+    const spine = this._spine;
+    if (!spine || this._cellWidth <= 0 || this._cellHeight <= 0) return;
+    const bounds = this._setupBounds;
+    if (bounds.width <= 0 || bounds.height <= 0) return;
+    const scaleX = this._cellWidth / bounds.width;
+    const scaleY = this._cellHeight / bounds.height;
+    spine.scale.set(scaleX, scaleY);
+    spine.position.set(-bounds.x * scaleX, -bounds.y * scaleY);
   }
 
   protected override onDestroy(): void {
     this._settleWin();
     if (this._spine) {
       // The spine goes, and everything listening to it with it.
-      this._spine.state.clearListeners();
       this._spine.destroy();
       this._spine = null;
     }

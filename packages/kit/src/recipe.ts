@@ -60,6 +60,7 @@ export type RecipeNeed =
   | 'spine:generated'
   | 'spine:thunderkick'
   | 'spine:cascade'
+  | 'spine:bzzz'
   | 'hw-sprites'
   | 'hw-spine'
   | 'hw-clover'

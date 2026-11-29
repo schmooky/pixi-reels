@@ -94,7 +94,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
           .stroke({ color: 0xff6b35, width: 3 });
         pts.push({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
       }
-      overlayGfx.polyline(pts).stroke({ color: 0xff6b35, width: 3, alpha: 0.85, cap: 'round' });
+      overlayGfx.polyline(pts).stroke({ color: 0xff6b35, width: 3, alpha: 0.85, cap: 'round', join: 'round' });
     },
   });
   return {

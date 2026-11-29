@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
@@ -37,6 +37,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const goldText = (text: string, size: number) => {
@@ -53,16 +54,16 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const scaleFor: Record<string, number> = {};
   {
-    const coinProbe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-    coinProbe.state.setAnimation(0, 'mini_x', true);
-    try { coinProbe.update(0); } catch {}
+    const coinProbe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    coinProbe.play('mini_x', { loop: true });
+    coinProbe.update(0);
     let b = coinProbe.getLocalBounds();
     scaleFor[COIN] = (CELL - 6) / Math.max(1, b.width, b.height);
     coinProbe.destroy();
 
-    const orbProbe = Spine.from({ skeleton: 'hw-collector', atlas: 'hw-atlas' });
-    if (orbProbe.skeleton.data.findAnimation('idle_counter')) orbProbe.state.setAnimation(0, 'idle_counter', true);
-    try { orbProbe.update(0); } catch {}
+    const orbProbe = MarrowSpine.from({ skeleton: 'hw-collector', atlas: 'hw-atlas' });
+    if (orbProbe.info.animations.some((a) => a.name === 'idle_counter')) orbProbe.play('idle_counter', { loop: true });
+    orbProbe.update(0);
     b = orbProbe.getLocalBounds();
     scaleFor[PAYER] = (CELL + 6) / Math.max(1, b.width, b.height);
     orbProbe.destroy();

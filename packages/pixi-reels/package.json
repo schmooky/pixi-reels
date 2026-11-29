@@ -64,25 +64,25 @@
     "typecheck:types": "tsc --noEmit -p tsconfig.types.json"
   },
   "peerDependencies": {
-    "@esotericsoftware/spine-pixi-v8": "~4.2.110",
     "gsap": "^3.15.0",
-    "pixi.js": "^8.18.1",
-    "pixi-silk": "^0.1.0"
+    "pixi.js": "^8.23.0",
+    "pixi-silk": "^1.0.1",
+    "pixi-marrow": "^0.3.1"
   },
   "peerDependenciesMeta": {
-    "@esotericsoftware/spine-pixi-v8": {
+    "pixi-silk": {
       "optional": true
     },
-    "pixi-silk": {
+    "pixi-marrow": {
       "optional": true
     }
   },
   "devDependencies": {
-    "@esotericsoftware/spine-pixi-v8": "~4.2.110",
+    "pixi-marrow": "^0.3.1",
     "fast-check": "^4.9.0",
     "gsap": "^3.15.0",
-    "pixi-silk": "^0.1.0",
-    "pixi.js": "^8.20.1",
+    "pixi-silk": "^1.4.0",
+    "pixi.js": "^8.23.0",
     "typescript": "^6.0.3",
     "vite": "^8.2.2",
     "vite-plugin-dts": "^5.1.0",

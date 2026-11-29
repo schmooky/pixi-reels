@@ -71,17 +71,18 @@ To make violations fatal, edit `scripts/animations/index.ts` and pass `{ strict:
 
 ```ts
 import { Assets } from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 
 const NAMES = ['low_a','low_k','low_q','low_j','mid_1','mid_2','mid_3','high_1','wild','scatter'] as const;
 
+registerMarrowAssets();
 await Assets.load({ alias: 'symbols-atlas', src: 'out/symbols.atlas' });
 for (const name of NAMES) {
   await Assets.load({ alias: name, src: `out/${name}.json` });
 }
 
-const sym = Spine.from({ skeleton: 'low_a', atlas: 'symbols-atlas' });
-sym.state.setAnimation(0, 'idle', true);
+const sym = MarrowSpine.from({ skeleton: 'low_a', atlas: 'symbols-atlas' });
+sym.play('idle', { loop: true });
 ```
 
 ## Verifying

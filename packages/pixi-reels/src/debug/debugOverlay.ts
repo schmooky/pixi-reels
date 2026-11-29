@@ -93,6 +93,11 @@ export const OVERLAY_LABEL = 'pixi-reels:debugOverlay';
 const MASK_RECT_COLOR = 0x34c759;
 /** Pin-overlay marker color (green), separate from the purple pin cell. */
 const PIN_OVERLAY_COLOR = 0x34c759;
+/**
+ * The join of every stroke with a corner. pixi-silk 1.x miters corners unless
+ * asked, where 0.1 rounded them; the overlay keeps the look it had.
+ */
+const ROUND = 'round';
 /** Landed marker on the timeline. */
 const LANDED_COLOR = 0x30d158;
 /** Skip-press marker per mode. */
@@ -577,12 +582,13 @@ class DebugOverlay implements DebugOverlayHandle {
     // since the overlay root sits in ReelSet-local space, not viewport-local.
     const vx = vp.x;
     const vy = vp.y;
-    g.rect(vx, vy, vp.maskWidth, vp.maskHeight).stroke({ color: COLORS.mask, width: 2 });
+    g.rect(vx, vy, vp.maskWidth, vp.maskHeight).stroke({ color: COLORS.mask, width: 2, join: ROUND });
     for (const rect of vp.maskRects) {
       roundRectPath(g, vx + rect.x, vy + rect.y, rect.width, rect.height).stroke({
         color: MASK_RECT_COLOR,
         width: 1.5,
         dash: [6, 4],
+        join: ROUND,
       });
     }
   }
@@ -600,12 +606,13 @@ class DebugOverlay implements DebugOverlayHandle {
         // show the bend rather than a rectangle around it.
         const quad = this._reelSet.getCellQuad(reelIndex, cell);
         if (quad) {
-          g.poly(quad, true).stroke({ color: COLORS.cells, width: 1, alpha: 0.85 });
+          g.poly(quad, true).stroke({ color: COLORS.cells, width: 1, alpha: 0.85, join: ROUND });
         } else {
           g.rect(b.x + 0.5, b.y + 0.5, b.width - 1, b.height - 1).stroke({
             color: COLORS.cells,
             width: 1,
             alpha: 0.85,
+            join: ROUND,
           });
         }
         const text = `${reelIndex},${cell}`;
@@ -646,6 +653,7 @@ class DebugOverlay implements DebugOverlayHandle {
           width: 1,
           alpha: 0.6,
           dash: [4, 3],
+          join: ROUND,
         });
       };
       // bufferStart cells sit at negative main offsets, before visible cell 0.
@@ -789,6 +797,7 @@ class DebugOverlay implements DebugOverlayHandle {
         g.rect(tl.x, tl.y, br.x - tl.x, br.y - tl.y).stroke({
           color: COLORS.bounds,
           width: 1,
+          join: ROUND,
         });
       }
     });
@@ -805,7 +814,7 @@ class DebugOverlay implements DebugOverlayHandle {
         const rect = this._reelSet.getBlockBounds(reelIndex, cell);
         g.rect(rect.x, rect.y, rect.width, rect.height)
           .fill({ color: COLORS.blocks, alpha: 0.08 })
-          .stroke({ color: COLORS.blocks, width: 3, alignment: 'inside' });
+          .stroke({ color: COLORS.blocks, width: 3, alignment: 'inside', join: ROUND });
       }
     });
   }
@@ -822,6 +831,7 @@ class DebugOverlay implements DebugOverlayHandle {
           color: COLORS.pins,
           width: 3,
           alignment: 'inside',
+          join: ROUND,
         });
         // A diagonal cross marks the pin-overlay cell, so a movePin /
         // pin-overlay disagreement (A1) shows as a cross off its cell.
@@ -1022,7 +1032,7 @@ class DebugOverlay implements DebugOverlayHandle {
     g.rect(0, 1.5, width, height).fill({ color: 0x000000, alpha: 0.35, blur: 3 });
     g.rect(0, 0, width, height)
       .fill({ color: 0x0b0e14, alpha: 0.84 })
-      .stroke({ color: 0xffffff, alpha: 0.1, width: 1, alignment: 'inside' });
+      .stroke({ color: 0xffffff, alpha: 0.1, width: 1, alignment: 'inside', join: ROUND });
     // Measured as its plate, like a DebugPlaque, not as the shadow's blur.
     this._timeline.boundsArea = new Rectangle(0, 0, width, height);
 
@@ -1106,7 +1116,7 @@ class DebugOverlay implements DebugOverlayHandle {
           const v = Math.min(1.25, Math.max(0, reel.speed[s + 1]));
           pts.push(tx(reel.speed[s]), y + LANE_H - (v / 1.25) * LANE_H);
         }
-        g.polyline(pts).stroke({ color: 0xffffff, alpha: 0.85, width: 1, cap: 'round' });
+        g.polyline(pts).stroke({ color: 0xffffff, alpha: 0.85, width: 1, cap: 'round', join: ROUND });
       }
       if (reel.stoppingAt !== null) {
         const x = tx(reel.stoppingAt);

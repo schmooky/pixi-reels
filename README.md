@@ -118,7 +118,7 @@ r.register('wild', SpineReelSymbol, {
 });
 ```
 
-Install the peer: `pnpm add @esotericsoftware/spine-pixi-v8`.
+Spine is drawn by [pixi-marrow](https://pixi-marrow.schmooky.dev). Install the peer, `pnpm add pixi-marrow`, and call its `registerMarrowAssets()` before the first Spine file loads through Pixi `Assets`.
 
 ## Debug mode
 
@@ -156,10 +156,10 @@ The standalone `examples/` apps moved to their own repo in 2.0. Keeping two para
 
 ## Peer dependencies
 
-- `pixi.js` ^8.18.1
+- `pixi.js` ^8.23.0
 - `gsap` ^3.15.0
-- `@esotericsoftware/spine-pixi-v8` ~4.2.110 (optional, only if you use `SpineReelSymbol`)
-- `pixi-silk` ^0.1.0 (optional, only where you import `pixi-reels/debug`)
+- `pixi-marrow` ^0.3.1 (optional, only where you import `pixi-reels/spine`)
+- `pixi-silk` ^1.0.1 (optional, only where you import `pixi-reels/debug`)
 
 ## Contributing
 

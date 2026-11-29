@@ -57,7 +57,7 @@ const DEFAULT_CODE = `// pixi-reels studio
 //
 // Import what you need. The runtime resolves:
 //   pixi-reels, pixi-reels/spine, pixi-reels/debug, pixi.js, gsap, pixi-silk,
-//   @esotericsoftware/spine-pixi-v8, @pixi-reels/kit, @pixi-reels/kit/spine,
+//   pixi-marrow, @pixi-reels/kit, @pixi-reels/kit/spine,
 //   @pixi-reels/kit/sound, @pixi-reels/kit/ways
 //
 // The host hands the recipe a RecipeContext:

@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
 import { readout, tapToSpin } from '@pixi-reels/kit';
@@ -10,7 +10,7 @@ import type { HwCoin } from 'pixi-reels';
 import { boardSounds } from '@pixi-reels/kit/sound';
 
 export const meta = {
-  title: 'Hold & Win: Spine coins + collect',
+  title: 'Hold & Win: MarrowSpine coins + collect',
   topic: 'hold-and-win',
   tags: ['hold-and-win', 'coins', 'collector', 'respin', 'spine', 'horizontal', 'reverse', 'orientation', 'rectangular', 'clovers'],
   height: 520,
@@ -52,6 +52,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       try { PIXI.Assets.add({ alias, src }); } catch {}
     }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   // Gold digit BitmapText (the game's own number font: 0-9 , .)
@@ -104,19 +105,19 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   const scaleFor: Record<string, number> = {};
   let FLOURISH_MS = 600; // lock-flourish duration, read off the skeleton below
   for (const [id, cfg] of Object.entries(SPINE_MAP)) {
-    const probe = Spine.from({ skeleton: cfg.skeleton, atlas: cfg.atlas });
+    const probe = MarrowSpine.from({ skeleton: cfg.skeleton, atlas: cfg.atlas });
     // Coin-skeleton ids all measure at the clean mini_x pose: the money-face
     // frame drags huge fx attachment bounds along and skews the fit.
     const poseName =
       cfg.skeleton === 'hw-jackpot' ? 'mini_x' : (TIER_OVERRIDES[id]?.idle ?? 'idle');
-    if (probe.skeleton.data.findAnimation(poseName)) {
-      probe.state.setAnimation(0, poseName, true);
+    if (probe.info.animations.some((a) => a.name === poseName)) {
+      probe.play(poseName, { loop: true });
     }
     if (cfg.skeleton === 'hw-jackpot') {
-      const flourish = probe.skeleton.data.findAnimation('coin');
+      const flourish = probe.info.animations.find((a) => a.name === 'coin');
       if (flourish) FLOURISH_MS = flourish.duration * 1000 + 80;
     }
-    try { probe.update(0); } catch {}
+    probe.update(0);
     const b = probe.getLocalBounds();
     probe.destroy();
     scaleFor[id] = (CELL - 6) / Math.max(1, b.width, b.height);
@@ -168,10 +169,10 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   app.stage.addChild(board.container);
 
   // -- counter widget (their game's counter skeleton) + running total --
-  const counter = Spine.from({ skeleton: 'hw-counter', atlas: 'hw-atlas' });
-  if (counter.skeleton.data.findAnimation('idle')) {
-    counter.state.setAnimation(0, 'idle', true);
-    try { counter.update(0); } catch {}
+  const counter = MarrowSpine.from({ skeleton: 'hw-counter', atlas: 'hw-atlas' });
+  if (counter.info.animations.some((a) => a.name === 'idle')) {
+    counter.play('idle', { loop: true });
+    counter.update(0);
   }
   const cb = counter.getLocalBounds();
   const cScale = Math.min(72 / Math.max(1, cb.height), 240 / Math.max(1, cb.width));
@@ -181,10 +182,10 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   counter.y = counterPos.y - (cb.y + cb.height / 2) * cScale;
   app.stage.addChild(counter);
   const playCounter = (name: string, loop = false) => {
-    if (!counter.skeleton.data.findAnimation(name)) return;
-    counter.state.setAnimation(0, name, loop);
-    if (!loop && counter.skeleton.data.findAnimation('idle')) {
-      counter.state.addAnimation(0, 'idle', true, 0);
+    if (!counter.info.animations.some((a) => a.name === name)) return;
+    counter.play(name, { loop });
+    if (!loop && counter.info.animations.some((a) => a.name === 'idle')) {
+      counter.queue('idle', { loop: true });
     }
   };
 
@@ -195,13 +196,13 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   // -- the four jackpot plaques, above the reels: MINI MINOR | counter | MAJOR GRAND --
   const JACKPOTS = { mini: 100, minor: 250, major: 500, grand: 2500 };
   const PANEL_X: Record<string, number> = { mini: 0.13, minor: 0.32, major: 0.68, grand: 0.87 };
-  const panels: Record<string, { plaque: Spine; label: PIXI.BitmapText }> = {};
+  const panels: Record<string, { plaque: MarrowSpine; label: PIXI.BitmapText }> = {};
   const panelW = Math.min(120, app.screen.width * 0.17);
   for (const [tier, value] of Object.entries(JACKPOTS)) {
-    const plaque = Spine.from({ skeleton: `hw-panel-${tier}`, atlas: 'hw-atlas' });
-    if (plaque.skeleton.data.findAnimation('idle')) {
-      plaque.state.setAnimation(0, 'idle', true);
-      try { plaque.update(0); } catch {}
+    const plaque = MarrowSpine.from({ skeleton: `hw-panel-${tier}`, atlas: 'hw-atlas' });
+    if (plaque.info.animations.some((a) => a.name === 'idle')) {
+      plaque.play('idle', { loop: true });
+      plaque.update(0);
     }
     const pb = plaque.getLocalBounds();
     const pScale = panelW / Math.max(1, pb.width);
@@ -219,9 +220,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
   const flashPanel = (tier: string) => {
     const p = panels[tier];
-    if (!p || !p.plaque.skeleton.data.findAnimation('win')) return;
-    p.plaque.state.setAnimation(0, 'win', false);
-    if (p.plaque.skeleton.data.findAnimation('idle')) p.plaque.state.addAnimation(0, 'idle', true, 0);
+    if (!p || !p.plaque.info.animations.some((a) => a.name === 'win')) return;
+    p.plaque.play('win');
+    if (p.plaque.info.animations.some((a) => a.name === 'idle')) p.plaque.queue('idle', { loop: true });
   };
 
   // -- HUD + per-coin value labels, driven only by board events --
@@ -269,12 +270,18 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     // Jackpot reveal: spin the tier word off, settle on the money face, then
     // paint the amount - the source game's exact sequence.
     flashPanel(coin.data.kind);
-    const spine = (board.symbolAt(coin.cell) as SpineReelSymbol).spine;
-    if (spine && spine.skeleton.data.findAnimation(coin.data.kind)) {
-      // the reveal's final frame IS the money face - settle there on complete
-      const entry = spine.state.setAnimation(0, coin.data.kind, false);
-      entry.listener = { complete: () => settleMoneyFace(spine, SETTLE_SIZE, coin.data!.kind) };
-      const delay = ((entry.animation && entry.animation.duration) || 0.6) * 1000 + 80;
+    const kind = coin.data.kind;
+    const symbol = board.symbolAt(coin.cell) as SpineReelSymbol;
+    const spine = symbol.spine;
+    const reveal = spine?.info.animations.find((a) => a.name === kind);
+    if (spine && reveal) {
+      // the reveal's final frame IS the money face - settle there once it has
+      // played to its end. `hold` keeps it on the track, which tells that
+      // from a coin that was recycled or replaced mid-reveal.
+      void symbol.playOneShot(kind, { then: 'hold' }).then(() => {
+        if (symbol.spine === spine && symbol.trackOn(0)?.animation === kind) settleMoneyFace(spine, SETTLE_SIZE, kind);
+      });
+      const delay = reveal.duration * 1000 + 80;
       const k = `${coin.cell.reel},${coin.cell.cell}`;
       pendingFx.push(new Promise<void>((res) => setTimeout(() => {
         // still locked and not replaced by a replay?
@@ -294,7 +301,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
 
   // -- collect: released coins arc to the counter, column waves --
-  const flyers = new Set<Spine>();
+  const flyers = new Set<MarrowSpine>();
   let total = 0;
   async function collectAll() {
     // coinWaves picks the choreography: 'by-reel' sweeps left to right;
@@ -303,9 +310,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       await Promise.all(wave.map((coin, i) => {
         const from = board.cellCenter(coin.cell);
         // every coin flies as the skeleton's own spinning-coin animation
-        const fly = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+        const fly = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
         fly.scale.set(scaleFor[coin.id] ?? scaleFor[COIN]);
-        if (fly.skeleton.data.findAnimation('coin')) fly.state.setAnimation(0, 'coin', true);
+        if (fly.info.animations.some((a) => a.name === 'coin')) fly.play('coin', { loop: true });
         app.stage.addChild(fly);
         flyers.add(fly);
         board.release([coin.cell]); // cell empties under the flying clone

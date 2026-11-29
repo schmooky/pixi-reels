@@ -39,15 +39,15 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
 
   // The authored `explode` clip runs 1.27 s, too long for this demo's
-  // cascade timing. Play it faster via TrackEntry.timeScale.
+  // cascade timing. Play it faster via the track's `speed`.
   const EXPLODE_TIME_SCALE = 2.0; // 1.27 s clip -> ~38 frames
 
   class TimedExplodeSymbol extends SpineReelSymbol {
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 

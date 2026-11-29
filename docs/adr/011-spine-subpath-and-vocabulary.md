@@ -1,6 +1,6 @@
 # ADR 011: Spine subpath export + canonical animation vocabulary
 
-## Status: Accepted
+## Status: Accepted. The runtime named here was replaced in 5.0.0, see [ADR 024](./024-spine-runtime-pixi-marrow.md); the subpath and the vocabulary stand.
 
 ## Context
 

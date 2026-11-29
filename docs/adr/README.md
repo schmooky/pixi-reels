@@ -25,6 +25,7 @@ ADRs for pixi-reels. Each one captures a decision that shapes how the code is wr
 | [021](./021-phase-sections-on-speed-profiles.md) | A speed profile is sectioned by phase, not flattened | Accepted, implemented on `feat/profile-phase-step-config` |
 | [022](./022-debug-subpath-on-pixi-silk.md) | The visual debug tools are a subpath drawn with pixi-silk | Accepted, implemented on `feat/debug-pixi-silk` |
 | [023](./023-growing-reel-sets.md) | A reel set grows by building real reels, and an expansion is one round | Accepted, implemented on `feat/infinite-reels` |
+| [024](./024-spine-runtime-pixi-marrow.md) | Spine symbols are drawn by pixi-marrow | Accepted, implemented on `feat/pixi-marrow-runtime` |
 
 ## Writing a new ADR
 

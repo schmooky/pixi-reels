@@ -3,14 +3,14 @@
  *
  * Loading a Spine bundle from user-uploaded blobs needs three things to
  * line up: the skeleton JSON, the atlas text, and one texture page per
- * filename the atlas references. The atlas references pages by relative
- * filename. those won't resolve from a blob URL. so we rewrite each
- * texture line to point at the matching blob URL before handing the
- * atlas to PixiJS Assets.
+ * filename the atlas references. The atlas names its pages by relative
+ * filename, which would not resolve from a blob URL, so nothing is loaded
+ * by URL: each part is read here and handed to pixi-marrow as data.
  */
 
-import { Application, Assets, ImageSource, type TextureSource } from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { Application, ImageSource, Texture } from 'pixi.js';
+import { MarrowAsset, MarrowSpine } from 'pixi-marrow';
+import { importAtlas, importSkeleton } from 'pixi-marrow/core';
 import type { SpineSymbolConfig, StoredAsset } from './types.js';
 import { getAsset as getAssetFromIDB } from './db.js';
 
@@ -70,112 +70,67 @@ export function studioEventsToEngineOverrides(
   };
 }
 
-interface SpineLoadResult {
-  /** Alias the SpineReelSymbol's `spineMap.<id>.skeleton` should reference. */
-  skeletonAlias: string;
-  /** Alias the SpineReelSymbol's `spineMap.<id>.atlas` should reference. */
-  atlasAlias: string;
-  /** All blob URLs created during load. caller revokes them on teardown. */
-  blobUrls: string[];
-}
-
 /**
- * Load a single studio spine symbol's assets into PixiJS Assets and return
- * the aliases `SpineReelSymbol` (and `Spine.from`) consume. Caller revokes
- * `blobUrls` on cleanup.
+ * Load a single studio spine symbol from its uploaded blobs and return the
+ * `MarrowAsset` that `SpineReelSymbol` takes as `spineMap.<id>.asset`.
  *
- * Why the dance. the spine-pixi-v8 loaders match by file extension
- * (`.atlas`, `.json`), which blob URLs don't have. So we sidestep extension
- * detection entirely:
+ * Nothing goes through a URL: a blob has no file name for a loader to go by,
+ * and a page image named in the atlas would not resolve next to one. So the
+ * three parts are read here and handed to pixi-marrow as data:
  *
- *   - Atlas: pre-load each texture page as a PixiJS `Texture`, pass their
- *     `TextureSource`s to the atlas loader via `data.images` keyed by
- *     atlas page name. The loader skips relative-path resolution and uses
- *     the supplied sources directly. We force the parser via
- *     `loadParser: 'spineTextureAtlasLoader'` because the URL no longer
- *     tells the loader it's an atlas.
+ *   - Atlas: its text, parsed by `importAtlas`.
+ *   - Pages: one texture per atlas page, in page order, each built from the
+ *     blob uploaded under that page's file name. pixi-marrow sets the alpha
+ *     mode and the filters of each from its atlas page.
+ *   - Skeleton: the JSON, parsed by `importSkeleton`.
  *
- *   - Skeleton: `Spine.from` calls `Assets.get(skeletonAlias)` and feeds
- *     the result to `SkeletonJson.readSkeletonData`, which expects the
- *     parsed JSON object. We `JSON.parse` ourselves and seed the cache
- *     directly. cleaner than coercing the JSON loader past its `.json`
- *     extension check.
- *
- * `runId` namespaces the aliases so successive Runs don't reuse stale
- * cache entries.
+ * The caller owns the asset and its page textures: see `destroyStudioSpine`.
  */
 export async function loadStudioSpine(
   symbol: SpineSymbolConfig,
-  runId: string,
   getAsset: AssetGetter = getAssetFromIDB,
-): Promise<SpineLoadResult> {
-  const blobUrls: string[] = [];
-
-  // 1. Build a TextureSource per page directly from the blob. bypasses
-  //    the PixiJS texture loader's extension/MIME sniffing (blob URLs
-  //    have no extension and the default loader's `test` rejects them).
-  //    `ImageSource` extends `TextureSource`; the spine atlas parser
-  //    accepts either via `data.images`.
-  const images: Record<string, TextureSource> = {};
-  for (const [filename, hash] of Object.entries(symbol.textureHashes)) {
-    const asset = await getAsset(hash);
-    if (!asset) throw new Error(`Spine texture page missing: ${filename} (hash ${hash})`);
-    const bitmap = await createImageBitmap(asset.blob);
-    images[filename] = new ImageSource({
-      resource: bitmap,
-      alphaMode: 'premultiply-alpha-on-upload',
-    });
-  }
-
-  // 2. Atlas: validate every page the atlas references has a matching
-  //    texture, then load with the explicit parser + pre-bound sources.
+): Promise<MarrowAsset> {
   const atlasAsset = await getAsset(symbol.atlasHash);
   if (!atlasAsset) throw new Error(`Spine atlas blob missing: ${symbol.atlasHash}`);
-  const atlasText = await atlasAsset.blob.text();
-  for (const page of parseAtlasTexturePages(atlasText)) {
-    if (!(page in images)) {
+  const atlas = importAtlas(await atlasAsset.blob.text());
+
+  // Every page the atlas names needs a texture uploaded under that name.
+  const textures: Texture[] = [];
+  for (const page of atlas.pages) {
+    const hash = symbol.textureHashes[page.name];
+    if (!hash) {
       throw new Error(
-        `Spine symbol "${symbol.id}" is missing texture page "${page}". ` +
+        `Spine symbol "${symbol.id}" is missing texture page "${page.name}". ` +
         `Upload it under that exact filename in the Symbols tab.`,
       );
     }
+    const asset = await getAsset(hash);
+    if (!asset) throw new Error(`Spine texture page missing: ${page.name} (hash ${hash})`);
+    textures.push(new Texture({ source: new ImageSource({ resource: await createImageBitmap(asset.blob) }) }));
   }
-  const atlasUrl = URL.createObjectURL(atlasAsset.blob);
-  blobUrls.push(atlasUrl);
 
-  const atlasAlias = `studio-${runId}-${symbol.id}-atlas`;
-  Assets.add({
-    alias: atlasAlias,
-    src: atlasUrl,
-    // PixiJS v8 renamed `loadParser` → `parser` (deprecation warning
-    // otherwise). The spine atlas parser is registered under this name.
-    parser: 'spineTextureAtlasLoader',
-    data: { images },
-  });
-  await Assets.load(atlasAlias);
-
-  // 3. Skeleton JSON: parse ourselves, seed the cache so Assets.get returns
-  //    the object Spine.from expects.
   const skelAsset = await getAsset(symbol.skeletonHash);
   if (!skelAsset) throw new Error(`Spine skeleton blob missing: ${symbol.skeletonHash}`);
-  const skelText = await skelAsset.blob.text();
-  let skelData: unknown;
+  let skelData: object;
   try {
-    skelData = JSON.parse(skelText);
+    skelData = JSON.parse(await skelAsset.blob.text());
   } catch (e) {
     throw new Error(
       `Spine symbol "${symbol.id}" skeleton is not valid JSON: ${(e as Error).message}`,
     );
   }
-  const skeletonAlias = `studio-${runId}-${symbol.id}-skeleton`;
-  Assets.cache.set(skeletonAlias, skelData);
 
-  return { skeletonAlias, atlasAlias, blobUrls };
+  return MarrowAsset.fromData({ model: await importSkeleton(skelData), atlas, textures, name: symbol.id });
 }
 
-/** Unique-enough namespace for this Run's spine aliases. */
-export function newRunId(): string {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+/**
+ * Let go of an asset `loadStudioSpine` made, with the page textures built
+ * for it. Call it once every skeleton made from the asset is destroyed.
+ */
+export function destroyStudioSpine(asset: MarrowAsset): void {
+  const { textures } = asset;
+  asset.destroy();
+  for (const texture of textures) texture.destroy(true);
 }
 
 
@@ -183,7 +138,7 @@ export interface SpinePreviewResult {
   /** PNG data URL captured from the offscreen render. */
   dataUrl: string;
   /**
-   * Fit scale we used at preview time. the spine's natural bounds
+   * Fit scale we used at preview time. the spine's drawn bounds
    * scaled into a ~160px reference box. The studio reuses this as the
    * default `SpineReelSymbol.scale` so spines render at a sane size in
    * the user's cell instead of their setup-pose size (which is often
@@ -219,33 +174,26 @@ export async function generateSpinePreview(
     autoStart: false,
   });
 
-  const runId = `preview-${newRunId()}`;
-  const { skeletonAlias, atlasAlias, blobUrls } = await loadStudioSpine(symbol, runId);
+  const asset = await loadStudioSpine(symbol);
 
   try {
-    const spine = Spine.from({ skeleton: skeletonAlias, atlas: atlasAlias });
+    const spine = new MarrowSpine(asset, { autoUpdate: false });
     app.stage.addChild(spine);
 
-    if (symbol.events.idle && spine.skeleton.data.findAnimation(symbol.events.idle)) {
-      spine.state.setAnimation(0, symbol.events.idle, true);
-      spine.state.update(0.12);
-      spine.state.apply(spine.skeleton);
-      spine.skeleton.update(0.12);
-      spine.skeleton.updateWorldTransform(2 /* Physics.update */);
+    if (symbol.events.idle && spine.info.animations.some((a) => a.name === symbol.events.idle)) {
+      spine.play(symbol.events.idle, { loop: true });
+      spine.update(0.12);
     }
 
     const pad = 16;
     const drawable = Math.max(size - pad * 2, 1);
 
-    // Initial scale guess from skeleton-data bounds. Spine's getBounds
-    // under-reports visible mesh extent (often by 2-3×), so we apply a
-    // conservative safety factor and expect the user to fine-tune in
-    // the Symbols-tab cell. Anything's better than the prior behaviour
-    // (no scaling = scatter at its 400px natural size in a 190px cell).
-    const BOUNDS_UNDER_REPORT_SAFETY = 0.45;
+    // Fit what the skeleton draws at this pose into the box. pixi-marrow's
+    // bounds are those of the drawn attachments, so the fit needs no margin
+    // of error; the user can still fine-tune in the Symbols-tab cell.
     const bounds = spine.getBounds();
     const maxDim = Math.max(bounds.width, bounds.height, 1);
-    const scale = (drawable / maxDim) * BOUNDS_UNDER_REPORT_SAFETY;
+    const scale = drawable / maxDim;
     spine.scale.set(scale);
 
     const scaledBounds = spine.getBounds();
@@ -270,9 +218,8 @@ export async function generateSpinePreview(
     // bare `true` crashed the Studio canvas one frame later with
     // "Cannot read properties of null (reading 'geometry')".
     app.destroy({ removeView: true }, { children: true, texture: false });
-    for (const url of blobUrls) {
-      try { URL.revokeObjectURL(url); } catch { /* ignore */ }
-    }
+    // After the stage: the skeleton on it held the asset.
+    destroyStudioSpine(asset);
   }
 }
 

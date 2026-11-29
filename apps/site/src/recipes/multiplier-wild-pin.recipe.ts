@@ -1,5 +1,5 @@
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { CARD_DECK, ReelSetBuilder, SpeedPresets, SpinTextureCache, StaticSpinSymbol } from 'pixi-reels';
 import { GoldCoinSymbol } from '@pixi-reels/kit/spine';
 import { tapToSpin, StickerSymbol, createAssets } from '@pixi-reels/kit';
@@ -36,12 +36,13 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   await PIXI.Assets.load('/hw-sprites/hwfont-mult.fnt'); // the game's ×N multiplier bitmap font
   const SPINE_MAP = Object.fromEntries(MULTIPLIERS.map((m) => [wildId(m), { skeleton: 'hw-jackpot', atlas: 'hw-atlas' }]));
-  const probe = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
-  probe.state.setAnimation(0, 'mini_x', true);
-  try { probe.update(0); } catch {}
+  const probe = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+  probe.play('mini_x', { loop: true });
+  probe.update(0);
   const pb = probe.getLocalBounds();
   const COIN_SCALE = (SIZE - 8) / Math.max(1, pb.width, pb.height);
   probe.destroy();

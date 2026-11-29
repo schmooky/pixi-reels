@@ -136,7 +136,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         const spine = spineAt(c.reel, c.cell);
         if (!spine?.spine) continue;
         spine.playOnTrack(0, i === 0 ? 'firstReelScatterNearWin' : 'nearWinStart');
-        spine.spine.state.addAnimation(0, 'nearWinLoop', true, 0);
+        spine.spine.queue('nearWinLoop', { loop: true });
       }
       return;
     }
@@ -151,7 +151,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         const spine = spineAt(c.reel, c.cell);
         if (!spine?.spine) continue;
         spine.playOnTrack(0, 'bonusGameWon');
-        spine.spine.state.addAnimation(0, 'bonusGameWonLoop', true, 0);
+        spine.spine.queue('bonusGameWonLoop', { loop: true });
       }
     }
   });

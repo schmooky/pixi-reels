@@ -1,5 +1,5 @@
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { CARD_DECK, ReelSetBuilder, SpeedPresets, SpinTextureCache, StaticSpinSymbol } from 'pixi-reels';
 import { settleMoneyFace } from '@pixi-reels/kit/spine';
 import { tapToSpin, StickerSymbol, createAssets } from '@pixi-reels/kit';
@@ -43,6 +43,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   for (const [alias, src] of Object.entries(ASSETS)) {
     if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} }
   }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   await PIXI.Assets.load('/hw-sprites/hwfont-mult.fnt'); // the game's ×N multiplier bitmap font
 
@@ -85,9 +86,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     const cx = cell.reel * (SIZE + 4) + SIZE - CHIP / 2 - 6;
     const cy = cell.cell * (SIZE + 4) + CHIP / 2 + 6;
 
-    const coin = Spine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
+    const coin = MarrowSpine.from({ skeleton: 'hw-jackpot', atlas: 'hw-atlas' });
     settleMoneyFace(coin, CHIP, 'mini'); // pose + scale onto the gold money face
-    try { coin.update(0); } catch {}
+    coin.update(0);
     const cb = coin.getLocalBounds();
     coin.x = cx - (cb.x + cb.width / 2) * coin.scale.x;
     coin.y = cy - (cb.y + cb.height / 2) * coin.scale.y;

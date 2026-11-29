@@ -155,7 +155,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     const plot = (series: number[], y: (v: number) => number, color: number) => {
       const pts = [];
       for (let i = 0; i < series.length; i++) pts.push((i / SPAN) * W, y(series[i]));
-      trace.polyline(pts).stroke({ width: 2, color, cap: 'round' });
+      trace.polyline(pts).stroke({ width: 2, color, cap: 'round', join: 'round' });
     };
     plot(speeds, speedY, 0x6ad0ff);
     // A tween model spikes here at the start of every transition. A drive shows a

@@ -2,8 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const CORE = '/Users/user/GitHub/pixi-reels/node_modules/.pnpm/@esotericsoftware+spine-core@4.2.110/node_modules/@esotericsoftware/spine-core/dist/index.js';
-const { SkeletonJson, AtlasAttachmentLoader, TextureAtlas } = await import(pathToFileURL(CORE));
+// pixi-marrow, the Spine runtime the engine draws with, out of this repo's
+// pnpm store; run from the repo root. Its reader needs no atlas.
+const store = path.join(process.cwd(), 'node_modules', '.pnpm');
+const marrow = fs.readdirSync(store).find((d) => d.startsWith('pixi-marrow@'));
+if (!marrow) throw new Error('pixi-marrow not found under node_modules/.pnpm - run pnpm install first');
+const { importSkeleton } = await import(
+  pathToFileURL(path.join(store, marrow, 'node_modules', 'pixi-marrow', 'dist', 'core.js')).href
+);
 
 const SRC = '/tmp/res-unpack/res';
 const DST = '/tmp/spine42';
@@ -30,43 +36,6 @@ function srcDuration(anim) {
   return max;
 }
 
-// Attachment loader that tries several atlases (same dir first, then global).
-class MultiAtlasLoader {
-  constructor(loaders) { this.loaders = loaders; }
-  _try(method, ...args) {
-    let lastErr = null;
-    for (const l of this.loaders) {
-      try { return l[method](...args); } catch (e) { lastErr = e; }
-    }
-    throw lastErr ?? new Error('no atlases');
-  }
-  newRegionAttachment(...a) { return this._try('newRegionAttachment', ...a); }
-  newMeshAttachment(...a) { return this._try('newMeshAttachment', ...a); }
-  newBoundingBoxAttachment(...a) { return this.loaders[0].newBoundingBoxAttachment(...a); }
-  newClippingAttachment(...a) { return this.loaders[0].newClippingAttachment(...a); }
-  newPathAttachment(...a) { return this.loaders[0].newPathAttachment(...a); }
-  newPointAttachment(...a) { return this.loaders[0].newPointAttachment(...a); }
-}
-
-const allAtlases = [];
-const atlasByDir = new Map();
-for (const dir of fs.readdirSync(SRC)) {
-  const d = path.join(SRC, dir);
-  if (!fs.statSync(d).isDirectory()) continue;
-  for (const f of fs.readdirSync(d)) {
-    if (!f.endsWith('.atlas')) continue;
-    try {
-      const atlas = new TextureAtlas(fs.readFileSync(path.join(d, f), 'utf8'));
-      const loader = new AtlasAttachmentLoader(atlas);
-      allAtlases.push(loader);
-      if (!atlasByDir.has(dir)) atlasByDir.set(dir, []);
-      atlasByDir.get(dir).push(loader);
-    } catch (e) {
-      console.log(`ATLAS PARSE FAIL ${dir}/${f}: ${e.message}`);
-    }
-  }
-}
-
 let ok = 0, fail = 0;
 const failures = [];
 for (const dir of fs.readdirSync(DST)) {
@@ -78,16 +47,14 @@ for (const dir of fs.readdirSync(DST)) {
     try {
       const converted = JSON.parse(fs.readFileSync(path.join(d, f), 'utf8'));
       const source = JSON.parse(fs.readFileSync(path.join(SRC, dir, f), 'utf8'));
-      const loaders = [...(atlasByDir.get(dir) ?? []), ...allAtlases];
-      const sj = new SkeletonJson(new MultiAtlasLoader(loaders));
-      const data = sj.readSkeletonData(converted);
+      const data = await importSkeleton(converted);
       // structural equivalence
       const srcAnims = Object.keys(source.animations ?? {});
-      if (data.bones.length !== (source.bones ?? []).length) throw new Error('bone count mismatch');
-      if (data.slots.length !== (source.slots ?? []).length) throw new Error('slot count mismatch');
+      if (data.bones.count !== (source.bones ?? []).length) throw new Error('bone count mismatch');
+      if (data.slots.count !== (source.slots ?? []).length) throw new Error('slot count mismatch');
       if (data.animations.length !== srcAnims.length) throw new Error('animation count mismatch');
       for (const name of srcAnims) {
-        const a = data.findAnimation(name);
+        const a = data.animations.find((animation) => animation.name === name);
         if (!a) throw new Error(`animation missing: ${name}`);
         const expect = srcDuration(source.animations[name]);
         if (Math.abs(a.duration - expect) > 1e-4) {

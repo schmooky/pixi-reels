@@ -45,8 +45,8 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     async playOut() {
       const entry = this.playOnTrack(0, 'explode', false);
       if (!entry) return;
-      entry.timeScale = EXPLODE_TIME_SCALE;
-      await new Promise<void>((resolve) => { entry.listener = { complete: () => resolve() }; });
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
     }
   }
 

@@ -87,9 +87,9 @@ export class WinLines extends Container implements Disposable {
       const flat = points.flatMap((p) => [p.x, p.y]);
       const shape: PolylineOptions = { smooth: s.smooth ? 'catmull' : false };
       if (s.glow > 0) {
-        g.polyline(flat, shape).stroke({ color: s.color, width: s.width * 2.4, alpha: s.alpha * 0.45, blur: s.glow, cap: 'round' });
+        g.polyline(flat, shape).stroke({ color: s.color, width: s.width * 2.4, alpha: s.alpha * 0.45, blur: s.glow, cap: 'round', join: 'round' });
       }
-      g.polyline(flat, shape).stroke({ color: s.color, width: s.width, alpha: s.alpha, cap: 'round' });
+      g.polyline(flat, shape).stroke({ color: s.color, width: s.width, alpha: s.alpha, cap: 'round', join: 'round' });
     }
     this._dots(g, points, s);
     return g;

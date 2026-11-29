@@ -37,6 +37,7 @@ export const REFERENCE_SLUGS = [
   'migrating-to-2-0',
   'migrating-to-3-0',
   'migrating-to-4-0',
+  'migrating-to-5-0',
 ];
 
 /**

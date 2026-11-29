@@ -1,7 +1,8 @@
 # Spine 3.8 -> 4.2 converter
 
 Turns Spine 3.8 skeleton exports - binary `.skel` or JSON - into Spine 4.2
-JSON that `@esotericsoftware/spine-pixi-v8` loads as-is. Atlases and textures
+JSON that a Spine 4.2 runtime (`pixi-marrow`, which the engine draws with, or the
+official `@esotericsoftware/spine-pixi-v8`) loads as-is. Atlases and textures
 need no change; only the skeleton data format moved.
 
 ```bash

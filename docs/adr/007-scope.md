@@ -65,4 +65,4 @@
 ## Enforcement
 
 - This ADR is referenced from `AGENTS.md`. Any PR that introduces a feature from the "Out of scope" table must either amend this ADR (with a persuasive rationale) or be declined.
-- The core library's `package.json` ships with peer deps only: `pixi.js` and `gsap`, plus optional `@esotericsoftware/spine-pixi-v8`. Any new runtime dep is a red flag.
+- The core library's `package.json` ships with peer deps only: `pixi.js` and `gsap`, plus optional `pixi-marrow` (the Spine runtime, ADR 024) and `pixi-silk`. Any new runtime dep is a red flag.

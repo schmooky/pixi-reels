@@ -1,6 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { gsap } from 'gsap';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
@@ -29,9 +29,10 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const ASSETS = { 'hw-atlas': '/hw-spine/skeletons.atlas', 'hw-goldfont': '/hw-spine/goldfont.fnt', 'hw-jackpot': '/hw-spine/jackpot.json', 'hw-collector': '/hw-spine/collector.json' };
   for (const [alias, src] of Object.entries(ASSETS)) { if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} } }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
   const SPINE_MAP = { [COIN]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' }, [COLLECTOR]: { skeleton: 'hw-collector', atlas: 'hw-atlas' } };
-  const probeScale = (skeleton: string, pose: string, pad: number) => { const s = Spine.from({ skeleton, atlas: 'hw-atlas' }); if (s.skeleton.data.findAnimation(pose)) s.state.setAnimation(0, pose, true); try { s.update(0); } catch {} const b = s.getLocalBounds(); const sc = (CELL + pad) / Math.max(1, b.width, b.height); s.destroy(); return sc; };
+  const probeScale = (skeleton: string, pose: string, pad: number) => { const s = MarrowSpine.from({ skeleton, atlas: 'hw-atlas' }); if (s.info.animations.some((a) => a.name === pose)) s.play(pose, { loop: true }); s.update(0); const b = s.getLocalBounds(); const sc = (CELL + pad) / Math.max(1, b.width, b.height); s.destroy(); return sc; };
   const COIN_SCALE = probeScale('hw-jackpot', 'mini_x', -6);
   const ORB_SCALE = probeScale('hw-collector', 'idle_counter', 6);
 

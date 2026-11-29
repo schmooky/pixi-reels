@@ -1,5 +1,5 @@
 import * as PIXI from 'pixi.js';
-import { Spine } from '@esotericsoftware/spine-pixi-v8';
+import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
@@ -30,6 +30,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 
   const ASSETS = { 'hw-atlas': '/hw-spine/skeletons.atlas', 'hw-goldfont': '/hw-spine/goldfont.fnt', 'hw-jackpot': '/hw-spine/jackpot.json' };
   for (const [alias, src] of Object.entries(ASSETS)) { if (!PIXI.Assets.cache.has(alias)) { try { PIXI.Assets.add({ alias, src }); } catch {} } }
+  registerMarrowAssets(); // once, before the first Spine file loads through Assets
   await PIXI.Assets.load(Object.keys(ASSETS));
 
   const SPINE_MAP = { [COIN]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' }, [MINI]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' }, [MAJOR]: { skeleton: 'hw-jackpot', atlas: 'hw-atlas' } };
@@ -40,10 +41,10 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   // fit each id at its clean pose
   const scaleFor: Record<string, number> = {};
   for (const [id, cfg] of Object.entries(SPINE_MAP)) {
-    const probe = Spine.from({ skeleton: cfg.skeleton, atlas: cfg.atlas });
+    const probe = MarrowSpine.from({ skeleton: cfg.skeleton, atlas: cfg.atlas });
     const pose = TIER_OVERRIDES[id]?.idle ?? 'mini_x';
-    if (probe.skeleton.data.findAnimation(pose)) probe.state.setAnimation(0, pose, true);
-    try { probe.update(0); } catch {}
+    if (probe.info.animations.some((a) => a.name === pose)) probe.play(pose, { loop: true });
+    probe.update(0);
     const b = probe.getLocalBounds();
     scaleFor[id] = (CELL - 6) / Math.max(1, b.width, b.height);
     probe.destroy();

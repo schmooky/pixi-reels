@@ -1208,11 +1208,15 @@ export class ReelSet extends Container implements Disposable {
     let chainLength = 0;
     let totalWinners = 0;
     let current = this.getVisibleGrid();
+    // A skip press ends the chain, and so does `destroy()`: every await below
+    // can settle after the set is gone (a symbol's exit settles when it is
+    // destroyed), and the next step would move reels that no longer exist.
+    const stopped = (): boolean => wasSkipped || this._isDestroyed;
 
     try {
-      while (chainLength < maxChain && !wasSkipped) {
+      while (chainLength < maxChain && !stopped()) {
         const winners = await opts.detectWinners(current, chainLength);
-        if (winners.length === 0) break;
+        if (stopped() || winners.length === 0) break;
         totalWinners += winners.length;
 
         const stage = chainLength + 1;
@@ -1226,7 +1230,7 @@ export class ReelSet extends Container implements Disposable {
         // Awaited so the destroy waits for the presenter pass.
         if (opts.presentWinners) {
           await opts.presentWinners({ chain: stage, winners, currentGrid: current });
-          if (wasSkipped) break;
+          if (stopped()) break;
         }
 
         // Forward the round-level abort signal into destroySymbols so a
@@ -1238,11 +1242,11 @@ export class ReelSet extends Container implements Disposable {
           ? opts.destroyOptions
           : { ...opts.destroyOptions, signal: opts.signal };
         await this.destroySymbols(winners, destroyOpts);
-        if (wasSkipped) break;
+        if (stopped()) break;
 
         if (opts.onCascade) {
           await opts.onCascade({ chain: stage, winners, currentGrid: current });
-          if (wasSkipped) break;
+          if (stopped()) break;
         }
 
         if (pauseMs > 0) {
@@ -1261,11 +1265,11 @@ export class ReelSet extends Container implements Disposable {
             if (opts.signal.aborted) onAbortPause();
             else opts.signal.addEventListener('abort', onAbortPause, { once: true });
           });
-          if (wasSkipped) break;
+          if (stopped()) break;
         }
 
         const next = await opts.nextGrid(current, winners, chainLength);
-        if (wasSkipped) break;
+        if (stopped()) break;
 
         const refillMode = opts.refillMode ?? 'combined';
         // Wrap `opts.gravityHold` in a FACTORY so the user's builder is

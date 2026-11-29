@@ -268,7 +268,7 @@ debugOverlay(reelSet, { layers: 'all', live: true, ticker: app.ticker });
 // layers: mask, cells, buffers, thresholds, axis, feed, bounds, blocks, pins, hud, metrics, timeline
 ```
 
-`overlay.describe()` is the overlay as JSON (axis arrows, feed edges, the round the panels show). Recipes on the docs site draw every readout with `DebugPlaque` (text on a smooth plate) and `SilkGraphics` (outlines, paylines, charts); `roundRectPath` traces a dashed box, since pixi-silk 0.1 strokes `roundRect` solid. Never add a bare `PIXI.Text` / `PIXI.Graphics` readout to a recipe.
+`overlay.describe()` is the overlay as JSON (axis arrows, feed edges, the round the panels show). Recipes on the docs site draw every readout with `DebugPlaque` (text on a smooth plate) and `SilkGraphics` (outlines, paylines, charts); `roundRectPath` traces a dashed box, since pixi-silk strokes `roundRect` solid. Never add a bare `PIXI.Text` / `PIXI.Graphics` readout to a recipe.
 
 ## File Map
 
@@ -327,7 +327,7 @@ pool/ → symbols/ → frame/
 - **No barrel re-exports in subdirectories**. only `src/index.ts` is the barrel
 - **Disposable pattern**. every class that allocates resources implements `Disposable`
 - **TickerRef**. never use `ticker.add()` directly; wrap in TickerRef for auto-cleanup
-- **Anchor (0,0)**. SpriteSymbol uses top-left anchor; SpineSymbol centers via `resize()`
+- **Anchor (0,0)**. SpriteSymbol uses top-left anchor; SpineReelSymbol centers via `resize()`, SpineSymbol stretches its setup-pose bounds over the cell
 - **Events use colon namespacing**. `spin:start`, `speed:changed`, etc.
 - **GSAP must sync with PixiJS**. the recipe runner calls `gsap.ticker.remove(gsap.updateRoot)` and drives GSAP from `app.ticker` to work in hidden tabs/iframes
 - **Spine assets**. atlas references `.webp` textures; they are served from `apps/site/public/`
@@ -390,6 +390,7 @@ builder.initialFrame(grid); // same shape works at build time
 ## Known Gotchas
 
 - **GSAP freezes in hidden tabs**. always sync GSAP ticker with PixiJS ticker
+- **Spine runtime is pixi-marrow** ([ADR 024](docs/adr/024-spine-runtime-pixi-marrow.md)). There is no `spine.state` or `spine.skeleton`: play with `spine.play(name, { track, loop })`, read a symbol's track with `trackOn(track)`. `registerMarrowAssets()` must run before the first Spine file loads through Pixi `Assets`. A skeleton's events fire at the end of `update()`. Both Spine symbols are exported from `pixi-reels/spine` only. Skeleton instances are per symbol unless the game passes a `pool`: `SpinePool` (same subpath) shares them between symbols, and any object with `take(source)` / `give(source, instance)` is a pool. pixi-marrow options go to whoever creates the instances: the symbol's `spine`, or the pool's
 - **Spine atlas requires texture pages**. `.webp` files must be served from the same directory as `.atlas`
 - **Symbol resize is critical**. `Reel._replaceSymbol()` calls `resize()` on every swap; without it symbols scatter
 - **Preview browser can't decode images**. the Claude Code preview environment has no image codecs; test Spine rendering in a real browser

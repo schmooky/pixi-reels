@@ -64,7 +64,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
           SIZE,
           SIZE,
         )
-        .stroke({ width: 3, color: 0xffd43b, alpha: 0.9 });
+        .stroke({ width: 3, color: 0xffd43b, alpha: 0.9, join: 'round' });
     }
   }
 

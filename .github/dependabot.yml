@@ -32,10 +32,10 @@ updates:
           - patch
     ignore:
       # Pinned intentionally - bump these deliberately. The package.json
-      # ranges also enforce the pin: spine uses '~4.2.110' (locked to
-      # 4.2.x patches; 4.3.x is a breaking API change), pixi.js and gsap
-      # use '^' but the ignore here keeps the bot from opening PRs.
-      - dependency-name: '@esotericsoftware/spine-pixi-v8'
+      # ranges also enforce the pin: pixi-marrow uses '^0.3.1' (locked to
+      # 0.3.x; before 1.0 a minor version can change its API), pixi.js and
+      # gsap use '^' but the ignore here keeps the bot from opening PRs.
+      - dependency-name: 'pixi-marrow'
       - dependency-name: 'pixi.js'
       - dependency-name: 'gsap'
 

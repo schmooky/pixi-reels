@@ -1,5 +1,6 @@
 import { Assets } from 'pixi.js';
 import type { SpineSymbolSource } from 'pixi-reels/spine';
+import { registerSpineAssets } from './registerSpine.js';
 
 /**
  * Loads the Thunderkick cascade symbol spine bundle (Spine 4.2 skeletons
@@ -49,6 +50,7 @@ export async function loadCascadeSpines(basePath: string = DEFAULT_BASE): Promis
   const cached = loaded.get(basePath);
   if (cached) return cached;
   const work = (async () => {
+    await registerSpineAssets();
     await Assets.load({ alias: CASCADE_ATLAS, src: `${basePath}symbols.atlas` });
     for (const name of CASCADE_SKELETONS) {
       await Assets.load({ alias: skeletonAlias(name), src: `${basePath}${name}.json` });

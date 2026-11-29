@@ -63,7 +63,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       const b = reelSet.getCellBounds(c.reelIndex, c.cellIndex);
       return { x: b.x + b.width / 2, y: b.y + b.height / 2 };
     });
-    gfx.polyline(pts).stroke({ color, width: 6, alpha: 0.95, cap: 'round' });
+    gfx.polyline(pts).stroke({ color, width: 6, alpha: 0.95, cap: 'round', join: 'round' });
     lineLayer.addChild(gfx);
     gsap.fromTo(gfx, { alpha: 0 }, { alpha: 1, duration: 0.18, ease: 'power1.out' });
     gsap.to(gfx, { alpha: 0, duration: 0.3, delay: 1.0, onComplete: () => gfx.destroy() });
