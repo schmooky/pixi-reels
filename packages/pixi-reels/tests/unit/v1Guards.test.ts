@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
 import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
 
-const CODEMOD = /npx pixi-reels-codemod v1-to-v2/;
+const CODEMOD = /codemod in the 2\.0 migration guide .*migrating-to-2-0/;
 
 describe('removed builder methods throw by name', () => {
   it.each([

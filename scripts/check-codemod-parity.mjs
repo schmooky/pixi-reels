@@ -10,8 +10,8 @@
  * That is aspirational. The codemod is a `.cjs` in another package and
  * carries its OWN copy of the table -- it cannot import a `.ts` source. So
  * the two can absolutely drift, and the failure is nasty: the docs tell a
- * migrating user to run `npx pixi-reels-codemod v1-to-v2`, they run it,
- * and the build still throws on whatever the codemod forgot.
+ * migrating user to run the codemod (`v1-to-v2`), they run it, and the
+ * build still throws on whatever the codemod forgot.
  *
  * This closes the gap the comment assumed was already closed.
  */
@@ -86,7 +86,7 @@ if (missing.length > 0 || disagree.length > 0) {
     for (const d of disagree) console.error(`    ${d}`);
   }
   console.error(
-    '\nA user who runs `npx pixi-reels-codemod v1-to-v2` as the docs instruct\nwould still hit a throw. Update transforms/v1-to-v2.cjs.',
+    '\nA user who runs the v1-to-v2 codemod as the docs instruct\nwould still hit a throw. Update transforms/v1-to-v2.cjs.',
   );
   process.exit(1);
 }
