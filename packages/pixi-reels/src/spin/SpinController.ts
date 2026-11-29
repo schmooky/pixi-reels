@@ -2920,7 +2920,10 @@ export class SpinController implements Disposable {
     // All NON-HELD reels accounted for → finish. Held reels never
     // _markLanded, but their slots count toward `reels.length`, so we
     // compare against the count that was supposed to actually animate.
-    if (this._landedReels.size === this._reels.length - this._heldReels.size) {
+    // `_isSpinning`: a `spin:reelLanded` listener that called `slamStop()`
+    // landed the rest of the round inside the emit above, and the last of
+    // those landings already finished it.
+    if (this._isSpinning && this._landedReels.size === this._reels.length - this._heldReels.size) {
       this._finishSpin();
     }
   }
