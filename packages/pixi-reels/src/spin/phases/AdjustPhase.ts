@@ -137,9 +137,12 @@ export class AdjustPhase<TProfile extends SpeedProfile = SpeedProfile> extends R
 
   /** The pose is the natural end (overlays on their new cells), so a `'quicken'` completes here. */
   protected onSkip(ctx: SkipContext = { mode: 'slam' }): void {
-    if (this._tween) {
-      this._tween.progress(1);
-      this._tween.kill();
+    // Held in a local: gsap runs the timeline's `onComplete` inside
+    // `progress(1)`, and that callback clears `_tween`.
+    const tween = this._tween;
+    if (tween) {
+      tween.progress(1);
+      tween.kill();
       this._tween = null;
     }
     if (this._settle) {
