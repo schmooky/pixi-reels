@@ -105,7 +105,8 @@ wider than one reel spans reels that share one cell size and offset, so
 neither call touches a reel such a block covers, and a landing that puts one
 across reels of different geometry warns. A shared mask cannot clip reels of different heights, so the
 builder now auto-picks one only for blocks wider than a reel, and `setColumn()`
-warns once if one is in use.
+warns once if one is in use. (5.0.0: the default mask covers reel gaps itself,
+and the builder no longer picks a shared one for wide blocks.)
 
 **Win math stays out (ADR 007).** The pay-ways evaluator the recipes use lives
 in `@pixi-reels/kit/ways` (it moved there from `@pixi-reels/cheats/ways` when the

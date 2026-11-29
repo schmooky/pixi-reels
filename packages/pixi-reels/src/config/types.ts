@@ -567,13 +567,8 @@ export interface SymbolData {
    * the offset. Because lifted views exist only at rest, the frequent
    * mid-spin snaps never touch them.
    *
-   * **Mask-strategy auto-pick:** when any registered symbol sets
-   * `unmask: true` and `symbolGap.x > 0`, the builder switches the
-   * default `RectMaskStrategy` to `SharedRectMaskStrategy` so that
-   * neighboring (masked) symbols don't get clipped at the column gap
-   * next to the unmasked overlay. Passing `.maskStrategy(...)`
-   * explicitly always wins. For symbols that need to overlap across
-   * reel boundaries while unmasked, prefer `SharedRectMaskStrategy`.
+   * The default mask does not cut art at the gap between two reels, so a
+   * masked neighbour next to the unmasked overlay draws whole.
    */
   unmask?: boolean;
   /**

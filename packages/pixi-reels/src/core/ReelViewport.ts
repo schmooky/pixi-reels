@@ -81,13 +81,13 @@ export const MASK_STRATEGY_VERSION = 2;
  * with any shape PixiJS Graphics can express (rounded frames, hex grids,
  * etc.). Two ship with the engine:
  *
- * - {@link RectMaskStrategy}. one rect per reel (default). Good for
- *   pyramid layouts; symbols never leak buffer cells past a short reel's
- *   ends.
+ * - {@link RectMaskStrategy}. the reels as one window (default). Each reel
+ *   clips at its own two ends, so a pyramid keeps its steps and never shows
+ *   the buffer cells past a short reel; nothing is cut at the gap between
+ *   two reels.
  * - {@link SharedRectMaskStrategy}. single bounding-box rect spanning
- *   every reel. Big symbols spanning multiple reels render correctly even
- *   when reels have a cross-axis gap; cross-reel overlap (e.g. a 2x2 bonus
- *   straddling reel 2 and 3 with a non-zero cross gap) needs this strategy.
+ *   every reel. On a set whose reels are all the same length it draws the
+ *   same window as the default.
  *
  * **v2:** both methods take a single {@link MaskContext} instead of
  * positional arguments, and the context carries the axis. Implementations
@@ -106,18 +106,91 @@ export interface MaskStrategy {
 }
 
 /**
- * v1 default: a per-reel rectangular mask. Each reel is clipped to its own
- * `(mainOffset, extent)` box so pyramid shapes clip cleanly without
- * buffer-cell peek above or below short reels.
+ * One reel's box in `(cross, main)` space. See {@link windowSpans}.
+ * @internal
+ */
+export interface WindowSpan {
+  c0: number;
+  c1: number;
+  m0: number;
+  m1: number;
+}
+
+/**
+ * The reel rects of `ctx` as one window, in `(cross, main)` space and in reel
+ * order.
+ *
+ * A mask is there to hide what lies past the ends of the reels, the buffer
+ * cells. It is not there to cut the art at the gap between two reels: a glow,
+ * a wing or a block two reels wide crosses that gap. So every gap between two
+ * reels that sit side by side is split down its middle and each reel's box
+ * reaches the middle, and `ctx.bleed` moves only the two outermost cross edges
+ * (out for curve bleed, in for an `inset()`). The main axis is left alone: each
+ * reel still clips at its own two ends, so a jagged set keeps its steps.
+ *
+ * The strategies that draw the set as one window build on this; `scope:
+ * 'reel'` of `RoundedRectMaskStrategy`, which draws every reel as its own
+ * card, does not.
+ * @internal
+ */
+export function windowSpans(ctx: MaskContext): WindowSpan[] {
+  const axis = ctx.axis;
+  const spans = ctx.rects.map((r) => {
+    const pos = axis.toLocal(r.x, r.y);
+    const size = axis.toLocal(r.width, r.height);
+    return { c0: pos.cross, c1: pos.cross + size.cross, m0: pos.main, m1: pos.main + size.main };
+  });
+  // The same objects, ordered along the cross axis.
+  const byCross = [...spans].sort((a, b) => a.c0 - b.c0);
+  for (let i = 1; i < byCross.length; i++) {
+    const before = byCross[i - 1];
+    const after = byCross[i];
+    if (after.c0 > before.c1) {
+      const middle = (before.c1 + after.c0) / 2;
+      before.c1 = middle;
+      after.c0 = middle;
+    }
+  }
+  // `?? 0` because `MaskContext` is public: a context built by third-party
+  // code may predate `bleed`, and NaN here would be a mask that clips
+  // everything. Negative is an `inset()`.
+  const bleed = ctx.bleed ?? 0;
+  if (byCross.length > 0) {
+    byCross[0].c0 -= bleed;
+    byCross[byCross.length - 1].c1 += bleed;
+  }
+  return spans;
+}
+
+/**
+ * {@link windowSpans} as screen rects, one per reel, in reel order.
+ * `ctx.origin` is not applied.
+ * @internal
+ */
+export function windowRects(ctx: MaskContext): ReelMaskRect[] {
+  return windowSpans(ctx).map((s) => {
+    const pos = ctx.axis.toScreen(s.c0, s.m0);
+    const size = ctx.axis.toScreen(s.c1 - s.c0, s.m1 - s.m0);
+    return { x: pos.x, y: pos.y, width: size.x, height: size.y };
+  });
+}
+
+/**
+ * The default mask: the reels as one window, one rect per reel.
+ *
+ * Each reel clips at its own two ends, so a pyramid or a MultiWays set keeps
+ * its steps and never shows the buffer cells past a short reel. Across the
+ * reels nothing is cut: each rect reaches the middle of the gap to its
+ * neighbour, so art that crosses a gap (a glow, a wing, a block two reels
+ * wide) draws whole. Curve bleed and an `inset()` move only the two outer
+ * edges. See {@link windowSpans}.
  *
  * PixiJS masks support multiple shapes inside a single Graphics. the union
  * of every filled shape is the visible region. So drawing one rect per reel
  * gives the engine a jagged-but-rectangular mask without a custom shader.
  *
- * **Caveat:** if reels have a non-zero CROSS-axis gap (`symbolGap.x` on a
- * vertical set, `symbolGap.y` on a horizontal one), a symbol that extends
- * across the gap (e.g. a 2x2 bonus) will be clipped between the reels. Use
- * {@link SharedRectMaskStrategy} in that case, or drop the cross gap to 0.
+ * To clip every reel to its own column instead, as 4.x did, use
+ * `new RoundedRectMaskStrategy({ radius: 0, scope: 'reel' })`.
  *
  * If `rects` is empty (the builder hasn't supplied per-reel rects yet),
  * this falls back to a single bounding-box rect.
@@ -141,34 +214,28 @@ export class RectMaskStrategy implements MaskStrategy {
    * by `composeMasks(...)` / `inset(...)`. Does not clear.
    */
   draw(g: Graphics, ctx: MaskContext): void {
-    // Cross axis only - `toScreen(bleed, 0)` puts it on x for a vertical set
-    // and on y for a horizontal one. Each reel's art overhangs its OWN cell,
-    // so every rect inflates, not just the outermost pair.
-    const out = ctx.axis.toScreen(ctx.bleed ?? 0, 0);
     const o = ctx.origin ?? { x: 0, y: 0 };
     if (ctx.rects.length === 0) {
+      // Cross axis only - `toScreen(bleed, 0)` puts it on x for a vertical
+      // set and on y for a horizontal one.
+      const out = ctx.axis.toScreen(ctx.bleed ?? 0, 0);
       g.rect(o.x - out.x, o.y - out.y, ctx.width + out.x * 2, ctx.height + out.y * 2).fill({
         color: 0xffffff,
       });
       return;
     }
-    for (const r of ctx.rects) {
-      g.rect(
-        o.x + r.x - out.x,
-        o.y + r.y - out.y,
-        r.width + out.x * 2,
-        r.height + out.y * 2,
-      ).fill({ color: 0xffffff });
+    for (const r of windowRects(ctx)) {
+      g.rect(o.x + r.x, o.y + r.y, r.width, r.height).fill({ color: 0xffffff });
     }
   }
 }
 
 /**
- * Single bounding-box mask covering every reel. Use this
- * when symbols need to overlap across reel boundaries. typical for slots
- * with big symbols that span multiple reels (a 2x2 bonus, a 3x3 giant)
- * AND a non-zero cross-axis gap. Per-reel rects would clip those symbols at
- * the gaps; a single shared rect keeps them visible.
+ * Single bounding-box mask covering every reel. On a set whose reels are all
+ * the same length it draws the same window as the default
+ * {@link RectMaskStrategy}. Reach for it when something has to draw past a
+ * short reel's ends: the builder picks it for a `curveFocus` that leans cells
+ * over a shorter neighbour.
  *
  * Pyramid layouts using this strategy will show buffer cells past the ends
  * of short reels (the "pyramid peek". covered by frame art in production).

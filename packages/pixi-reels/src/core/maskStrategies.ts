@@ -1,7 +1,7 @@
 import { Graphics } from 'pixi.js';
 import { noticeWarnOnce } from '../utils/notify.js';
-import type { MaskContext, MaskStrategy, ReelMaskRect } from './ReelViewport.js';
-import { MASK_STRATEGY_VERSION } from './ReelViewport.js';
+import type { MaskContext, MaskStrategy, ReelMaskRect, WindowSpan } from './ReelViewport.js';
+import { MASK_STRATEGY_VERSION, windowRects, windowSpans } from './ReelViewport.js';
 
 /**
  * A {@link MaskStrategy} that can draw into a Graphics somebody else owns.
@@ -86,11 +86,12 @@ export type RoundedMaskScope =
    */
   | 'reel'
   /**
-   * One rect per reel, like `'reel'`, but a reel corner is rounded only when
-   * it sits on a corner of the union bounding box: the first reel's outer
-   * pair, the last reel's outer pair, nothing in between. Inner edges stay
-   * square, so the seams never notch and a zero cross gap is fine - the set
-   * reads as one rounded window while every reel keeps its own rect.
+   * One rect per reel, the window the default `RectMaskStrategy` draws, with
+   * a reel corner rounded only when it sits on a corner of the union bounding
+   * box: the first reel's outer pair, the last reel's outer pair, nothing in
+   * between. Inner edges stay square and every gap between two reels is
+   * closed down its middle, so the seams never notch and the set reads as one
+   * rounded window at any cross gap, while every reel keeps its own two ends.
    *
    * On a jagged set the box corners may touch no reel at all, in which case
    * nothing rounds; use {@link SilhouetteMaskStrategy} there.
@@ -280,21 +281,32 @@ export class RoundedRectMaskStrategy implements DrawableMaskStrategy {
       return;
     }
 
-    // 'outer' leaves every inner edge square, so touching reels are its
-    // normal case rather than a notched seam.
-    if (this._scope === 'reel') this._warnIfTouching(ctx);
-    const box = this._scope === 'outer' ? boundsOf(ctx) : null;
+    if (this._scope === 'outer') {
+      // The default's window: gaps closed down their middle, bleed on the two
+      // outer edges only. A corner rounds where the reel's own box sits on a
+      // corner of the union box; every inner edge stays square, so touching
+      // reels are the normal case here rather than a notched seam.
+      const box = boundsOf(ctx);
+      const window = windowRects(ctx);
+      ctx.rects.forEach((r, i) => {
+        const own = { x: o.x + r.x, y: o.y + r.y, width: r.width, height: r.height };
+        const w = window[i];
+        fillBox(g, o.x + w.x, o.y + w.y, w.width, w.height, this._radius, cornersOnBox(own, box, this._corners));
+      });
+      return;
+    }
+
+    // 'reel': every reel its own card, inflated on its own two sides.
+    this._warnIfTouching(ctx);
     for (const r of ctx.rects) {
-      const shifted = { x: o.x + r.x, y: o.y + r.y, width: r.width, height: r.height };
-      const corners = box ? cornersOnBox(shifted, box, this._corners) : this._corners;
       fillBox(
         g,
-        shifted.x - out.x,
-        shifted.y - out.y,
+        o.x + r.x - out.x,
+        o.y + r.y - out.y,
         r.width + out.x * 2,
         r.height + out.y * 2,
         this._radius,
-        corners,
+        this._corners,
       );
     }
   }
@@ -324,14 +336,6 @@ export class RoundedRectMaskStrategy implements DrawableMaskStrategy {
       }
     }
   }
-}
-
-/** One reel's box in (cross, main) space. See {@link SilhouetteMaskStrategy}. */
-interface CrossMainSpan {
-  c0: number;
-  c1: number;
-  m0: number;
-  m1: number;
 }
 
 /** A ring vertex in (cross, main) space, with the radius its corner should use. */
@@ -372,9 +376,10 @@ export interface SilhouetteMaskOptions {
  * On a uniform (non-jagged) set the outline IS the bounding box, so this
  * degrades to a rounded rectangle with no special case.
  *
- * **Requires a zero cross gap.** With a gap the reels are genuinely disjoint
- * and their union is several rings, not one. The strategy detects that and
- * falls back to per-reel rounded rects, warning once.
+ * A cross gap between two reels is closed down its middle, as the default
+ * mask does, so the outline runs straight across it. Reels that overlap on the
+ * cross axis (a negative gap) have no single outline: the strategy falls back
+ * to per-reel rounded rects there and warns once.
  *
  * @example
  * builder.visibleCellsPerReel([3, 4, 5, 4, 3])
@@ -434,9 +439,8 @@ export class SilhouetteMaskStrategy implements DrawableMaskStrategy {
     if (!this._isContiguous(spans)) {
       noticeWarnOnce(
         'mask-silhouette-disjoint',
-        'SilhouetteMaskStrategy: reels have a non-zero cross gap, so their union is not ' +
-          'one outline. Falling back to per-reel rounded rects. Drop the cross gap to use ' +
-          'the silhouette.',
+        'SilhouetteMaskStrategy: reels overlap on the cross axis (a negative symbolGap), so ' +
+          'their union is not one outline. Falling back to per-reel rounded rects.',
       );
       this._fallback.draw(g, ctx);
       return;
@@ -464,36 +468,20 @@ export class SilhouetteMaskStrategy implements DrawableMaskStrategy {
   }
 
   /**
-   * Project the reel rects into (cross, main) spans, ordered along the cross
-   * axis, with `ctx.bleed` pushed onto the two outermost cross edges only -
-   * inner edges are shared with a neighbour and have nothing to bleed into.
+   * The reels with a box as (cross, main) spans, ordered along the cross
+   * axis: gaps closed down their middle and `ctx.bleed` (negative for an
+   * `inset()`) on the two outermost cross edges only - inner edges are
+   * shared with a neighbour and have nothing to bleed into.
    */
-  private _spans(ctx: MaskContext): CrossMainSpan[] {
-    const axis = ctx.axis;
-    const spans: CrossMainSpan[] = [];
-    for (const r of ctx.rects) {
-      const pos = axis.toLocal(r.x, r.y);
-      const size = axis.toLocal(r.width, r.height);
-      if (size.cross <= 0 || size.main <= 0) continue;
-      spans.push({
-        c0: pos.cross,
-        c1: pos.cross + size.cross,
-        m0: pos.main,
-        m1: pos.main + size.main,
-      });
-    }
-    spans.sort((a, b) => a.c0 - b.c0);
-    // `!== 0`, not `> 0`: `inset(...)` expresses a cross-axis inset as a NEGATIVE
-    // bleed, and a `> 0` guard would silently drop it.
-    const bleed = ctx.bleed ?? 0;
-    if (spans.length > 0 && bleed !== 0) {
-      spans[0].c0 -= bleed;
-      spans[spans.length - 1].c1 += bleed;
-    }
-    return spans;
+  private _spans(ctx: MaskContext): WindowSpan[] {
+    const rects = ctx.rects.filter((r) => {
+      const size = ctx.axis.toLocal(r.width, r.height);
+      return size.cross > 0 && size.main > 0;
+    });
+    return windowSpans({ ...ctx, rects }).sort((a, b) => a.c0 - b.c0);
   }
 
-  private _isContiguous(spans: CrossMainSpan[]): boolean {
+  private _isContiguous(spans: WindowSpan[]): boolean {
     for (let i = 1; i < spans.length; i++) {
       if (Math.abs(spans[i].c0 - spans[i - 1].c1) > RING_EPS) return false;
     }
@@ -505,7 +493,7 @@ export class SilhouetteMaskStrategy implements DrawableMaskStrategy {
    * the trailing main edge back. Duplicate and collinear vertices are dropped
    * so a uniform set produces exactly four corners.
    */
-  private _ring(spans: CrossMainSpan[]): RingPoint[] {
+  private _ring(spans: WindowSpan[]): RingPoint[] {
     const pts: Array<{ c: number; m: number }> = [];
     const push = (c: number, m: number): void => {
       const last = pts[pts.length - 1];

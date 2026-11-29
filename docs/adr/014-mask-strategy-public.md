@@ -2,6 +2,8 @@
 
 ## Status: Accepted
 
+5.0.0: the default `RectMaskStrategy` covers the gaps between reels itself, so the builder no longer picks `SharedRectMaskStrategy` for blocks wider than a reel or for `unmask` symbols. It still picks it for a curve that leans cells out of their column.
+
 ## Context
 
 ADR 012 introduced `MaskStrategy` as an **internal** seam inside `ReelViewport`. The original plan: ship two implementations (`RectMaskStrategy`, `SharedRectMaskStrategy`), keep the interface unexported, and only expose it later if a consumer asked for non-rectangular masks (curved frames, hexagonal grids, custom shaders).

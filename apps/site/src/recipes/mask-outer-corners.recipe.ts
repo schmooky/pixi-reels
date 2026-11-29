@@ -17,8 +17,8 @@ export const meta = {
 // reel never shows its buffer cells) and rounds a reel corner only where it
 // sits on a corner of the union box: the first reel's left pair, the last
 // reel's right pair, and nothing on the reels in between. Every inner edge
-// stays square, so unlike `scope: 'reel'` this is fine at cross gap 0 - the
-// reels butt together and the set reads as one rounded window.
+// stays square and every gap is closed, so unlike `scope: 'reel'` this is
+// fine at any cross gap, 0 included - the set reads as one rounded window.
 //
 // `corners` narrows it further to named SCREEN corners, in any scope. Set
 // CORNERS below to `{ topLeft: true }` and only that one corner rounds.

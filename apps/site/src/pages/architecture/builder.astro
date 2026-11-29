@@ -61,8 +61,8 @@ const FIGURES: [number, number, string][] = [
     big a cell is, which symbols exist and how each one is drawn, which ticker
     drives the animation, and a long tail of optional details about curves,
     masks, gaps and timing. Many of those settings only make sense together.
-    A symbol that spans two columns needs a mask that does not clip the gap
-    between them. A curve drawn in "warp" mode needs a renderer to draw with.
+    A curve that leans cells toward the middle needs a mask that does not
+    clip them. A curve drawn in "warp" mode needs a renderer to draw with.
     A list of per-reel values has to be exactly as long as the number of
     reels. If the library checked each value the moment you set it, it would
     have to guess at the values you had not set yet, and the first sign of a
@@ -328,51 +328,47 @@ const FIGURES: [number, number, string][] = [
   <p>
     The mask is the shape that decides which part of each strip the player
     can see; everything outside it, buffer cells included, is clipped. The
-    default mask is one rectangle per reel, which is exactly right for a
-    plain grid and wrong for two situations: a symbol that is wider than one
-    reel would be clipped in the gap between columns, and a reel that leans
-    towards the centre of the set (a curve with a set-wide focus) would be
-    clipped at its own column edge. In both cases the builder quietly switches
-    to one shared rectangle around the whole set. Figure 4 shows the
-    decision: the questions are asked top to bottom, an explicit strategy
-    short-circuits everything, both automatic rules land on the shared
-    rectangle, and the default is the per-reel rectangle.
+    default mask is the reels as one window: each reel is clipped at its own
+    two ends, and the gap between two reels is covered up to its middle from
+    each side, so a block two reels wide or a glow that hangs over its cell is
+    not cut. That is right for a plain grid and for a pyramid, and wrong in
+    one situation: a reel that leans towards the centre of the set (a curve
+    with a set-wide focus) carries its cells over a shorter neighbour, past
+    the end where that neighbour is clipped. Then the builder switches to one
+    shared rectangle around the whole set. Figure 4 shows the decision: an
+    explicit strategy short-circuits everything, a leaning curve lands on the
+    shared rectangle, and the default is the window.
   </p>
 
-  <Diagram height={490} caption="How build() chooses the mask. Questions are asked top to bottom; an explicit strategy short-circuits everything, both auto rules land on SharedRect, and the default is Rect.">
+  <Diagram height={360} caption="How build() chooses the mask. Questions are asked top to bottom; an explicit strategy short-circuits everything, a leaning curve lands on SharedRect, and the default is Rect.">
     <Box x={20} y={20} w={280} h={78} title="explicit strategy?" kind="ghost" mono={false} sub={['.maskStrategy(s) was called', 's.version must be 2']} />
-    <Box x={20} y={150} w={280} h={78} title="wide block or unmask?" kind="ghost" mono={false} sub={['size.reels > 1 or unmask: true', 'and the cross gap is > 0']} />
-    <Box x={20} y={280} w={280} h={78} title="curve leans?" kind="ghost" mono={false} sub={["curveFocus is not 'reel'", 'and a curve is set']} />
-    <Box x={20} y={410} w={280} h={60} title="RectMaskStrategy" sub="default: one rect per reel" />
+    <Box x={20} y={150} w={280} h={78} title="curve leans?" kind="ghost" mono={false} sub={["curveFocus is not 'reel'", 'and a curve is set']} />
+    <Box x={20} y={280} w={280} h={60} title="RectMaskStrategy" sub="default: the reels as one window" />
 
     <Edge from={[160, 98]} to={[160, 150]} label="no" labelDx={30} />
     <Edge from={[160, 228]} to={[160, 280]} label="no" labelDx={30} />
-    <Edge from={[160, 358]} to={[160, 410]} label="no" labelDx={30} />
 
     <Box x={420} y={29} w={280} h={60} title="your strategy" kind="accent" mono={false} sub="explicit always wins" />
     <Box x={420} y={159} w={280} h={60} title="SharedRectMaskStrategy" kind="accent" sub="notice: mask-auto-shared" />
-    <Box x={420} y={289} w={280} h={60} title="SharedRectMaskStrategy" kind="accent" sub="notice: mask-auto-shared" />
 
     <Edge from={[300, 59]} to={[420, 59]} label="yes" labelDy={-24} />
     <Edge from={[300, 189]} to={[420, 189]} label="yes" labelDy={-24} />
-    <Edge from={[300, 319]} to={[420, 319]} label="yes" labelDy={-24} />
   </Diagram>
 
   <p>
-    The first rule only fires when there is a gap between columns, because
-    without a gap there is nothing to clip: a tall block that spans several
-    cells in one reel never crosses a column edge, so it does not trigger the
-    rule either. The second rule does not need a gap, because a set-focused
-    curve leans receding cells out of their own column whether or not a gap
-    is there. Both rules log an info notice named <code>mask-auto-shared</code> that says which reason fired, so you can
-    tell from the console why your mask is not the default. The <a href="/architecture/viewport-and-masks/">viewport page</a> has every
+    The rule does not need a gap, because a set-focused curve leans receding
+    cells out of their own column whether or not a gap is there. It logs an
+    info notice named <code>mask-auto-shared</code>, so you can tell from the
+    console why your mask is not the default. Blocks wider than one reel and
+    <code>unmask: true</code> symbols need no rule: the default covers the gaps
+    they cross. The <a href="/architecture/viewport-and-masks/">viewport page</a> has every
     strategy you can choose explicitly.
   </p>
 
   <Callout kind="gotcha">
     The shared rectangle has a cost on sets where reels differ in height: it
     uncovers the buffer cells beyond the short reels. If you combine a
-    pyramid layout with wide symbols, either hide the peek behind frame art
+    pyramid layout with a leaning curve, either hide the peek behind frame art
     or pass a mask strategy of your own, which always wins over the auto-pick.
   </Callout>
 

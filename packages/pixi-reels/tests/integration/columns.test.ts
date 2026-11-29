@@ -520,7 +520,7 @@ describe('splits inside an expand() chain', () => {
 
 describe('masks on a board whose reels change height', () => {
   it('keeps per-reel masks for stacks one reel wide, so a short reel shows no buffer cells', async () => {
-    // Stacks only: no block wider than a reel, so no shared mask is auto-picked.
+    // Stacks only: no block wider than a reel.
     const { big: _wide, ...stacks } = DATA;
     const h = make({ symbolGap: { x: 6, y: 6 }, symbolData: stacks });
     await land(h, BUFFALO);
@@ -532,17 +532,20 @@ describe('masks on a board whose reels change height', () => {
     expect(h.reelSet.viewport.maskStrategy.constructor.name).toBe('RectMaskStrategy');
   });
 
-  it('warns once when a shared mask has to cover reels of different heights', async () => {
+  it('keeps each reel\'s own ends with a block and a reel gap, so no buffer cells show', async () => {
     resetNoticesForTest();
     const seen: string[] = [];
     const off = onNotice((n) => seen.push(n.code));
     try {
-      // A 2x2 block plus a reel gap: the builder picks one shared mask.
+      // A 2x2 block plus a reel gap used to switch the board to one shared box,
+      // which showed a shorter reel's buffer cells. The default mask covers the
+      // gap the block crosses by itself.
       const h = make({ symbolGap: { x: 6, y: 6 } });
       await land(h, BUFFALO);
       h.reelSet.splitSymbol(0, 0, ['q', 'q', 'q', 'q']);
       h.reelSet.splitSymbol(2, 1, ['q', 'q', 'q']);
-      expect(seen.filter((code) => code === 'shared-mask-jagged')).toHaveLength(1);
+      expect(h.reelSet.viewport.maskStrategy.constructor.name).toBe('RectMaskStrategy');
+      expect(seen).not.toContain('shared-mask-jagged');
     } finally {
       off();
     }
