@@ -764,8 +764,23 @@ export class Reel implements Disposable {
       dt,
     );
 
-    if (deltaY !== 0) {
-      this.motion.advance(deltaY);
+    if (deltaY !== 0) this._advanceStrip(deltaY);
+  }
+
+  /**
+   * Move the strip by `delta`, half a slot at a time. The speed cap is per
+   * second, so one slow frame can carry the strip more than a slot. A stopping
+   * reel takes one target symbol per wrap, and a wrap after its frame ran out
+   * feeds a random symbol and lands the reel a slot off; so it stops advancing
+   * on the step that used up the frame, and the land snaps the rest.
+   */
+  private _advanceStrip(delta: number): void {
+    const half = this.motion.slotPitch / 2;
+    let left = delta;
+    while (left !== 0 && !(this.isStopping && !this.stopSequencer.hasRemaining)) {
+      const step = Math.abs(left) > half ? Math.sign(left) * half : left;
+      this.motion.advance(step);
+      left -= step;
     }
   }
 
