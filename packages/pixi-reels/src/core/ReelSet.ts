@@ -623,6 +623,11 @@ export class ReelSet extends Container implements Disposable {
   /** True while `expand()` runs: the board is mid-chain, so nothing else may resize it. */
   private _expanding = false;
   /**
+   * True from a `refill()` call until its landing: a refill is a stage of the
+   * round its spin started, so it spends no pin turns and keeps `'eval'` pins.
+   */
+  private _refilling = false;
+  /**
    * True from the moment an `expand()` step adds its reels until they land:
    * the step's columns were sized for the rows the board had, so the rows may
    * only change between steps.
@@ -851,6 +856,7 @@ export class ReelSet extends Container implements Disposable {
     // an already-aborted signal checked before this point slammed nothing and
     // the whole animation played. `refill()` marks the round as spinning
     // synchronously, before its first await.
+    this._refilling = true;
     const refilling = this._spinController.refill(opts);
     if (opts.signal) {
       if (opts.signal.aborted) onAbort();
@@ -867,6 +873,9 @@ export class ReelSet extends Container implements Disposable {
         duration: performance.now() - startTime,
       };
     } finally {
+      // Cleared at the landing already; a refill that never lands (aborted,
+      // destroyed) clears it here.
+      this._refilling = false;
       this._bus.off('skip:requested', onSkip);
       if (opts.signal) {
         opts.signal.removeEventListener('abort', onAbort);
@@ -3945,9 +3954,13 @@ export class ReelSet extends Container implements Disposable {
     // Overlays are only needed during spin motion. destroy them all.
     this._destroyAllPinOverlays();
 
-    // An expansion step is part of the round its first spin started, not a
-    // round of its own: a 3-turn sticky wild must not lose a turn per step.
-    if (this._pins.size === 0 || this._expanding) return;
+    // An expansion step or a cascade refill is part of the round its first
+    // spin started, not a round of its own: a 3-turn sticky wild must not lose
+    // a turn per step. The refill ends here, so a spin started from a
+    // `spin:complete` listener is a round again.
+    const refill = this._refilling;
+    this._refilling = false;
+    if (this._pins.size === 0 || this._expanding || refill) return;
 
     const expired: CellPin[] = [];
     for (const pin of this._pins.values()) {
@@ -3975,8 +3988,9 @@ export class ReelSet extends Container implements Disposable {
     // allowed again until setResult() flips this back.
     this._resultSetForCurrentSpin = false;
 
-    // 'eval' pins last until the next ROUND; an expansion step continues one.
-    if (this._pins.size > 0 && !this._expanding) {
+    // 'eval' pins last until the next ROUND; an expansion step or a cascade
+    // refill continues one.
+    if (this._pins.size > 0 && !this._expanding && !this._refilling) {
       const expired: CellPin[] = [];
       for (const pin of this._pins.values()) {
         if (pin.turns === 'eval') expired.push(pin);
