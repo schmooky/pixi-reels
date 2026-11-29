@@ -107,15 +107,19 @@ export class HoldAndWinState<TData = unknown> {
     if (this._phase !== 'idle') {
       throw new Error('HoldAndWinBoard: enter() while a feature is active — call reset() first.');
     }
-    const placed: HwCoin<TData>[] = [];
+    // Validate the whole seed before writing any of it: a bad coin must leave
+    // the ledger as it was, or a retry merges with the coins listed before it.
     const seen = new Set<string>();
     for (const coin of seed) {
       const k = cellKey(coin.cell);
       this._assertActive(coin.cell, 'enter');
       if (seen.has(k)) throw new Error(`HoldAndWinBoard: enter() seeds cell ${k} twice.`);
       seen.add(k);
+    }
+    const placed: HwCoin<TData>[] = [];
+    for (const coin of seed) {
       const stored = this._freeze(coin.cell, coin.id, coin.data);
-      this._locked.set(k, stored);
+      this._locked.set(cellKey(coin.cell), stored);
       placed.push(stored);
     }
     this._round = 0;
@@ -252,10 +256,13 @@ export class HoldAndWinState<TData = unknown> {
     if (this._phase === 'spinning') {
       throw new Error('HoldAndWinBoard: activate() while a wave is in flight — await respin() first.');
     }
+    // Check every cell before waking any: a cell woken here and then left
+    // out of the effect, because a later one threw, is never reported, and a
+    // retry skips it as already active.
+    for (const cell of cells) this._assertInGrid(cell, 'activate');
     const woken: HwCell[] = [];
     for (const cell of cells) {
       const k = cellKey(cell);
-      this._assertInGrid(cell, 'activate');
       if (!this._inactive.has(k)) continue;
       this._inactive.delete(k);
       woken.push({ reel: cell.reel, cell: cell.cell });

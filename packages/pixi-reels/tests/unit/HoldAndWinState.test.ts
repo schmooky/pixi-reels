@@ -57,6 +57,24 @@ describe('HoldAndWinState', () => {
       expect(() => s.enter([{ cell: { reel: 9, cell: 9 }, id: 'coin' }])).toThrow(/outside the grid/);
     });
 
+    it('writes nothing when one seed coin is bad, so a retry does not inherit the rest', () => {
+      const s = make(1);
+      expect(() =>
+        s.enter([
+          { cell: { reel: 0, cell: 0 }, id: 'coin', data: { value: 100 } },
+          { cell: { reel: 9, cell: 9 }, id: 'coin', data: { value: 1 } },
+        ]),
+      ).toThrow(/outside the grid/);
+      expect(s.phase).toBe('idle');
+      expect(s.lockedCoins()).toEqual([]);
+
+      // The retry plays out to feature:end carrying its own seed and nothing else.
+      s.enter([{ cell: { reel: 1, cell: 0 }, id: 'coin', data: { value: 5 } }]);
+      s.beginWave([]);
+      const end = s.endWave().effects.find((e) => e.type === 'feature:end');
+      expect(end?.payload).toMatchObject({ coins: [{ cell: { reel: 1, cell: 0 }, data: { value: 5 } }] });
+    });
+
     it('freezes the stored cell so the ledger key can not be corrupted', () => {
       const s = make();
       s.enter([{ cell: { reel: 0, cell: 0 }, id: 'coin', data: { value: 5 } }]);
@@ -373,6 +391,16 @@ describe('HoldAndWinState inactive cells', () => {
     expect(s.freeCells()).toHaveLength(4);
     // already active: nothing to report
     expect(s.activate([BOTTOM])).toEqual([]);
+  });
+
+  it('wakes none of the cells when one is outside the grid, so a retry reports them all', () => {
+    const s = dormant();
+    s.enter([]);
+    expect(() => s.activate([BOTTOM, { reel: 9, cell: 9 }])).toThrow(/outside the grid|9,9/);
+    expect(s.isActive(BOTTOM)).toBe(false);
+    expect(s.capacity).toBe(2);
+    const fx = s.activate([BOTTOM]);
+    expect(fx[0].payload).toEqual({ cells: [{ reel: 0, cell: 1 }], capacity: 3 });
   });
 
   it('refuses to activate while a wave is in flight', () => {
