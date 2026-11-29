@@ -10,6 +10,7 @@ import {
   enableDebug,
   type ReelSet,
   type SymbolData,
+  type SymbolRegistry,
 } from 'pixi-reels';
 import { createAssets, setReadouts, CUE_STRIP, type RecipeAssets, type RecipeResult } from '@pixi-reels/kit';
 import { runRecipeModule, OFF_STAGE } from '@/lib/recipeModule';
@@ -64,14 +65,24 @@ function sharedAssets(uploads: Record<string, Texture>): RecipeAssets {
 }
 
 /** Sibling of `makeStudioReelSetBuilder` in Studio.tsx. Studio overrides
- *  for shared symbols pass through `.symbolData(...)` at build time. */
+ *  for shared symbols pass through `.symbolData(...)` at build time, for
+ *  the ids the code registered (the builder throws on any other). */
 function makeStudioReelSetBuilder(
   studioOverrides: Record<string, Partial<SymbolData>>,
 ): typeof ReelSetBuilder {
   if (Object.keys(studioOverrides).length === 0) return ReelSetBuilder;
   return class extends ReelSetBuilder {
+    private _studioRegistry: SymbolRegistry | null = null;
+    override symbols(configurator: (registry: SymbolRegistry) => void): this {
+      return super.symbols((registry) => {
+        this._studioRegistry = registry;
+        configurator(registry);
+      });
+    }
     override build(): ReelSet {
-      this.symbolData(studioOverrides);
+      const registry = this._studioRegistry;
+      const registered = Object.entries(studioOverrides).filter(([id]) => registry?.has(id));
+      if (registered.length > 0) this.symbolData(Object.fromEntries(registered));
       return super.build();
     }
   } as typeof ReelSetBuilder;

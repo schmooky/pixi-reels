@@ -31,6 +31,7 @@ import {
   enableDebug,
   type ReelSet,
   type SymbolData,
+  type SymbolRegistry,
 } from 'pixi-reels';
 import { createAssets, setReadouts, CUE_STRIP, type RecipeAssets, type RecipeResult } from '@pixi-reels/kit';
 import { runRecipeModule, OFF_STAGE } from '@/lib/recipeModule';
@@ -155,7 +156,9 @@ type BuildResult = RecipeResult;
  * also calls `.symbolData(...)` manually with the same id, the merge
  * order in ReelSetBuilder.symbolData (line 309: spread merge) means
  * our studio data wins. That matches user intent: toggling the row
- * should always reflect on the running reels.
+ * should always reflect on the running reels. Only ids the code
+ * registered get them: the builder throws on `symbolData` for any other
+ * id, and an uploaded symbol the code never registers has no reel to show on.
  *
  * Bundling the overrides into a factory-built subclass keeps user code
  * looking exactly like sandbox/recipe code (`new ReelSetBuilder()` with
@@ -166,8 +169,17 @@ function makeStudioReelSetBuilder(
 ): typeof ReelSetBuilder {
   if (Object.keys(studioOverrides).length === 0) return ReelSetBuilder;
   return class StudioReelSetBuilder extends ReelSetBuilder {
+    private _studioRegistry: SymbolRegistry | null = null;
+    override symbols(configurator: (registry: SymbolRegistry) => void): this {
+      return super.symbols((registry) => {
+        this._studioRegistry = registry;
+        configurator(registry);
+      });
+    }
     override build(): ReelSet {
-      this.symbolData(studioOverrides);
+      const registry = this._studioRegistry;
+      const registered = Object.entries(studioOverrides).filter(([id]) => registry?.has(id));
+      if (registered.length > 0) this.symbolData(Object.fromEntries(registered));
       return super.build();
     }
   } as typeof ReelSetBuilder;

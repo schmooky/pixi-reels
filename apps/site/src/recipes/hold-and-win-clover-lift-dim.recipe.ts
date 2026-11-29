@@ -37,7 +37,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   const VALUES = [1, 1.5, 2, 2.5, 3, 5];
 
   const art = await assets.cloverSpines();
-  const UNMASK = Object.fromEntries(['gold', 'collect', 'multi', 'super', 'capsule'].map((id) => [id, { unmask: true }]));
+  const UNMASK = Object.fromEntries(['gold', 'collect', 'multi', 'super'].map((id) => [id, { unmask: true }]));
 
   const board = new HoldAndWinBuilder<{ value: number }>()
     .grid(COLS, ROWS)

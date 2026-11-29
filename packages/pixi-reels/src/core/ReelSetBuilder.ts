@@ -1563,7 +1563,49 @@ export class ReelSetBuilder {
     }
     if (this._symbolWidth === undefined || this._symbolHeight === undefined) {
       errors.push('symbolSize() must be called with width and height.');
+    } else if (
+      !(Number.isFinite(this._symbolWidth) && this._symbolWidth > 0) ||
+      !(Number.isFinite(this._symbolHeight) && this._symbolHeight > 0)
+    ) {
+      errors.push(
+        `symbolSize(${this._symbolWidth}, ${this._symbolHeight}): width and height must be positive numbers, in pixels.`,
+      );
     }
+
+    // NaN or a negative weight fails nowhere: the random fill just draws the
+    // wrong symbols. A size under one cell hangs the loops that walk a block.
+    const isWeight = (w: number): boolean => Number.isFinite(w) && w >= 0;
+    const weightRule = 'a weight must be a finite number >= 0 (0 keeps it off the strip).';
+    for (const [id, w] of Object.entries(this._weights)) {
+      if (!isWeight(w)) errors.push(`weights(): '${id}' has weight ${w}; ${weightRule}`);
+    }
+    for (const { pool } of this._symbolPools) {
+      for (const [id, w] of Object.entries(pool.weights ?? {})) {
+        if (!isWeight(w)) errors.push(`randomSymbols(): '${id}' has weight ${w}; ${weightRule}`);
+      }
+    }
+    for (const [id, data] of Object.entries(this._symbolDataOverrides)) {
+      if (!this._symbolRegistry.has(id)) {
+        errors.push(
+          `symbolData() names '${id}', which is not registered. ` +
+            `Registered ids: ${this._symbolRegistry.symbolIds.join(', ')}.`,
+        );
+        continue;
+      }
+      if (data?.weight !== undefined && !isWeight(data.weight)) {
+        errors.push(`symbolData('${id}').weight is ${data.weight}; ${weightRule}`);
+      }
+      const size = data?.size;
+      if (
+        size &&
+        !(Number.isInteger(size.reels) && size.reels >= 1 && Number.isInteger(size.cells) && size.cells >= 1)
+      ) {
+        errors.push(
+          `symbolData('${id}').size is ${size.reels}x${size.cells}; reels and cells must be whole numbers >= 1.`,
+        );
+      }
+    }
+
     if (this._symbolRegistry.size === 0) {
       errors.push('symbols() must register at least one symbol.');
     }
