@@ -194,8 +194,8 @@ export type { CascadeDropInPhaseConfig } from './spin/phases/CascadeDropInPhase.
 
 // Spinning modes
 export type { SpinningMode } from './spin/modes/SpinningMode.js';
-export { StandardMode } from './spin/modes/StandardMode.js';
-export { CascadeMode } from './spin/modes/CascadeMode.js';
+export { StandardMode, MAX_SPIN_SPEED } from './spin/modes/StandardMode.js';
+export { CascadeMode, MAX_CASCADE_SPEED } from './spin/modes/CascadeMode.js';
 export { ImmediateMode } from './spin/modes/ImmediateMode.js';
 
 // Speed

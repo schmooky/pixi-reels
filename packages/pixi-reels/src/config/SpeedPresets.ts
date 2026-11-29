@@ -8,6 +8,11 @@ import type { SpeedProfile } from './types.js';
  * a spring. For larger or smaller symbols, register a custom profile or
  * override `bounceDistance`. `bounceDuration` is the total time for the
  * two-leg bounce (down then back).
+ *
+ * The strip moves at most `MAX_SPIN_SPEED` (30 slots a second) on any
+ * display, so all three spin at 30; Turbo's 50 and SuperTurbo's 80 rank them
+ * and size their acceleration, and they are faster through their delays and
+ * their stop.
  */
 export const SpeedPresets = {
   NORMAL: {

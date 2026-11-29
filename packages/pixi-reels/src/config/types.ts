@@ -327,7 +327,12 @@ export interface SpeedProfileBase {
   readonly name: string;
   /** Milliseconds between each reel starting to spin. */
   readonly spinDelay: number;
-  /** Pixels per frame at full spin speed. */
+  /**
+   * Slots per second at full spin speed. The strip never moves faster than
+   * `MAX_SPIN_SPEED` (30) on any display, so a higher value spins at 30; it
+   * still sets the profile's acceleration and its rank among the profiles (a
+   * skip boost picks the fastest).
+   */
   readonly spinSpeed: number;
   /**
    * Milliseconds between each reel stopping. On a Hold & Win board, the step

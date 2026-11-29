@@ -124,10 +124,11 @@ const presets = [
     deep-merged over the builder's base when a cascade phase enters, so a
     turbo profile can shorten <code>fall.duration</code> and <code>dropIn.duration</code> (both at 0 snaps the cascade). All fields are
     readonly. <code>decelerationEase</code> is deprecated and no phase reads
-    it; the presets still carry a value for compatibility. One hedge from
-    reading the code: <code>spinSpeed</code> is documented as pixels per
-    frame, while <code>StandardMode</code> computes <code>slotPitch * speed * deltaMs / 1000</code> with a half-cell cap per
-    frame, so treat the unit note with care and see the <a href="/architecture/motion/">motion page</a>.
+    it; the presets still carry a value for compatibility. <code>spinSpeed</code> is in slots per second: <code>StandardMode</code> computes <code>slotPitch * speed * deltaMs / 1000</code> and never moves
+    the strip faster than <code>MAX_SPIN_SPEED</code>, 30 slots a second, on
+    any display. Turbo's 50 and SuperTurbo's 80 rank the profiles and size
+    their acceleration, but the strip moves at 30; they are faster through
+    their delays and their stop. See the <a href="/architecture/motion/">motion page</a>.
   </p>
 
   <h2>The presets</h2>
