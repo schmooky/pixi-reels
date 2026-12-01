@@ -3178,5 +3178,6 @@ export class SpinController implements Disposable {
         phase.update(deltaMs);
       }
     }
+    for (const reel of this._reels) reel.syncSymbolLayer();
   }
 }

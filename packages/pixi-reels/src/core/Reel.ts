@@ -1136,6 +1136,7 @@ export class Reel implements Disposable {
     // A resolver may key on `atRest`; the formula does not, so skip the
     // rescan when there is none.
     if (this._symbolZIndex) this.refreshZIndex();
+    else this.syncSymbolLayer();
   }
 
   /**
@@ -1945,7 +1946,12 @@ export class Reel implements Disposable {
     const base = symbolData?.zIndex ?? 0;
     const within =
       this._cellStacking === 'ascending' ? index : this.symbols.length - 1 - index;
-    const defaultZIndex = base * Z_INDEX_BUDGET.symbolLayer + within;
+    // Under `symbolLayering('grid')` every reel sorts in one layer, so the
+    // reel breaks a tie between two cells of the same row and grade, in the
+    // order `reelStacking` gives the containers. A fraction, so it never
+    // reaches the next row or the pin-overlay budget.
+    const defaultZIndex =
+      base * Z_INDEX_BUDGET.symbolLayer + within + (this._viewport.symbolLayer ? this._stackRank() / 1000 : 0);
     if (!this._symbolZIndex) return defaultZIndex;
     const cell = index - this._bufferStart;
     return this._symbolZIndex({
@@ -1984,6 +1990,27 @@ export class Reel implements Disposable {
         continue;
       }
       symbol.view.zIndex = this._computeSymbolZIndex(symbol.symbolId, i);
+    }
+    this.syncSymbolLayer();
+  }
+
+  /** This reel's place in the stack of reels, as `reelStacking` orders them. */
+  private _stackRank(): number {
+    return this._reelStacking === 'ascending' ? this.reelIndex : this.reelCount - 1 - this.reelIndex;
+  }
+
+  /**
+   * @internal Under `symbolLayering('grid')`: draw every child of this
+   * reel's container through the set's symbol layer. A view that moved into
+   * the container since the last pass, or out of a promotion, joins it; one
+   * another layer holds (a `promote()`) is left there. Cheap, and run every
+   * frame of a spin and after every re-order.
+   */
+  syncSymbolLayer(): void {
+    const layer = this._viewport.symbolLayer;
+    if (!layer) return;
+    for (const child of this.container.children) {
+      if (!child.parentRenderLayer) layer.attach(child);
     }
   }
 

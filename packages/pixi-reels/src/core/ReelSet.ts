@@ -3258,6 +3258,8 @@ export class ReelSet extends Container implements Disposable {
         if (symbol.view.parentRenderLayer === layer) layer.detach(symbol.view);
       }
       raised.length = 0;
+      // Under `symbolLayering('grid')` a demoted view goes back to the set's layer.
+      for (const reel of this._reels) reel.syncSymbolLayer();
     };
   }
 
