@@ -103,6 +103,8 @@ export interface ReelSetParams {
   defaultSpinMode: 'standard' | 'cascade';
   /** What a skip press does when the call does not say. See `ReelSetBuilder.skipMode`. */
   skipMode: SkipMode;
+  /** When a tumble reel drops in. See `TumbleConfig.handover`. */
+  tumbleHandover?: 'board' | 'reel';
 }
 
 /**
@@ -702,6 +704,7 @@ export class ReelSet extends Container implements Disposable {
       },
     );
     this._spinController.defaultSkipMode = params.skipMode;
+    this._spinController.tumbleHandover = params.tumbleHandover ?? 'board';
 
     this._spotlight = new SymbolSpotlight(params.reels, params.viewport, this._bus);
 

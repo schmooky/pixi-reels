@@ -366,6 +366,11 @@ export class SpinController implements Disposable {
    */
   defaultSkipMode: SkipMode = 'slam';
   /**
+   * When a tumble reel drops in. Set from the builder's
+   * `tumble({ handover })`; `'board'` unless set. See `TumbleConfig.handover`.
+   */
+  tumbleHandover: 'board' | 'reel' = 'board';
+  /**
    * Reels a `'quicken'` press has freed: each is advancing to its natural
    * landing as fast as its animation allows instead of being placed. Read at
    * the chain's decision points (tease, stop delay, stop profile) and by the
@@ -2362,7 +2367,7 @@ export class SpinController implements Disposable {
       minimumSpinTime: this._quickenedReels.has(reelIndex) ? 0 : this._minimumSpinTimeFor(reelIndex),
     } satisfies SpinPhaseConfig);
 
-    if (this._announceAllStartedIfReady()) {
+    if (this._announceAllStartedIfReady() || this._handsOverPerReel()) {
       this._tryBeginStopSequence();
     }
 
@@ -2756,6 +2761,8 @@ export class SpinController implements Disposable {
     // Past the end of an explicit array, no delay: `setStopDelays([])` is
     // documented as landing every reel at once.
     if (this._stopDelayOverride) return this._stopDelayOverride[reelIndex] ?? 0;
+    // Per-reel handover: the fall's stagger already orders the board.
+    if (this._handsOverPerReel()) return 0;
     // With groups the barrier already orders the board, so the stagger is
     // relative to the reel's place in ITS group. Keeping the whole-board offset
     // would re-add the ordering the barrier just enforced, on top of it.
@@ -2810,8 +2817,22 @@ export class SpinController implements Disposable {
     return true;
   }
 
+  /** A tumble spin with `tumble({ handover: 'reel' })`: each reel drops in on its own. */
+  private _handsOverPerReel(): boolean {
+    return this.tumbleHandover === 'reel' && this._currentSpinMode === 'cascade';
+  }
+
   private _tryBeginStopSequence(): void {
     if (!this._resultSymbols) return;
+
+    // Per-reel handover: the frames are built once, the first time the result
+    // and any reel are ready, and every reel that has reached SPIN is released
+    // now; the rest are released as they reach it (`_startReel` calls back in).
+    if (this._handsOverPerReel()) {
+      if (!this._cachedFrames) this._buildStopFrames();
+      this._resolveSpinningReels();
+      return;
+    }
 
     for (let i = 0; i < this._reels.length; i++) {
       // Held reels never enter a phase chain, and partially-slammed reels
@@ -2820,6 +2841,14 @@ export class SpinController implements Disposable {
       const phase = this._activePhases.get(i);
       if (!phase || phase.name !== 'spin') return;
     }
+
+    this._buildStopFrames();
+    this._resolveSpinningReels();
+  }
+
+  /** Build and cache every reel's stop frame from the result. */
+  private _buildStopFrames(): void {
+    if (!this._resultSymbols) return;
 
     // For MultiWays, the per-reel target cell count is whatever AdjustPhase
     // will reshape to. For frame-building purposes we need to send the
@@ -2858,14 +2887,19 @@ export class SpinController implements Disposable {
       );
     }
     this._cachedFrames = frames;
+  }
 
-    // Resolve all non-held SpinPhases; each reel's _startReel awaits its own
-    // spinDone, then independently runs ANTICIPATION/STOP. Held reels have
-    // no SpinPhase to resolve.
+  /**
+   * Resolve every non-held SpinPhase; each reel's _startReel awaits its own
+   * spinDone, then independently runs ANTICIPATION/STOP. Held reels have no
+   * SpinPhase to resolve, and a reel not in SPIN has nothing to resolve yet.
+   */
+  private _resolveSpinningReels(): void {
     for (let i = 0; i < this._reels.length; i++) {
       if (this._heldReels.has(i) || this._landedReels.has(i)) continue;
-      const spinPhase = this._activePhases.get(i) as SpinPhase;
-      if (spinPhase?.resolve) spinPhase.resolve();
+      const phase = this._activePhases.get(i);
+      if (phase?.name !== 'spin') continue;
+      (phase as SpinPhase).resolve();
     }
   }
 

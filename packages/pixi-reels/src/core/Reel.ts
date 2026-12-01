@@ -360,6 +360,12 @@ export class Reel implements Disposable {
    * already landed. See {@link beginMotion} and {@link liftUnmasked}.
    */
   private _heldLift = new Set<number>();
+  /**
+   * Symbols that left the strip mid-animation and still own their views: a
+   * tumble fall that handed the reel on early (`fall.overlap`). Each group
+   * goes back to the pool when its animation ends, or on `destroy()`.
+   */
+  private readonly _flights = new Set<{ symbols: ReelSymbol[]; animation: gsap.core.Animation }>();
   private _isNudging = false;
   /**
    * Symbol-id queue consulted by `_onSymbolWrapped` during a nudge. Each
@@ -2000,6 +2006,11 @@ export class Reel implements Disposable {
     this._feedQueue = [];
     this._feedPlaced = 0;
     this._isNudging = false;
+    // A flight's animation would write to views the pool is about to take.
+    for (const flight of [...this._flights]) {
+      flight.animation.kill();
+      this._endFlight(flight);
+    }
     // Hand the live symbols back to the shared pool rather than destroying
     // them. `release()` deactivates each one, which stops its animations, so
     // a win still playing on a reel `removeReels()` takes away ends with its
@@ -2089,6 +2100,43 @@ export class Reel implements Disposable {
    * Phase contract: a custom drop-in phase calls it as each of its symbols
    * settles. `notifyLanded()` lifts every visible cell anyway.
    */
+  /**
+   * @internal `CascadeFallPhase` with `fall.overlap`: take the visible
+   * symbols off the strip while `animation` is still moving them out. Each
+   * visible slot gets a hidden stub, so the next placement treats the reel as
+   * empty and cannot reuse an instance that is still falling. The symbols go
+   * back to the pool when `animation` completes, or when the reel is
+   * destroyed, whichever comes first.
+   */
+  detachFlight(animation: gsap.core.Animation): void {
+    const symbols: ReelSymbol[] = [];
+    for (let i = this._bufferStart; i < this._bufferStart + this._visibleCells; i++) {
+      const symbol = this.symbols[i];
+      if (symbol instanceof OccupiedStub) continue;
+      const stub = this._acquireOccupiedStub();
+      this._axis.setMain(stub.view, this._toReelLocalY(symbol.view));
+      this._axis.setCross(stub.view, 0);
+      stub.view.alpha = 0;
+      stub.view.visible = true;
+      stub.view.zIndex = i;
+      this.container.addChild(stub.view);
+      this.symbols[i] = stub;
+      symbols.push(symbol);
+    }
+    if (symbols.length === 0) return;
+    const flight = { symbols, animation };
+    this._flights.add(flight);
+    animation.eventCallback('onComplete', () => this._endFlight(flight));
+  }
+
+  private _endFlight(flight: { symbols: ReelSymbol[]; animation: gsap.core.Animation }): void {
+    if (!this._flights.delete(flight)) return;
+    for (const symbol of flight.symbols) {
+      symbol.view.alpha = 0;
+      this._symbolFactory.release(symbol);
+    }
+  }
+
   liftUnmasked(cell: number): void {
     const index = cell + this._bufferStart;
     const symbol = this.symbols[index];

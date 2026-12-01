@@ -929,6 +929,14 @@ export class ReelSetBuilder {
       V1_OPTION_VALUES['tumble() cellOrder'],
       'tumble({ dropIn: { cellOrder } })',
     );
+    const overlap = config?.fall?.overlap;
+    if (overlap !== undefined && !(overlap >= 0 && Number.isFinite(overlap))) {
+      throw new RangeError(`tumble({ fall: { overlap } }): expected a finite count of ms >= 0, got ${overlap}.`);
+    }
+    const handover = config?.handover;
+    if (handover !== undefined && handover !== 'board' && handover !== 'reel') {
+      throw new Error(`tumble({ handover }): expected 'board' or 'reel', got ${String(handover)}.`);
+    }
     this._tumbleConfig = resolveTumbleConfig(config);
     this._defaultSpinMode = 'cascade';
     return this;
@@ -1403,6 +1411,7 @@ export class ReelSetBuilder {
       spinningMode: this._spinningMode,
       defaultSpinMode: this._defaultSpinMode,
       skipMode: this._skipMode,
+      tumbleHandover: this._tumbleConfig?.handover ?? 'board',
     };
 
     return new ReelSet(params);

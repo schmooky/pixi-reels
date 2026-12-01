@@ -243,6 +243,29 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
         ease: this._fall.ease,
       }, offset);
     }
+
+    // Overlap: hand the reel on before the last symbols are out. Capped at
+    // the fall's own length, so it cannot hand over before the fall starts.
+    const overlapSec = Math.min(this._fall.overlap / 1000, tl.duration());
+    if (overlapSec > 0) tl.call(() => this._handOver(events), undefined, tl.duration() - overlapSec);
+  }
+
+  /**
+   * End the phase while the fall is still running (`fall.overlap`). The
+   * symbols still falling leave the strip and finish on their own; the reel
+   * is empty as far as the place that follows is concerned.
+   */
+  protected _handOver(events: EventEmitter<ReelSetEvents>): void {
+    const tl = this._timeline;
+    if (!tl || !this._isActive) return;
+    this._timeline = null;
+    this._fallingViews = [];
+    this._reel.detachFlight(tl);
+    events.emit('cascade:fall:end', { reelIndex: this._reel.reelIndex });
+    this._startEmitted = false;
+    this._events = null;
+    this._skipAbort = null;
+    this._complete();
   }
 
   update(_deltaMs: number): void {}

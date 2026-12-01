@@ -7,7 +7,6 @@
 import gsap from 'gsap';
 import { describe, expect, it } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
-import { driveGsapWithTicker } from '../../src/utils/gsapTicker.js';
 import type { SpeedProfile } from '../../src/config/types.js';
 
 const SLOW: SpeedProfile = {
@@ -33,6 +32,19 @@ const TURBO: SpeedProfile = {
   tumble: { fall: { duration: 100, cellStagger: 0 }, dropIn: { duration: 100, cellStagger: 0 } },
 };
 
+/**
+ * Drive gsap off the test's ticker, carrying on from where gsap's clock is.
+ * Its clock is global: a second harness that restarted it from 0 would leave
+ * every new tween waiting out the time the first one ran.
+ */
+function driveGsap(ticker: { lastTime: number; add: (fn: () => void) => unknown; remove: (fn: () => void) => unknown }): () => void {
+  gsap.ticker.remove(gsap.updateRoot);
+  const origin = gsap.globalTimeline.time() - ticker.lastTime / 1000;
+  const driver = (): void => gsap.updateRoot(origin + ticker.lastTime / 1000);
+  ticker.add(driver);
+  return () => { ticker.remove(driver); };
+}
+
 function make(tumble = false) {
   const h = createTestReelSet({
     reels: 3,
@@ -51,7 +63,7 @@ function make(tumble = false) {
   h.reelSet.speed.addProfile('slow', SLOW);
   h.reelSet.speed.addProfile('turbo', TURBO);
   h.reelSet.setSpeed('slow');
-  const stop = driveGsapWithTicker(h.ticker, gsap);
+  const stop = driveGsap(h.ticker);
   const tick = async (ms = 16) => {
     h.ticker.tick(ms);
     await new Promise((r) => setTimeout(r, 0));
