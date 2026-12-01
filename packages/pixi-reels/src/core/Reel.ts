@@ -573,6 +573,21 @@ export class Reel implements Disposable {
     this._isStopping = value;
   }
 
+  /**
+   * While the reel stops: how many more wraps until its result frame is fully
+   * on the strip, counting the tail of a tall block that is still feeding in
+   * (the block finishes first, so the frame starts that many wraps later).
+   * `0` once the frame is placed, and whenever the reel is not stopping.
+   *
+   * A stop phase that scrolls its result in reads this to know when the frame
+   * has arrived, or how far it still has to travel: roughly
+   * `stopFeedRemaining * (cellMain + mainGap)`, less how far the strip has
+   * already moved into the current slot.
+   */
+  get stopFeedRemaining(): number {
+    return this._isStopping ? this._feedQueue.length + this.stopSequencer.remaining : 0;
+  }
+
   /** True while a `nudge()` tween is in flight on this reel. */
   get isNudging(): boolean {
     return this._isNudging;

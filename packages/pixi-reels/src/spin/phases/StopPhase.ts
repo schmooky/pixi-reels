@@ -73,9 +73,9 @@ export class StopPhase<TProfile extends SpeedProfile = SpeedProfile> extends Ree
       ),
       step('spinOut', (ctx) => {
         this._beginSpinOut();
-        // Sequencer consumes one symbol per wrap via Reel._onSymbolWrapped.
-        // When it's empty, the target frame is fully placed. time to land.
-        return ctx.until(() => !this._reel.stopSequencer.hasRemaining);
+        // One symbol feeds in per wrap via Reel._onSymbolWrapped. When none
+        // is left, the target frame is fully placed. time to land.
+        return ctx.until(() => this._reel.stopFeedRemaining === 0);
       }),
       step('land', () => {
         this.land();
