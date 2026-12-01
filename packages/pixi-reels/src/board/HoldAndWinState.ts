@@ -33,6 +33,12 @@ export class HoldAndWinState<TData = unknown> {
   private _round = 0;
   private _phase: HwPhase = 'idle';
   private _waveLanded: HwCoin<TData>[] = [];
+  /**
+   * Set when the last feature ended because the board filled, not because the
+   * counter ran out: the one case {@link resume} may continue. Cleared by
+   * `enter`, `resume` and `reset`.
+   */
+  private _endedFull = false;
 
   /**
    * `inactive` cells exist in the grid but take no part in the feature until
@@ -124,6 +130,7 @@ export class HoldAndWinState<TData = unknown> {
     }
     this._round = 0;
     this._phase = 'active';
+    this._endedFull = false;
     return [
       this._setRespins(this._defaultRespins, 'seed'),
       { type: 'feature:enter', payload: { seed: placed, respins: this._respinsLeft } },
@@ -206,6 +213,7 @@ export class HoldAndWinState<TData = unknown> {
     const done = full || this._respinsLeft <= 0;
     if (done) {
       this._phase = 'idle';
+      this._endedFull = full;
       effects.push({
         type: 'feature:end',
         payload: { coins: this.lockedCoins(), rounds: this._round, full },
@@ -245,6 +253,40 @@ export class HoldAndWinState<TData = unknown> {
       effects.push({ type: 'coin:released', payload: { coin, remaining: this._locked.size } });
     }
     return { effects, released };
+  }
+
+  /**
+   * Continue a feature that ended only because the board filled, now that it
+   * has free cells again: a symbol that left its cell after landing was
+   * `release()`d, or dormant cells were `activate()`d. Idle -> active, with the
+   * coins, the respin counter and the round number as they were; fires
+   * `feature:resume`. `feature:end` fires again when the feature ends again.
+   *
+   * Throws unless the last feature ended on a full board and the board has a
+   * free cell now: a feature that ran out of respins is over, and a board
+   * that is still full has nothing to respin.
+   */
+  resume(): HwEffect<TData>[] {
+    if (this._phase !== 'idle') {
+      throw new Error(`HoldAndWinBoard: resume() while the feature is ${this._phase} — it has not ended.`);
+    }
+    if (!this._endedFull) {
+      throw new Error(
+        'HoldAndWinBoard: resume() continues a feature that ended on a full board; ' +
+        'this one ran out of respins, was reset, or never started.',
+      );
+    }
+    if (this.isFull) {
+      throw new Error('HoldAndWinBoard: resume() on a board that is still full — release() or activate() a cell first.');
+    }
+    this._endedFull = false;
+    this._phase = 'active';
+    return [
+      {
+        type: 'feature:resume',
+        payload: { free: this.freeCells(), respins: this._respinsLeft, round: this._round },
+      },
+    ];
   }
 
   /**
@@ -304,6 +346,7 @@ export class HoldAndWinState<TData = unknown> {
     this._round = 0;
     this._respinsLeft = 0;
     this._phase = 'idle';
+    this._endedFull = false;
     return [{ type: 'feature:reset', payload: { clearedCoins } }];
   }
 

@@ -188,6 +188,7 @@ Each event carries your `TData` on its coins.
 | `respin:end` | `{ round, hits, respinsLeft }` | the wave finishes |
 | `board:full` | `{ coins }` | the last free cell locks |
 | `feature:end` | `{ coins, rounds, full }` | the feature is over and the board is idle |
+| `feature:resume` | `{ free, respins, round }` | `resume()` continued a feature that ended on a full board |
 | `coin:released` | `{ coin, remaining }` | `release()` removed a coin (the collect moment) |
 | `feature:reset` | `{ clearedCoins }` | `reset()` hard-cleared the board |
 | `feature:skip` | `{ inFlight, mode, speed?, payload? }` | `skip()` freed the in-flight cells, placed (`'slam'`) or landing through their stop (`'quicken'`). `speed` and `payload` are the press's options as given |
@@ -196,6 +197,22 @@ Each event carries your `TData` on its coins.
 coin. `reset()` is a hard clear back to idle and fires a single
 `feature:reset`, so a HUD that counts down on collect does not tick on a
 reset.
+
+A full board ends the feature. On some boards a symbol leaves its cell
+after it lands: a Mystery reveals into nothing, a collector clears, a
+symbol turns into an empty cell. When the game `release()`s that cell (or
+`activate()`s dormant ones) the board has room again, and `resume()`
+continues the feature with its coins, respin counter and round as they
+were. `feature:resume` fires, and `feature:end` fires again when the
+feature ends again. On such a board, wait for the game's own
+end-of-feature signal before starting the collect. `resume()` throws after
+a feature that ran out of respins, and on a board that is still full.
+
+```ts
+board.release(emptied); // the Mystery revealed into nothing
+board.resume();         // the server sent one more respin
+await board.respin(nextHits);
+```
 
 `setSymbolAt(cell, id, data)` rewrites a locked coin in place, for example
 a coin becoming MINI and then MAJOR, and keeps the board's ledger correct.

@@ -64,7 +64,19 @@ export type HoldAndWinBoardEvents<TData = unknown> = {
    * from events (HUD totals, meters) clear it here without triggering collect.
    */
   'feature:reset': [{ clearedCoins: number }];
+  /**
+   * With `full: true` the feature may go on: a game whose symbols can leave
+   * their cell after landing calls `resume()` once one has, and
+   * `feature:resume` follows. A listener that starts the collect here should
+   * wait for the game's own end-of-feature signal on such a board.
+   */
   'feature:end': [{ coins: HwCoin<TData>[]; rounds: number; full: boolean }];
+  /**
+   * Fired by `resume()` - a feature that ended on a full board goes on, with
+   * its coins, respin counter and round as they were. `free` is the cells the
+   * next respin spins.
+   */
+  'feature:resume': [{ free: HwCell[]; respins: number; round: number }];
   /**
    * Fired by `activate()` - dormant cells joined the board. `capacity` is the
    * new total of active cells, the number `isFull` is measured against.

@@ -436,7 +436,11 @@ const HW_METHODS: [string, string][] = [
     0); <code>release()</code>, <code>activate()</code> and <code>swap()</code> throw
     during a wave; <code>reset()</code> clears the ledger, restores inactive cells and
     emits only <code>feature:reset</code>; <code>beginWave()</code> throws on an
-    inactive, locked or duplicate hit.
+    inactive, locked or duplicate hit. <code>resume()</code> takes idle back to
+    active without touching the coins, the counter or the round, but only when the
+    last feature ended on a full board and a <code>release()</code>
+    or <code>activate()</code> has freed a cell since; it
+    emits <code>feature:resume</code>.
   </p>
 
   <p>
@@ -522,7 +526,7 @@ const HW_METHODS: [string, string][] = [
     The board talks back on its own bus, one object per
     event: <code>feature:enter</code>, <code>respin:start</code>, <code>cell:landed</code> (in
     stagger
-    order), <code>coin:locked</code>, <code>coin:released</code>, <code>respins:changed</code>, <code>respin:end</code>, <code>board:full</code>, <code>feature:skip</code>, <code>feature:reset</code>, <code>feature:end</code>, <code>cells:activated</code> and <code>speed:changed</code>.
+    order), <code>coin:locked</code>, <code>coin:released</code>, <code>respins:changed</code>, <code>respin:end</code>, <code>board:full</code>, <code>feature:skip</code>, <code>feature:reset</code>, <code>feature:end</code>, <code>feature:resume</code>, <code>cells:activated</code> and <code>speed:changed</code>.
     The payloads are on the <a href="/architecture/events/">events page</a>. A coin
     is <code>HwCoin {'{ readonly cell, readonly id, data? }'}</code>: the board
     owns <code>cell</code> and <code>id</code>, and <code>data</code> is yours to

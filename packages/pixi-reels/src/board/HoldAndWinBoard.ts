@@ -432,6 +432,27 @@ export class HoldAndWinBoard<TData = unknown> implements Disposable {
   }
 
   /**
+   * Continue a feature that ended only because the board filled, once
+   * {@link release} or {@link activate} has freed a cell: the coins, the
+   * respin counter and the round stay as they were, and `feature:resume`
+   * fires. The next {@link respin} spins the free cells. For boards whose
+   * symbols can leave their cell after landing (a Mystery revealing into
+   * nothing, a collector clearing), typically driven by the server. Throws
+   * when the feature ran out of respins, is still running, or the board is
+   * still full.
+   *
+   * @example
+   * ```ts
+   * board.release(emptied); // the Mystery revealed into nothing
+   * board.resume();          // the server sent one more respin
+   * await board.respin(nextHits);
+   * ```
+   */
+  resume(): void {
+    this._apply(this._state.resume());
+  }
+
+  /**
    * Press skip on whatever is spinning. Under `'slam'` (the default unless the
    * builder's `skipMode()` says otherwise) every in-flight cell is placed on
    * its landed position; under `'quicken'` every in-flight cell drops its

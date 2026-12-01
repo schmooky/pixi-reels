@@ -420,3 +420,118 @@ describe('HoldAndWinState inactive cells', () => {
     expect(s.isActive(BOTTOM)).toBe(false);
   });
 });
+
+describe('HoldAndWinState resume', () => {
+  // A 3-cell column, infinite respins: the server decides when the bonus ends.
+  const COLUMN: HwCell[] = [0, 1, 2].map((cell) => ({ reel: 0, cell }));
+  const fill = (s: HoldAndWinState<{ value: number }>) => {
+    s.enter([{ cell: COLUMN[0], id: 'coin' }]);
+    s.beginWave([{ cell: COLUMN[1], id: 'coin' }, { cell: COLUMN[2], id: 'mystery' }]);
+    s.land(COLUMN[1], { cell: COLUMN[1], id: 'coin' });
+    s.land(COLUMN[2], { cell: COLUMN[2], id: 'mystery' });
+    return s.endWave();
+  };
+
+  it('continues a feature that ended on a full board once a cell is released', () => {
+    const s = new HoldAndWinState<{ value: number }>(COLUMN, Number.POSITIVE_INFINITY);
+    expect(types(fill(s).effects)).toEqual(['respins:changed', 'respin:end', 'board:full', 'feature:end']);
+    expect(s.phase).toBe('idle');
+
+    // The Mystery reveals into nothing and leaves its cell.
+    s.release([COLUMN[2]]);
+    expect(s.phase).toBe('idle');
+    const fx = s.resume();
+    expect(types(fx)).toEqual(['feature:resume']);
+    expect(fx[0].payload).toEqual({ free: [COLUMN[2]], respins: Number.POSITIVE_INFINITY, round: 1 });
+    expect(s.phase).toBe('active');
+    expect(s.round).toBe(1);
+    expect(s.lockedCoins().map((c) => c.cell)).toEqual([COLUMN[0], COLUMN[1]]);
+
+    // The next respin spins the freed cell only, and the round goes on from 1.
+    const wave = s.beginWave([]);
+    expect(wave.round).toBe(2);
+    expect(wave.spinning).toEqual([COLUMN[2]]);
+  });
+
+  it('keeps the counter as the full board left it', () => {
+    const s = new HoldAndWinState<{ value: number }>(COLUMN, 3);
+    fill(s);
+    expect(s.respinsLeft).toBe(3); // the wave hit, so it reset
+    s.release([COLUMN[2]]);
+    s.resume();
+    expect(s.respinsLeft).toBe(3);
+  });
+
+  it('ends again, and can resume again, when the board fills again', () => {
+    const s = new HoldAndWinState<{ value: number }>(COLUMN, 3);
+    fill(s);
+    s.release([COLUMN[2]]);
+    s.resume();
+    s.beginWave([{ cell: COLUMN[2], id: 'coin' }]);
+    s.land(COLUMN[2], { cell: COLUMN[2], id: 'coin' });
+    const { effects } = s.endWave();
+    expect(types(effects)).toContain('feature:end');
+    expect(effects.find((e) => e.type === 'feature:end')?.payload).toMatchObject({ rounds: 2, full: true });
+    s.release([COLUMN[0]]);
+    expect(() => s.resume()).not.toThrow();
+  });
+
+  it('continues after activate() opens dormant cells on a full board', () => {
+    const s = new HoldAndWinState<{ value: number }>(COLUMN, 3, [COLUMN[2]]);
+    s.enter([{ cell: COLUMN[0], id: 'coin' }]);
+    s.beginWave([{ cell: COLUMN[1], id: 'coin' }]);
+    s.land(COLUMN[1], { cell: COLUMN[1], id: 'coin' });
+    expect(types(s.endWave().effects)).toContain('board:full');
+    s.activate([COLUMN[2]]);
+    expect(types(s.resume())).toEqual(['feature:resume']);
+    expect(s.beginWave([]).spinning).toEqual([COLUMN[2]]);
+  });
+
+  it('refuses a board that is still full', () => {
+    const s = new HoldAndWinState<{ value: number }>(COLUMN, 3);
+    fill(s);
+    expect(() => s.resume()).toThrow(/still full/);
+    expect(s.phase).toBe('idle');
+  });
+
+  it('refuses a feature that ran out of respins', () => {
+    const s = new HoldAndWinState<{ value: number }>(COLUMN, 1);
+    s.enter([{ cell: COLUMN[0], id: 'coin' }]);
+    s.beginWave([]);
+    expect(s.endWave().effects.find((e) => e.type === 'feature:end')?.payload).toMatchObject({ full: false });
+    expect(() => s.resume()).toThrow(/ended on a full board/);
+  });
+
+  it('refuses before enter(), after reset(), and while the feature runs', () => {
+    const s = new HoldAndWinState<{ value: number }>(COLUMN, 3);
+    expect(() => s.resume()).toThrow(/ended on a full board/);
+    fill(s);
+    s.release([COLUMN[2]]);
+    s.reset();
+    expect(() => s.resume()).toThrow(/ended on a full board/);
+    s.enter([{ cell: COLUMN[0], id: 'coin' }]);
+    expect(() => s.resume()).toThrow(/while the feature is active/);
+    s.beginWave([]);
+    expect(() => s.resume()).toThrow(/while the feature is spinning/);
+  });
+
+  it('only once per ended feature', () => {
+    const s = new HoldAndWinState<{ value: number }>(COLUMN, 3);
+    fill(s);
+    s.release([COLUMN[2]]);
+    s.resume();
+    expect(() => s.resume()).toThrow(/while the feature is active/);
+  });
+
+  it('leaves the collect flow alone: release() after the end does not resume by itself', () => {
+    const s = new HoldAndWinState<{ value: number }>(COLUMN, 3);
+    fill(s);
+    s.release(COLUMN);
+    expect(s.phase).toBe('idle');
+    expect(() => s.enter([{ cell: COLUMN[1], id: 'coin' }])).not.toThrow();
+    // A new feature started; the old full-board end no longer counts.
+    s.beginWave([]);
+    s.endWave();
+    expect(() => s.resume()).toThrow(/while the feature is active/);
+  });
+});
