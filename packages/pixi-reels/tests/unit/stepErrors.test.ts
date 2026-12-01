@@ -3,10 +3,12 @@
  *
  * The first step runs inside `run()`'s promise executor, so its throw rejects
  * the phase and the controller recovers (`phase-chain-threw`, then a slam).
- * Every step after an async one starts from a promise callback instead, and
- * its throw used to become an unhandled rejection: the phase never finished,
- * the reel stayed halted and `spin()` never settled. StopPhase's `land` step,
- * which calls every landed symbol's `onReelLanded()`, is one of those steps.
+ * A step after an async one starts from a promise callback instead, and its
+ * throw used to become an unhandled rejection: the phase never finished, the
+ * reel stayed halted and `spin()` never settled. A step after one that returned
+ * `ctx.until()` starts from `tickSteps()`, inside the ticker's update, and its
+ * throw must not escape the tick either. StopPhase's `land` step, which calls
+ * every landed symbol's `onReelLanded()`, starts that way, after `spinOut`.
  */
 import type { Ticker } from 'pixi.js';
 import { describe, it, expect } from 'vitest';
@@ -32,7 +34,8 @@ const FAST: SpeedProfile = {
 describe('a throwing step', () => {
   it.each([
     ['first in the stop phase', insertBefore, 'delay'],
-    ['later in the stop phase', insertAfter, 'spinOut'],
+    ['after a ctx.until() step', insertAfter, 'spinOut'],
+    ['after an async step', insertAfter, 'bounce'],
   ] as const)('%s settles the spin through phase-chain-threw', async (_, insert, anchor) => {
     const boom = new Error('step threw');
     const h = createTestReelSet({

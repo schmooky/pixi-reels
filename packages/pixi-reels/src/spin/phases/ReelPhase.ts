@@ -423,8 +423,15 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     // frame a frame of travel past rest before `land` snaps it back.
     if (ended && run.current === ended) {
       run.current = null;
-      this._stepEvent(run.steps[run.index]!.name, 'end');
-      this._nextStep(run);
+      try {
+        this._stepEvent(run.steps[run.index]!.name, 'end');
+        this._nextStep(run);
+      } catch (err: unknown) {
+        // As in `_nextStep()`'s callback: a step started here throws inside the
+        // ticker's update, outside `run()`'s executor. Reject the phase so the
+        // controller's `phase-chain-threw` recovery lands the reel.
+        this._reject?.(err);
+      }
     }
   }
 
