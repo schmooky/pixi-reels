@@ -1,6 +1,6 @@
 import type { gsap } from 'gsap';
 import type { Container } from 'pixi.js';
-import { ReelPhase } from './ReelPhase.js';
+import { ReelPhase, respeedRate } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
 import type {SpeedProfile, SkipContext } from '../../config/types.js';
 import type { ReelSymbol } from '../../symbols/ReelSymbol.js';
@@ -52,6 +52,11 @@ interface DropJob {
   startMain: number;
   finalMain: number;
   offsetCells: number;
+}
+
+/** How long one run of a fall or drop-in lasts end to end: `n` cells, staggered. */
+function runLength(config: { duration: number; cellStagger: number }, cells: number): number {
+  return config.cellStagger * Math.max(0, cells - 1) + config.duration;
 }
 
 /**
@@ -353,6 +358,17 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
   }
 
   update(_deltaMs: number): void {}
+
+  /**
+   * A live `setSpeed`: the drop still running plays out at the new profile's
+   * pace, relative to its new length.
+   */
+  protected override onRespeed(_previous: TProfile): void {
+    const before = this._drop;
+    this._drop = mergeDropInConfig(this._baseDrop, this._speed.tumble?.dropIn);
+    const cells = Math.max(1, this._jobs.length);
+    this.retime(this._timeline, respeedRate(runLength(before, cells), runLength(this._drop, cells)));
+  }
 
   protected onSkip(ctx: SkipContext = { mode: 'slam' }): void {
     const axis = this._reel.axis;

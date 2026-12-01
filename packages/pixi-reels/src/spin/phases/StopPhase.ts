@@ -1,6 +1,6 @@
 import type { Reel } from '../../core/Reel.js';
 import type { SkipContext, SpeedProfile } from '../../config/types.js';
-import { ReelPhase } from './ReelPhase.js';
+import { ReelPhase, respeedRate } from './ReelPhase.js';
 import { step } from './steps.js';
 import type { PhaseStep, StepContext, StepsEditor } from './steps.js';
 
@@ -136,6 +136,25 @@ export class StopPhase<TProfile extends SpeedProfile = SpeedProfile> extends Ree
 
   update(_deltaMs: number): void {
     this.tickSteps();
+  }
+
+  /**
+   * A live `setSpeed`: the stagger wait, the spin-out speed and the bounce
+   * play out at the new profile's pace. A spin-out that is crawling in after
+   * a tease keeps its crawl.
+   */
+  protected override onRespeed(previous: TProfile): void {
+    const before = this.timingFor(previous);
+    const after = this.timing;
+    const step = this.currentStep;
+    if (step === 'delay') {
+      this.retimeStep(respeedRate(before.stopDelay, after.stopDelay));
+    } else if (step === 'spinOut' && !this._config?.preserveSpeed) {
+      if (this._reel.hasDrive) this._reel.targetSpeed = after.spinSpeed;
+      else this._reel.forceSpeed(after.spinSpeed);
+    } else if (step === 'bounce') {
+      this.retimeStep(respeedRate(before.bounceDuration, after.bounceDuration));
+    }
   }
 
   /**

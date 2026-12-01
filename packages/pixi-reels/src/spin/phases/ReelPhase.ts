@@ -113,6 +113,17 @@ const DEFAULT_BOUNCE_EASE = 'power1.out';
 
 const SLAM: SkipContext = { mode: 'slam' };
 
+/**
+ * How much faster something that lasts `before` ms on the old profile plays
+ * when the new one says `after`: `before / after`. Nothing to scale (`before`
+ * of 0) is 1; a new length of 0 is `Infinity`, which finishes it at once.
+ */
+export function respeedRate(before: number, after: number): number {
+  if (!(before > 0)) return 1;
+  if (!(after > 0)) return Number.POSITIVE_INFINITY;
+  return before / after;
+}
+
 /** One `runSteps()` pass: the list, the cursor, the step in flight. */
 interface StepRun {
   steps: PhaseStep[];
@@ -122,6 +133,10 @@ interface StepRun {
   quickened: boolean;
   /** `ctx.until()` predicates waiting on a frame. */
   pending: Waiter[];
+  /** `ctx.wait()` timers still running, so a respeed can retime them. */
+  timers: Set<gsap.core.Tween>;
+  /** What the step in flight returned, so a respeed can retime its animation. */
+  returned?: StepResult;
 }
 
 /** One `ctx.until()`: its predicate, and how to resolve the promise it returned. */
@@ -220,6 +235,11 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
       this._context.phase || this.name,
       this._context.anticipated,
     );
+  }
+
+  /** {@link timing} for another profile: the one a respeed replaced, say. */
+  protected timingFor(profile: TProfile): TProfile {
+    return resolvePhaseProfile(profile, this._context.phase || this.name, this._context.anticipated);
   }
 
   /** How this phase was created: which reel, and what had already happened to it. */
@@ -325,6 +345,64 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     this._complete();
   }
 
+  /**
+   * Move this running phase onto another speed profile: what `setSpeed(name,
+   * { live: true })` does to every phase in flight. The profile is swapped
+   * first, so every step still to come reads it through {@link timing}; then
+   * {@link onRespeed} retimes what is already running. Inactive phases, and a
+   * profile that is already the one in use, are left alone.
+   */
+  respeed(next: TProfile): void {
+    if (!this._isActive || next === this._speed) return;
+    const previous = this._speed;
+    this._speed = next;
+    this.onRespeed(previous);
+  }
+
+  /**
+   * Retime what this phase has in flight after {@link respeed} swapped
+   * `previous` for the profile now in {@link speed}. The default does
+   * nothing: the step in flight finishes on its old timing and the steps
+   * after it read the new profile. The built-in phases speed up their
+   * running animations; a custom phase overrides this to do the same, with
+   * {@link retimeStep} for its steps or {@link retime} for its own tweens.
+   */
+  protected onRespeed(_previous: TProfile): void {}
+
+  /**
+   * Play an animation's remainder `rate` times as fast as it is playing now.
+   * A `rate` of `Infinity` finishes it at once, callbacks included; a rate of
+   * 1, or one that is not positive, leaves it alone.
+   */
+  protected retime(animation: gsap.core.Animation | null | undefined, rate: number): void {
+    if (!animation || !(rate > 0) || rate === 1) return;
+    if (rate === Number.POSITIVE_INFINITY) {
+      animation.progress(1);
+      return;
+    }
+    animation.timeScale(animation.timeScale() * rate);
+  }
+
+  /**
+   * {@link retime} the step in flight: the animation it returned and any
+   * `ctx.wait()` it is in.
+   */
+  protected retimeStep(rate: number): void {
+    const run = this._stepRun;
+    if (!run || !run.current) return;
+    const returned = run.returned;
+    if (returned && typeof (returned as gsap.core.Animation).timeScale === 'function') {
+      this.retime(returned as gsap.core.Animation, rate);
+    }
+    for (const timer of [...run.timers]) this.retime(timer, rate);
+  }
+
+  /** The name of the step in flight, or `null` between steps and outside a step run. */
+  protected get currentStep(): string | null {
+    const run = this._stepRun;
+    return run?.current ? (run.steps[run.index]?.name ?? null) : null;
+  }
+
   /** Called each frame while the phase is active. */
   abstract update(deltaMs: number): void;
 
@@ -375,6 +453,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
       cancelled: false,
       quickened: this._quickened,
       pending: [],
+      timers: new Set(),
     };
     this._stepRun = run;
     this._nextStep(run);
@@ -451,7 +530,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     }
     const controller = new AbortController();
     this._stepEvent(current.name, 'start');
-    let returned: StepResult;
+    let returned: StepResult | undefined;
     const running = runStep(
       (ctx) => (returned = current.run(ctx)),
       this._stepContext(run, current.name, controller.signal),
@@ -467,6 +546,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
       return;
     }
     run.current = running;
+    run.returned = returned;
     const wait = run.pending.find((waiter) => waiter.promise === returned);
     if (wait) wait.step = running;
     void running.done.then(() => {
@@ -514,8 +594,13 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
             resolve();
             return;
           }
-          const call = reel.gsap.delayedCall(ms / 1000, resolve);
+          const call = reel.gsap.delayedCall(ms / 1000, () => {
+            run.timers.delete(call);
+            resolve();
+          });
+          run.timers.add(call);
           signal.addEventListener('abort', () => {
+            run.timers.delete(call);
             call.kill();
             resolve();
           });

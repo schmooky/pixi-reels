@@ -35,6 +35,19 @@ export class SpinPhase<TProfile extends SpeedProfile = SpeedProfile> extends Ree
     }
   }
 
+  /**
+   * A live `setSpeed`: the reel spins at the new profile's speed from now on,
+   * and the floor drops to the new profile's `minimumSpinTime` if that is
+   * lower. A live change never makes a reel wait longer than it already had to.
+   */
+  protected override onRespeed(_previous: TProfile): void {
+    const after = this.timing;
+    if (this._reel.hasDrive) this._reel.targetSpeed = after.spinSpeed;
+    else this._reel.forceSpeed(after.spinSpeed);
+    if (after.minimumSpinTime !== undefined) this._minTime = Math.min(this._minTime, after.minimumSpinTime);
+    if (this._readyToStop && this._elapsed >= this._minTime) this._complete();
+  }
+
   /** Signal that this phase should end (called by SpinController when result arrives). */
   resolve(): void {
     this._readyToStop = true;

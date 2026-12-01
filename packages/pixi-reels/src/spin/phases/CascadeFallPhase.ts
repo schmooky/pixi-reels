@@ -1,6 +1,6 @@
 import type { gsap } from 'gsap';
 import type { Container } from 'pixi.js';
-import { ReelPhase } from './ReelPhase.js';
+import { ReelPhase, respeedRate } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
 import type {SpeedProfile, SkipContext } from '../../config/types.js';
 import type { SpinningMode } from '../modes/SpinningMode.js';
@@ -25,6 +25,11 @@ export interface CascadeFallPhaseConfig {
   /** Reel-set event bus, injected by SpinController so the phase can emit
    *  `cascade:fall:*` events. */
   events: EventEmitter<ReelSetEvents>;
+}
+
+/** How long one run of a fall or drop-in lasts end to end: `n` cells, staggered. */
+function runLength(config: { duration: number; cellStagger: number }, cells: number): number {
+  return config.cellStagger * Math.max(0, cells - 1) + config.duration;
 }
 
 /**
@@ -104,6 +109,19 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
     } else {
       this._beginFall(config.events);
     }
+  }
+
+  /**
+   * A live `setSpeed`: the stagger wait and the fall still running play out
+   * at the new profile's pace. The rest of the fall takes as long, relative
+   * to its new length, as it had left of its old one.
+   */
+  protected override onRespeed(previous: TProfile): void {
+    this.retime(this._delayedCall, respeedRate(previous.spinDelay, this._speed.spinDelay));
+    const before = this._fall;
+    this._fall = mergeFallConfig(this._baseFall, this._speed.tumble?.fall);
+    const cells = this._reel.visibleCells;
+    this.retime(this._timeline, respeedRate(runLength(before, cells), runLength(this._fall, cells)));
   }
 
   protected _beginFall(events: EventEmitter<ReelSetEvents>): void {

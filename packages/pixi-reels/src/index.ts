@@ -145,7 +145,7 @@ export type { StaticSpinSymbolOptions } from './snapshot/StaticSpinSymbol.js';
 export { setLogLevel, getLogLevel, onNotice } from './utils/notify.js';
 export type { LogLevel, Notice } from './utils/notify.js';
 
-export { ReelPhase } from './spin/phases/ReelPhase.js';
+export { ReelPhase, respeedRate } from './spin/phases/ReelPhase.js';
 export type { BounceContext, BounceOptions, ReelBounce } from './spin/phases/ReelPhase.js';
 // The steps the built-in phases run, and the editors a game reconfigures
 // them with through `f.register('stop', StopPhase, { steps })`.

@@ -3139,9 +3139,29 @@ export class ReelSet extends Container implements Disposable {
     return this._speedManager;
   }
 
-  /** Change speed and emit event. */
-  setSpeed(name: string): void {
+  /**
+   * Change speed and emit `speed:changed`.
+   *
+   * By default the round in flight finishes on the profile it started with
+   * and the next `spin()` takes the new one. With `{ live: true }` the round
+   * in flight moves too: every phase still to come runs on the new profile,
+   * and the running ones retime what they have left (the stagger waits, the
+   * ramp, the spin speed, the bounce, a tumble's fall and drop-in). That is
+   * the turbo button a player presses mid-spin.
+   *
+   * Which direction is allowed is the game's call. To keep turbo once it is
+   * pressed, change speed live only towards turbo, and change back without
+   * `live`.
+   *
+   * @example
+   * ```ts
+   * turbo.on('pointerdown', () => reelSet.setSpeed('turbo', { live: true }));
+   * turbo.on('pointerup', () => reelSet.setSpeed('normal')); // from the next spin
+   * ```
+   */
+  setSpeed(name: string, options: { live?: boolean } = {}): void {
     const { previous, current } = this._speedManager.set(name);
+    if (options.live) this._spinController.respeed(current);
     this._bus.emit('speed:changed', current, previous);
     // Tell the spin controller this was a user-driven change (not the
     // internal `skip()` boost), so the next `spin()`'s restore path

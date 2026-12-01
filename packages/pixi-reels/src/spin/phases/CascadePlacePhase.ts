@@ -1,5 +1,5 @@
 import type { gsap } from 'gsap';
-import { ReelPhase } from './ReelPhase.js';
+import { ReelPhase, respeedRate } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
 import type {SpeedProfile, SkipContext } from '../../config/types.js';
 import type { ReelSymbol } from '../../symbols/ReelSymbol.js';
@@ -87,6 +87,11 @@ export class CascadePlacePhase<TProfile extends SpeedProfile = SpeedProfile> ext
   /** Visible cells this refill leaves where they are. */
   private _stillCells(config: CascadePlacePhaseConfig): number[] {
     return this._offsets(config).filter((off) => off.offsetCells === 0).map((off) => off.cell);
+  }
+
+  /** A live `setSpeed`: the stagger wait before the place plays out at the new profile's pace. */
+  protected override onRespeed(previous: TProfile): void {
+    this.retime(this._delayedCall, respeedRate(previous.stopDelay, this._speed.stopDelay));
   }
 
   protected _doPlace(): void {
