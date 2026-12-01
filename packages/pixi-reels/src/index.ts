@@ -183,7 +183,7 @@ export type { TumbleConfig, TumbleFallConfig, TumbleDropInConfig } from './casca
 // have passed, and hand-writing every field is how a subclass silently drifts
 // from the set's actual tumble settings.
 export { resolveTumbleConfig } from './cascade/TumbleConfig.js';
-export type { ResolvedTumbleConfig } from './cascade/TumbleConfig.js';
+export type { ResolvedTumbleConfig, ResolvedFallConfig } from './cascade/TumbleConfig.js';
 export type { Cell, DropOffset } from './cascade/tumbleAlgorithm.js';
 export { computeDropOffsets } from './cascade/tumbleAlgorithm.js';
 export type { CascadeFallPhaseConfig } from './spin/phases/CascadeFallPhase.js';

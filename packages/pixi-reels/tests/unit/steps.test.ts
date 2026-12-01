@@ -128,6 +128,25 @@ describe("f.register('stop', StopPhase, { steps })", () => {
     ticker.destroy();
   });
 
+  it("keeps a ramp a game edited to its own top speed (the 'announce' step only re-aims after a live setSpeed)", async () => {
+    const OWN_SPEED = 7;
+    const { reelSet, ticker } = build((f) => {
+      f.register('start', StartPhase, {
+        steps: (steps) => replaceStep(steps, 'accelerate', step('accelerate', (ctx) => { ctx.reel.forceSpeed(OWN_SPEED); })),
+      });
+    });
+    let sawOwnSpeed = false;
+    reelSet.events.on('spin:allStarted', () => {
+      sawOwnSpeed = reelSet.reels.every((reel) => reel.speed === OWN_SPEED);
+    });
+    const spin = reelSet.spin();
+    reelSet.setResult(RESULT);
+    await pump(ticker, spin);
+    expect(sawOwnSpeed).toBe(true);
+    reelSet.destroy();
+    ticker.destroy();
+  });
+
   it('fails loud on a step name the phase does not have', () => {
     const steps: PhaseStep[] = [step('one', () => {}), step('two', () => {})];
     expect(() => insertBefore(steps, 'three', step('x', () => {}))).toThrow(/no step named 'three'.*one, two/);

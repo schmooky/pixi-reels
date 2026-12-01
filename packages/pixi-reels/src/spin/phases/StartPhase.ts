@@ -47,6 +47,8 @@ export class StartPhase<TProfile extends SpeedProfile = SpeedProfile> extends Re
   override readonly quickenable = true;
 
   protected readonly _options: StartPhaseOptions<TProfile>;
+  /** A live `setSpeed` landed while the ramp was running toward the old top speed. */
+  private _respedRamp = false;
 
   constructor(reel: Reel, speed: TProfile, options: StartPhaseOptions<TProfile> = {}) {
     super(reel, speed);
@@ -115,8 +117,10 @@ export class StartPhase<TProfile extends SpeedProfile = SpeedProfile> extends Re
       }),
       step('announce', () => {
         // A live `setSpeed` during the ramp sped it up but left its target:
-        // end on the speed the profile now in use spins at.
-        if (!reel.hasDrive && reel.speed !== this.timing.spinSpeed) reel.forceSpeed(this.timing.spinSpeed);
+        // end on the speed the profile now in use spins at. Only then: a
+        // ramp a game edited to its own target speed is left alone.
+        if (this._respedRamp && !reel.hasDrive) reel.forceSpeed(this.timing.spinSpeed);
+        this._respedRamp = false;
         reel.notifySpinStart();
       }),
     );
@@ -145,6 +149,7 @@ export class StartPhase<TProfile extends SpeedProfile = SpeedProfile> extends Re
     if (step === 'delay') {
       this.retimeStep(respeedRate(before.spinDelay, after.spinDelay));
     } else if (step === 'pull' || step === 'accelerate') {
+      if (step === 'accelerate') this._respedRamp = true;
       if (step === 'accelerate' && this._reel.hasDrive) this._reel.targetSpeed = after.spinSpeed;
       this.retimeStep(respeedRate(before.accelerationDuration ?? 300, after.accelerationDuration ?? 300));
     }

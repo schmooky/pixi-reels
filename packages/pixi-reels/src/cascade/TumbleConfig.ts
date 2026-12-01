@@ -162,9 +162,17 @@ export interface TumbleConfig {
   handover?: 'board' | 'reel';
 }
 
+/**
+ * A fall config with every field filled in. `overlap` stays optional: it
+ * arrived in 5.1.0, and a fall config written out by hand for 5.0.0 (to
+ * construct or subclass `CascadeFallPhase`) has to keep compiling. Missing
+ * means 0.
+ */
+export type ResolvedFallConfig = Required<Omit<TumbleFallConfig, 'overlap'>> & Pick<TumbleFallConfig, 'overlap'>;
+
 /** Resolved config with defaults applied. Internal type. */
 export interface ResolvedTumbleConfig {
-  fall: Required<TumbleFallConfig>;
+  fall: ResolvedFallConfig;
   dropIn: Required<TumbleDropInConfig>;
   gravity: 'auto' | Direction;
   handover: 'board' | 'reel';
@@ -235,9 +243,9 @@ export function resolveTumbleConfig(config: TumbleConfig | undefined): ResolvedT
  *. the base is never mutated.
  */
 export function mergeFallConfig(
-  base: Required<TumbleFallConfig>,
+  base: ResolvedFallConfig,
   override: TumbleFallConfig | undefined,
-): Required<TumbleFallConfig> {
+): ResolvedFallConfig {
   if (!override) return base;
   return {
     duration: override.duration ?? base.duration,

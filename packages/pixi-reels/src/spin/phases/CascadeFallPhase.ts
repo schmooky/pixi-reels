@@ -7,7 +7,7 @@ import type { SpinningMode } from '../modes/SpinningMode.js';
 import type { ReelSymbol } from '../../symbols/ReelSymbol.js';
 import type { EventEmitter } from '../../events/EventEmitter.js';
 import type { ReelSetEvents } from '../../events/ReelEvents.js';
-import type { TumbleFallConfig } from '../../cascade/TumbleConfig.js';
+import type { ResolvedFallConfig } from '../../cascade/TumbleConfig.js';
 import {
   gravitySign,
   mergeFallConfig,
@@ -49,12 +49,12 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
   readonly skippable = true;
   override readonly quickenable = true;
 
-  protected readonly _baseFall: Required<TumbleFallConfig>;
+  protected readonly _baseFall: ResolvedFallConfig;
   /** Resolved at `onEnter` time by merging the active speed profile's
    *  `tumble.fall` override (if any) over `_baseFall`. Lives only for the
    *  duration of a single run so a `setSpeed` between phases is honoured
    *  on the next entry. */
-  protected _fall: Required<TumbleFallConfig>;
+  protected _fall: ResolvedFallConfig;
   protected _timeline: gsap.core.Timeline | null = null;
   protected _delayedCall: gsap.core.Tween | null = null;
   /** Views actively being faded out. Tracked so `onSkip` can hide them
@@ -80,7 +80,7 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
   constructor(
     reel: Reel,
     speed: TProfile,
-    fall: Required<TumbleFallConfig>,
+    fall: ResolvedFallConfig,
     gravity: 'auto' | Direction = 'auto',
   ) {
     super(reel, speed);
@@ -246,7 +246,7 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
 
     // Overlap: hand the reel on before the last symbols are out. Capped at
     // the fall's own length, so it cannot hand over before the fall starts.
-    const overlapSec = Math.min(this._fall.overlap / 1000, tl.duration());
+    const overlapSec = Math.min((this._fall.overlap ?? 0) / 1000, tl.duration());
     if (overlapSec > 0) tl.call(() => this._handOver(events), undefined, tl.duration() - overlapSec);
   }
 
