@@ -284,3 +284,42 @@ describe('BoardGrid.dimSymbols', () => {
     expect(() => undim()).not.toThrow();
   });
 });
+
+describe('BoardGrid.dimSymbols({ only })', () => {
+  it('tints just the named cells and leaves the rest alone', () => {
+    const { grid, settle, destroy } = make();
+    const picked = { reel: 1, cell: 1 };
+    const undim = grid.dimSymbols({ only: [picked], fade: 0 });
+    expect(grid.dimmedSymbolCells).toEqual([picked]);
+    for (const cell of grid.cells()) {
+      const hit = cell.reel === picked.reel && cell.cell === picked.cell;
+      expect(tintAt(grid, cell)).toBe(hit ? greyFor(DEFAULT_DIM_AMOUNT) : NO_TINT);
+    }
+    undim();
+    settle();
+    expect(grid.dimmedSymbolCells).toEqual([]);
+    expect(tintAt(grid, picked)).toBe(NO_TINT);
+    destroy();
+  });
+
+  it('tints nothing on only: [], and still counts as the symbol dim that is up', () => {
+    const { grid, destroy } = make();
+    const undim = grid.dimSymbols({ only: [], fade: 0 });
+    expect(grid.dimmedSymbolCells).toEqual([]);
+    for (const cell of grid.cells()) expect(tintAt(grid, cell)).toBe(NO_TINT);
+    expect(() => grid.dimSymbols()).toThrow(/a symbol dim is already up/);
+    undim();
+    destroy();
+  });
+
+  it('refuses except and only together, before tinting anything', () => {
+    const { grid, destroy } = make();
+    const both = { except: [{ reel: 0, cell: 0 }], only: [{ reel: 1, cell: 0 }] };
+    expect(() => grid.dimSymbols(both as never)).toThrow(
+      'BoardGrid.dimSymbols(): pass either "except" or "only", not both.',
+    );
+    expect(grid.dimmedSymbolCells).toEqual([]);
+    for (const cell of grid.cells()) expect(tintAt(grid, cell)).toBe(NO_TINT);
+    destroy();
+  });
+});

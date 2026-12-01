@@ -410,6 +410,8 @@ Each cell is its own reel set, so the clovers the engine lifts above the cells a
 
 `board.dim({ except })` goes with `lift()`. The dim draws above the clovers and below anything lifted, so a lifted cell stays in front of it whether or not it is in `except`. A dim covers cells, not symbol ids, so this collect works out which cells hold the gold clovers it is about to sweep and spares them. The money stays bright and the blanks go dark. The dim fades in and out over `fade` ms off the board's own ticker, and `fade: 0` cuts.
 
+To dim just a few cells and leave the rest alone, name them in `only` instead: `board.dim({ only: [blocker, blank] })`. `except` and `only` can't be passed together, and `only: []` dims nothing. `dimSymbols()` takes the same two options.
+
 <RecipeDemo code="hold-and-win-clover-lift-dim" height={400} />
 
 <a id="hold-and-win-clover-dim-symbols"></a>

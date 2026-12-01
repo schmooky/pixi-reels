@@ -238,6 +238,7 @@ export { BoardGrid, DEFAULT_DIM_AMOUNT, DEFAULT_DIM_FADE_MS } from './board/Boar
 export type {
   BoardCell,
   BoardCellMaskInfo,
+  BoardDimOptions,
   BoardCellZIndexContext,
   BoardCellZIndexResolver,
   BoardSpinTarget,

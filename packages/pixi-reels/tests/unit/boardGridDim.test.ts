@@ -230,3 +230,47 @@ describe('BoardGrid.dim', () => {
     expect(() => undim()).not.toThrow();
   });
 });
+
+describe('BoardGrid.dim({ only })', () => {
+  it('covers just the named cells and leaves the rest alone', () => {
+    const { grid, settle, destroy } = make();
+    const picked = [{ reel: 2, cell: 1 }, { reel: 0, cell: 0 }];
+    const undim = grid.dim({ only: picked });
+    // In grid order, like an `except` dim reports them.
+    expect(grid.dimmedCells).toEqual([{ reel: 0, cell: 0 }, { reel: 2, cell: 1 }]);
+    expect(rects(grid)).toHaveLength(2);
+    undim();
+    expect(grid.dimmedCells).toEqual([]);
+    settle();
+    expect(rects(grid)).toEqual([]);
+    destroy();
+  });
+
+  it('dims nothing on only: [], and still counts as the dim that is up', () => {
+    const { grid, destroy } = make();
+    const undim = grid.dim({ only: [] });
+    expect(grid.dimmedCells).toEqual([]);
+    expect(rects(grid)).toEqual([]);
+    expect(() => grid.dim()).toThrow(/a dim is already up/);
+    undim();
+    expect(() => grid.dim()).not.toThrow();
+    destroy();
+  });
+
+  it('refuses except and only together, before drawing anything', () => {
+    const { grid, destroy } = make();
+    const both = { except: [{ reel: 0, cell: 0 }], only: [{ reel: 1, cell: 0 }] };
+    expect(() => grid.dim(both as never)).toThrow('BoardGrid.dim(): pass either "except" or "only", not both.');
+    expect(grid.dimmedCells).toEqual([]);
+    expect(rects(grid)).toEqual([]);
+    expect(() => grid.dim()).not.toThrow();
+    destroy();
+  });
+
+  it('validates the named cells like except does', () => {
+    const { grid, destroy } = make();
+    expect(() => grid.dim({ only: [{ reel: 9, cell: 0 }] })).toThrow();
+    expect(grid.dimmedCells).toEqual([]);
+    destroy();
+  });
+});
