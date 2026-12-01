@@ -1562,6 +1562,12 @@ Rounds alternate in the demo: one plays out on the slow profile, the next presse
 
 Live demo (turbo-mid-spin): https://pixi-reels.schmooky.dev/mechanics/feel/#turbo-mid-spin
 
+#### A stop that brakes into its result
+
+The built-in stop keeps full speed until the result is on the strip, then bounces. A `StopPhase` subclass can slow the reel down as its result scrolls in instead. `reel.stopFeedRemaining` is how many more symbols the reel feeds in before its result frame is complete, counting the tail of a tall block, and `0` once it is placed or when the reel is not stopping. The demo aims the spin speed at that count each frame and prints it under each reel.
+
+Live demo (stop-brake): https://pixi-reels.schmooky.dev/mechanics/feel/#stop-brake
+
 ### Hold & Win
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/
 Coins stick where they land and the empty cells respin until the counter runs out or the board fills.
@@ -2174,6 +2180,8 @@ Live demo (hold-and-win-clover-lift): https://pixi-reels.schmooky.dev/mechanics/
 
 To dim just a few cells and leave the rest alone, name them in `only` instead: `board.dim({ only: [blocker, blank] })`. `except` and `only` can't be passed together, and `only: []` dims nothing. `dimSymbols()` takes the same two options.
 
+Live demo (hold-and-win-clover-dim-only): https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-lift-dim
+
 Live demo (hold-and-win-clover-lift-dim): https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-lift-dim
 
 ##### Dim the cell or the art
@@ -2193,6 +2201,12 @@ In the last step the cell is swapped to the empty id. There is no art left to di
 Watch for this on a real board. If your blank tile is a registered symbol, as the dark tile is in the clover demos (the `empty` id), it is art and `dimSymbols()` dims it too. Draw anything that must stay lit in `cellChrome()`, or name its cell in `except`.
 
 Live demo (hold-and-win-clover-dim-one-cell): https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-dim-one-cell
+
+##### A full board that opens up again
+
+A full board ends the feature. On a board whose symbols can leave their cell after landing, such as a Mystery that reveals into nothing, the game `release()`s that cell and calls `resume()` when the server sends another respin. The coins, the respin counter and the round stay as they were, and `feature:resume` fires. On such a board, start the collect on the game's own end-of-feature signal rather than on `feature:end`.
+
+Live demo (hold-and-win-clover-resume): https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-resume
 
 ### Infinity reels
 URL: https://pixi-reels.schmooky.dev/mechanics/infinity-reels/
@@ -9533,6 +9547,10 @@ How to vertically align reels of differing pixel heights.
 ### ReelCurveInput
 URL: https://pixi-reels.schmooky.dev/api/types/index.ReelCurveInput/
 curve(0.35) and curve({ amount: 0.35 }) mean the same thing.
+
+### ResolvedFallConfig
+URL: https://pixi-reels.schmooky.dev/api/types/index.ResolvedFallConfig/
+A fall config with every field filled in. overlap stays optional: it arrived in 5.1.0, and a fall config written out by hand for 5.0.0 (to construct or…
 
 ### RoundedMaskScope
 URL: https://pixi-reels.schmooky.dev/api/types/index.RoundedMaskScope/
@@ -19769,6 +19787,96 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 }
 ```
 
+### hold-and-win-clover-dim-only
+URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-lift-dim
+```ts
+import { HoldAndWinBuilder } from 'pixi-reels';
+import { CLOVER_CELL, CLOVER_SPEED, cloverCellMask, cloverGridBackground, readout, createAssets, tapToSpin } from '@pixi-reels/kit';
+import { CloverSpineSymbol } from '@pixi-reels/kit/spine';
+import type { HwCell } from 'pixi-reels';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { boardSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Dim just these cells',
+  topic: 'hold-and-win',
+  tags: ['hold-and-win', 'dim', 'dimSymbols', 'only', 'except', 'spine', 'clovers'],
+  height: 400,
+  needs: ['hw-clover-spine'],
+} as const satisfies RecipeMeta;
+
+// DIM ONLY: `dim({ except })` sinks every cell but a few; `dim({ only })` sinks
+// just a few and leaves the board alone - a dead row, a blocker, the cells a
+// feature already used. `dimSymbols()` takes the same two options and darkens
+// the art instead of the cell. Passing both options throws.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const assets = createAssets();
+  const COLS = 5, ROWS = 3;
+  const CELL = { width: 101, height: 85 }, GAP = 8;
+  const SCALE = CELL.width / CLOVER_CELL.width;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const cell = (reel: number, c: number): HwCell => ({ reel, cell: c });
+
+  await assets.cloverSpines();
+  const board = new HoldAndWinBuilder()
+    .grid(COLS, ROWS)
+    .cellSize(CELL, { columnGap: GAP, rowGap: GAP })
+    .symbols((r) => {
+      for (const id of ['gold', 'empty']) r.register(id, CloverSpineSymbol, { scale: SCALE });
+    })
+    .weights({ gold: 1, empty: 3 })
+    .symbolData({ gold: { unmask: true } })
+    .speedProfile(CLOVER_SPEED)
+    .cellMask(cloverCellMask)
+    .respins(3)
+    .ticker(app.ticker)
+    .build();
+
+  const boardW = COLS * CELL.width + (COLS - 1) * GAP;
+  const boardH = ROWS * CELL.height + (ROWS - 1) * GAP;
+  board.container.position.set((app.screen.width - boardW) / 2, (app.screen.height - boardH) / 2 - 10);
+  const grid = cloverGridBackground({ x: board.container.x, y: board.container.y, cols: COLS, rows: ROWS, cell: CELL, columnGap: GAP, rowGap: GAP });
+  app.stage.addChild(grid);
+  app.stage.addChild(board.container);
+
+  const hud = readout.plaque({ text: 'tap to compare except and only', fontSize: 12, align: 'center', anchor: { x: 0.5, y: 0 }, minWidth: boardW });
+  hud.position.set(app.screen.width / 2, board.container.y + boardH + 24);
+  app.stage.addChild(hud);
+
+  const COINS = [cell(0, 0), cell(2, 1), cell(4, 2), cell(1, 2)];
+  const DEAD_ROW = Array.from({ length: COLS }, (_, r) => cell(r, 0));
+  const BLOCKERS = [cell(3, 1), cell(1, 1)];
+
+  async function hold(undim: () => void, text: string) {
+    hud.text = text;
+    await sleep(1400);
+    undim();
+    await sleep(450);
+  }
+
+  let busy = false;
+  boardSounds(board);
+  tapToSpin(app, {
+    spin: async () => {
+      if (busy) return;
+      busy = true;
+      board.reset();
+      board.enter(COINS.map((c) => ({ cell: c, id: 'gold' })));
+      await sleep(500);
+      await hold(board.dim({ except: COINS }), 'dim({ except: coins }) - everything but the coins sinks');
+      await hold(board.dim({ only: DEAD_ROW }), 'dim({ only: topRow }) - just the dead row sinks');
+      await hold(board.dimSymbols({ only: BLOCKERS }), 'dimSymbols({ only: blockers }) - just their art sinks');
+      hud.text = 'tap to compare again';
+      busy = false;
+    },
+  });
+  return {
+    board,
+    cleanup: () => { try { hud.destroy({ children: true }); } catch {} grid.destroy({ children: true }); board.destroy(); },
+  };
+}
+```
+
 ### hold-and-win-clover-dim-symbols
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-dim-symbols
 ```ts
@@ -21048,6 +21156,115 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => { for (const { lamp } of lamps) gsap.killTweensOf(lamp); try { hud.destroy({ children: true }); counter.destroy(); } catch {} grid.destroy({ children: true }); board.destroy(); },
+  };
+}
+```
+
+### hold-and-win-clover-resume
+URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-resume
+```ts
+import { gsap } from 'gsap';
+import { HoldAndWinBuilder } from 'pixi-reels';
+import { CLOVER_CELL, CLOVER_SPEED, cloverCellMask, cloverGridBackground, readout, createAssets, tapToSpin } from '@pixi-reels/kit';
+import { CloverSpineSymbol } from '@pixi-reels/kit/spine';
+import type { HwCell } from 'pixi-reels';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { boardSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'A full board that opens up again',
+  topic: 'hold-and-win',
+  tags: ['hold-and-win', 'coins', 'respin', 'mystery', 'resume', 'release', 'server-driven', 'spine', 'clovers'],
+  height: 400,
+  needs: ['hw-clover-spine'],
+} as const satisfies RecipeMeta;
+
+// RESUME: the last wave fills the board with a coin and a Mystery, so the
+// board ends the feature (`board:full`, `feature:end { full: true }`). Then the
+// Mystery reveals into nothing and leaves its cell - the game `release()`s it -
+// and the server sends one more respin for that cell. `resume()` takes the
+// board back to active with its coins, counter and round as they were, fires
+// `feature:resume`, and the respin goes through. Before 5.1.0 it threw
+// "respin() before enter()".
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const assets = createAssets();
+  const COLS = 3, ROWS = 2;
+  const CELL = { width: 101, height: 85 }, GAP = 8;
+  const SCALE = CELL.width / CLOVER_CELL.width;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const cell = (reel: number, c: number): HwCell => ({ reel, cell: c });
+
+  await assets.cloverSpines();
+  const board = new HoldAndWinBuilder()
+    .grid(COLS, ROWS)
+    .cellSize(CELL, { columnGap: GAP, rowGap: GAP })
+    .symbols((r) => {
+      for (const id of ['gold', 'mystery', 'empty']) r.register(id, CloverSpineSymbol, { scale: SCALE });
+    })
+    .weights({ gold: 1, mystery: 0.5, empty: 4 })
+    .symbolData({ gold: { unmask: true }, mystery: { unmask: true } })
+    .speedProfile(CLOVER_SPEED)
+    .cellMask(cloverCellMask)
+    // Server-driven: the server, not the counter, decides when the bonus ends.
+    .respins(Number.POSITIVE_INFINITY)
+    .lockAnimation('landing')
+    .ticker(app.ticker)
+    .build();
+
+  const boardW = COLS * CELL.width + (COLS - 1) * GAP;
+  const boardH = ROWS * CELL.height + (ROWS - 1) * GAP;
+  board.container.position.set((app.screen.width - boardW) / 2, (app.screen.height - boardH) / 2 - 10);
+  const grid = cloverGridBackground({ x: board.container.x, y: board.container.y, cols: COLS, rows: ROWS, cell: CELL, columnGap: GAP, rowGap: GAP });
+  app.stage.addChild(grid);
+  app.stage.addChild(board.container);
+
+  const hud = readout.plaque({ text: 'tap to play the bonus', fontSize: 12, align: 'center', anchor: { x: 0.5, y: 0 }, minWidth: 360 });
+  hud.position.set(app.screen.width / 2, board.container.y + boardH + 24);
+  app.stage.addChild(hud);
+
+  const say = (text: string) => { hud.text = text; };
+  board.events.on('board:full', () => say('board:full - every cell is locked'));
+  board.events.on('feature:end', ({ full }) => say(`feature:end { full: ${full} } - the board is idle`));
+  board.events.on('feature:resume', ({ free, round }) => say(`feature:resume - ${free.length} free cell, round ${round} goes on`));
+
+  const MYSTERY = cell(2, 1);
+  let busy = false;
+  boardSounds(board);
+  tapToSpin(app, {
+    spin: async () => {
+      if (busy) return;
+      busy = true;
+      board.reset();
+      board.enter([cell(0, 0), cell(1, 0), cell(2, 0), cell(0, 1)].map((c) => ({ cell: c, id: 'gold' })));
+      say('four coins seeded, two cells free');
+      await sleep(700);
+
+      // The last two free cells land: a coin and a Mystery. Full board.
+      await board.respin([{ cell: cell(1, 1), id: 'gold' }, { cell: MYSTERY, id: 'mystery' }]);
+      await sleep(1100);
+
+      // The Mystery reveals into nothing: it leaves its cell.
+      say('the Mystery reveals into nothing - release() frees its cell');
+      const view = board.symbolAt(MYSTERY).view;
+      await gsap.to(view, { alpha: 0, duration: 0.4 });
+      board.release([MYSTERY]);
+      view.alpha = 1;
+      await sleep(900);
+
+      // The server sends one more respin for that cell.
+      board.resume();
+      await sleep(1000);
+      say('respin() goes through on the freed cell');
+      await board.respin([{ cell: MYSTERY, id: 'gold' }]);
+      await sleep(400);
+      await board.playWin();
+      say('full again - tap to replay');
+      busy = false;
+    },
+  });
+  return {
+    board,
+    cleanup: () => { try { hud.destroy({ children: true }); } catch {} grid.destroy({ children: true }); board.destroy(); },
   };
 }
 ```
@@ -39129,6 +39346,119 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     },
   });
   return { reelSet, cleanup: () => { try { lockLayer.destroy(); } catch {} } };
+}
+```
+
+### stop-brake
+URL: https://pixi-reels.schmooky.dev/mechanics/feel/#stop-brake
+```ts
+import {
+  prewarmSpinTextures,
+  ReelSetBuilder,
+  SpeedPresets,
+  SpinTextureCache,
+  StaticSpinSymbol,
+  StopPhase,
+} from 'pixi-reels';
+import { SpineReelSymbol } from 'pixi-reels/spine';
+import { pickWeighted, readout, createAssets, tapToSpin } from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'A stop that brakes into its result',
+  topic: 'feel',
+  tags: ['stop', 'phases', 'subclass', 'deceleration', 'stopFeedRemaining', 'static-spin', 'motion-blur', 'spine'],
+  height: 420,
+  needs: ['spine:thunderkick'],
+} as const satisfies RecipeMeta;
+
+// BRAKING STOP: the built-in stop keeps full speed until the result is on
+// the strip, then bounces. This `StopPhase` subclass slows the reel down as
+// its result scrolls in instead. `reel.stopFeedRemaining` is how many more
+// symbols the reel has to feed in before its result frame is complete (the
+// tail of a tall block included), so the phase aims the speed at that count
+// and lets the reel coast into place. Only public members are used.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const assets = createAssets();
+  const thunderkick = await assets.spineSet("thunderkick");
+
+  const SPINE_SCALE = 0.6;
+  const CELL_W = 175 * SPINE_SCALE;
+  const CELL_H = 203 * SPINE_SCALE;
+  const REELS = 5;
+  const ROWS = 3;
+
+  const spineMap = thunderkick.spineMap;
+  const weights = {
+    low1: 16, low2: 16, low3: 14, low4: 14, low5: 12,
+    mid1: 9, mid2: 8, mid3: 7, mid4: 6, high: 4,
+  };
+
+  const cache = new SpinTextureCache({ renderer: app.renderer });
+  const createInner = () =>
+    new SpineReelSymbol({ spineMap, scale: SPINE_SCALE, landingAnimation: 'land', autoPlayLanding: true });
+  prewarmSpinTextures({ cache, ids: Object.keys(weights), createSymbol: createInner, width: CELL_W, height: CELL_H });
+
+  // Slots per second for each symbol still to come, and the crawl it ends on.
+  const SLOTS_PER_SYMBOL = 2.4;
+  const CRAWL = 2.5;
+  class BrakeStop extends StopPhase {
+    override update(deltaMs: number): void {
+      const reel = this.reel;
+      if (this._stage === 'spinning' && !reel.hasDrive) {
+        const target = Math.max(CRAWL, Math.min(this.timing.spinSpeed, reel.stopFeedRemaining * SLOTS_PER_SYMBOL));
+        // Ease towards the target rather than stepping at every wrap.
+        reel.forceSpeed(reel.speed + (target - reel.speed) * Math.min(1, deltaMs / 90));
+      }
+      super.update(deltaMs);
+    }
+  }
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS)
+    .visibleCells(ROWS)
+    .symbolSize(CELL_W, CELL_H)
+    .symbolGap(0, 0)
+    .symbols((r) => {
+      for (const id of Object.keys(weights)) {
+        r.register(id, StaticSpinSymbol, { createInner, cache, blurRampMs: 160 });
+      }
+    })
+    .weights(weights)
+    .speed('normal', { ...SpeedPresets.NORMAL, stopDelay: 260, bounceDistance: 6 })
+    .phases((f) => f.register('stop', BrakeStop))
+    .ticker(app.ticker)
+    .build();
+
+  const hud = readout.plaque({
+    text: 'tap to spin',
+    align: 'center',
+    anchor: { x: 0.5, y: 0 },
+    minWidth: REELS * CELL_W,
+  });
+  hud.position.set((REELS * CELL_W) / 2, ROWS * CELL_H + 6);
+  reelSet.addChild(hud);
+
+  // The count each reel reads, live, while it stops.
+  const showCounts = () => {
+    hud.text = 'stopFeedRemaining: ' + reelSet.reels.map((reel) => (reel.isStopping ? String(reel.stopFeedRemaining) : '-')).join('  ');
+  };
+  app.ticker.add(showCounts);
+
+  app.stage.addChild(reelSet);
+  reelSounds(reelSet);
+  tapToSpin(app, {
+    reelSet,
+    next: () => Array.from({ length: REELS }, () => Array.from({ length: ROWS }, () => pickWeighted(weights))),
+  });
+  return {
+    reelSet,
+    cleanup: () => {
+      app.ticker.remove(showCounts);
+      try { hud.destroy({ children: true }); } catch {}
+    },
+  };
 }
 ```
 

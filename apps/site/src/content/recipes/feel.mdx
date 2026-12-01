@@ -129,3 +129,11 @@ A step reads its own entry as `ctx.step`, in segment order. One object in the pr
 Rounds alternate in the demo: one plays out on the slow profile, the next presses turbo half a second in. A custom phase speeds up too by overriding `onRespeed(previous)`, with `retimeStep(rate)` for its steps and `respeedRate(before, after)` to work out the rate.
 
 <RecipeDemo code="turbo-mid-spin" height={420} />
+
+<a id="stop-brake"></a>
+
+## A stop that brakes into its result
+
+The built-in stop keeps full speed until the result is on the strip, then bounces. A `StopPhase` subclass can slow the reel down as its result scrolls in instead. `reel.stopFeedRemaining` is how many more symbols the reel feeds in before its result frame is complete, counting the tail of a tall block, and `0` once it is placed or when the reel is not stopping. The demo aims the spin speed at that count each frame and prints it under each reel.
+
+<RecipeDemo code="stop-brake" height={420} />

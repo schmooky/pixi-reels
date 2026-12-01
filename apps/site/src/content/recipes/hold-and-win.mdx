@@ -412,6 +412,8 @@ Each cell is its own reel set, so the clovers the engine lifts above the cells a
 
 To dim just a few cells and leave the rest alone, name them in `only` instead: `board.dim({ only: [blocker, blank] })`. `except` and `only` can't be passed together, and `only: []` dims nothing. `dimSymbols()` takes the same two options.
 
+<RecipeDemo code="hold-and-win-clover-dim-only" height={400} />
+
 <RecipeDemo code="hold-and-win-clover-lift-dim" height={400} />
 
 <a id="hold-and-win-clover-dim-symbols"></a>
@@ -435,3 +437,11 @@ In the last step the cell is swapped to the empty id. There is no art left to di
 Watch for this on a real board. If your blank tile is a registered symbol, as the dark tile is in the clover demos (the `empty` id), it is art and `dimSymbols()` dims it too. Draw anything that must stay lit in `cellChrome()`, or name its cell in `except`.
 
 <RecipeDemo code="hold-and-win-clover-dim-one-cell" height={400} />
+
+<a id="hold-and-win-clover-resume"></a>
+
+### A full board that opens up again
+
+A full board ends the feature. On a board whose symbols can leave their cell after landing, such as a Mystery that reveals into nothing, the game `release()`s that cell and calls `resume()` when the server sends another respin. The coins, the respin counter and the round stay as they were, and `feature:resume` fires. On such a board, start the collect on the game's own end-of-feature signal rather than on `feature:end`.
+
+<RecipeDemo code="hold-and-win-clover-resume" height={400} />

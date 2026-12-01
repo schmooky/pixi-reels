@@ -314,6 +314,7 @@
 - [PinMigration](https://pixi-reels.schmooky.dev/api/types/index.PinMigration/)
 - [ReelAnchor](https://pixi-reels.schmooky.dev/api/types/index.ReelAnchor/)
 - [ReelCurveInput](https://pixi-reels.schmooky.dev/api/types/index.ReelCurveInput/)
+- [ResolvedFallConfig](https://pixi-reels.schmooky.dev/api/types/index.ResolvedFallConfig/)
 - [RoundedMaskScope](https://pixi-reels.schmooky.dev/api/types/index.RoundedMaskScope/)
 - [RunCascadeResult](https://pixi-reels.schmooky.dev/api/types/index.RunCascadeResult/)
 - [SkipMode](https://pixi-reels.schmooky.dev/api/types/index.SkipMode/)
