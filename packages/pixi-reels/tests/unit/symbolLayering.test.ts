@@ -114,6 +114,37 @@ describe("symbolLayering('grid')", () => {
     destroy();
   });
 
+  it('takes a symbol back into the layer after the spotlight returns it', async () => {
+    const { reelSet, destroy } = make('grid');
+    const shown = reelSet.spotlight.show([{ reelIndex: 1, cellIndex: 1 }], { duration: 0 } as never);
+    reelSet.spotlight.hide();
+    await shown.catch(() => {});
+    expect(view(reelSet, 1, 1).parent).toBe(reelSet.reels[1].container);
+    expect(view(reelSet, 1, 1).parentRenderLayer).toBe(reelSet.viewport.symbolLayer);
+    destroy();
+  });
+
+  it('lines rows up across reels of different heights', () => {
+    const ticker = new FakeTicker();
+    const reelSet = new ReelSetBuilder()
+      .reels(2)
+      .visibleCellsPerReel([3, 5])
+      .cellStacking('descending')
+      .symbolSize(50, 50)
+      .symbols((r) => { for (const id of ['a', 'b']) r.register(id, HeadlessSymbol, {}); })
+      .weights({ a: 1, b: 1 })
+      .symbolLayering('grid')
+      .ticker(ticker as unknown as Ticker)
+      .build();
+    // Same visible row on both reels: only the reel fraction may differ.
+    const z0 = view(reelSet, 0, 1).zIndex;
+    const z1 = view(reelSet, 1, 1).zIndex;
+    expect(Math.abs(z1 - z0)).toBeLessThan(1);
+    expect(z1).toBeGreaterThan(z0);
+    reelSet.destroy();
+    ticker.destroy();
+  });
+
   it("refuses curveMode('warp') and an unknown mode", () => {
     expect(() => new ReelSetBuilder().symbolLayering('board' as never)).toThrow(/'reel' or 'grid'/);
     const b = new ReelSetBuilder()

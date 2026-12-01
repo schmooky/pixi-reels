@@ -74,6 +74,22 @@ describe('skip granularity composition', () => {
       expect([...h.landed].sort()).toEqual([0, 1, 2, 3, 4]);
     });
 
+    it('a live speed change to a profile with no tease keeps the protection the teases started with', async () => {
+      const h = (active = makeHarness({ reels: 5, tumble: true }));
+      h.reelSet.speed.addProfile('noTease', { ...h.reelSet.speed.active, name: 'noTease', anticipationDelay: 0 });
+      const p = h.reelSet.spin();
+      h.reelSet.setAnticipation([3, 4], { protect: 'once' });
+      h.reelSet.setResult(grid(5));
+      // The teases were decided on the round's profile; turbo pressed now must
+      // not leave them unprotected while they still play.
+      h.reelSet.setSpeed('noTease', { live: true });
+
+      h.reelSet.skipSpin();
+      expect([...h.landed].sort()).toEqual([0, 1, 2]);
+      await p;
+      expect([...h.teased].sort()).toEqual([3, 4]);
+    });
+
     it("a protected press defers the round's cascade side effect", async () => {
       const h = (active = makeHarness({ reels: 5, tumble: true }));
       const p = h.reelSet.spin();

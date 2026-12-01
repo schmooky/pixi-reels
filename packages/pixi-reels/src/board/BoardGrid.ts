@@ -944,7 +944,6 @@ export class BoardGrid implements Disposable {
     };
   }
 
-  /** Throw for a coordinate outside the grid; returns it for chaining. */
   /**
    * Which cells a dim covers, as a test on the cell key: every cell but
    * `except`, or just `only`. Validates the named cells first, so a bad one
@@ -962,6 +961,7 @@ export class BoardGrid implements Disposable {
     return (k) => !spared.has(k);
   }
 
+  /** Throw for a coordinate outside the grid; returns it for chaining. */
   private _assertCell(cell: BoardCell): BoardCell {
     this._reel(cell);
     return cell;

@@ -178,6 +178,8 @@ export class SymbolSpotlight implements Disposable {
       symbol.stopAnimation();
     }
     this._promoted = [];
+    // Under `symbolLayering('grid')` a returned view joins the set's layer again.
+    for (const reel of this._reels) reel.syncSymbolLayer();
 
     this._viewport.hideDim();
     // Only fire spotlight:end for a teardown that actually ends an active

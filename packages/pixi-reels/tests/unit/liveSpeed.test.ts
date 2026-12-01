@@ -105,8 +105,8 @@ describe('setSpeed(name, { live: true })', () => {
       expect(await roundLength(h)).toBe(slow);
       // Without `live` nothing changes for the round in flight.
       expect(await roundLength(h, { live: false })).toBe(slow);
-      // Slow: 2 x 600 ms of stop stagger plus a 600 ms bounce. Live turbo
-      // drops the stagger and most of the bounce.
+      // Slow: 2 x 600 ms of stop stagger (bounceDistance 0, so no bounce;
+      // the bounce has its own test below). Live turbo drops the stagger.
       expect(await roundLength(h, { live: true })).toBeLessThan(slow - 1000);
     } finally {
       h.destroy();
@@ -123,6 +123,40 @@ describe('setSpeed(name, { live: true })', () => {
       expect(await roundLength(h, { tumble: true, live: false, switchAt: 400 })).toBe(slow);
       // Switched while the 1200 ms fall is running.
       expect(await roundLength(h, { tumble: true, live: true, switchAt: 400 })).toBeLessThan(slow - 1500);
+    } finally {
+      h.destroy();
+    }
+  });
+
+  it('speeds up a bounce that is already playing', async () => {
+    const h = make();
+    try {
+      h.reelSet.speed.addProfile('bouncy', { ...SLOW, name: 'bouncy', stopDelay: 0, bounceDistance: 30, bounceDuration: 2000 });
+      h.reelSet.speed.addProfile('snappy', { ...SLOW, name: 'snappy', stopDelay: 0, bounceDistance: 30, bounceDuration: 100 });
+      const timeBounce = async (live: boolean): Promise<number> => {
+        h.reelSet.setSpeed('bouncy');
+        let landedAt = -1;
+        let elapsed = 0;
+        let done = false;
+        const off = h.reelSet.events.on('spin:reelLanding', () => {
+          if (landedAt < 0) landedAt = elapsed;
+        });
+        const spin = h.reelSet.spin().then(() => { done = true; });
+        h.reelSet.setResult(GRID);
+        for (let i = 0; i < 2000 && !done; i++) {
+          // 160 ms into the bounce: it is already playing on the slow profile.
+          if (live && landedAt >= 0 && elapsed === landedAt + 160) h.reelSet.setSpeed('snappy', { live: true });
+          await h.tick();
+          elapsed += 16;
+        }
+        await spin;
+        if (typeof off === 'function') off();
+        return elapsed - landedAt;
+      };
+      const slowBounce = await timeBounce(false);
+      const liveBounce = await timeBounce(true);
+      expect(slowBounce).toBeGreaterThan(1800);
+      expect(liveBounce).toBeLessThan(500);
     } finally {
       h.destroy();
     }

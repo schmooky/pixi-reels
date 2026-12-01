@@ -92,7 +92,59 @@ describe("tumble({ handover: 'reel' })", () => {
   });
 });
 
+describe("handover: 'reel' and refills", () => {
+  it('leaves the stop stagger of a refill alone (a refill has no fall)', async () => {
+    const h = make({ fall: FALL, dropIn: DROP, handover: 'reel' });
+    try {
+      await tumbleRound(h);
+      const starts: number[] = [];
+      let now = 0;
+      h.reelSet.events.on('cascade:dropIn:start', ({ reelIndex }) => { starts[reelIndex] = now; });
+      let done = false;
+      const p = h.reelSet
+        .refill({ winners: [0, 1, 2].map((reel) => ({ reel, cell: 2 })), grid: GRID.map((c) => ({ visible: ['d', ...c.visible.slice(0, 2)] })) })
+        .then(() => { done = true; });
+      for (let i = 0; i < 1000 && !done; i++) {
+        h.ticker.tick(16);
+        now += 16;
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      await p;
+      // stopDelay 400 still staggers the refill's drop-ins.
+      expect(starts[1] - starts[0]).toBeGreaterThanOrEqual(380);
+      expect(starts[2] - starts[1]).toBeGreaterThanOrEqual(380);
+    } finally {
+      h.destroy();
+    }
+  });
+
+  it("is read from the profile the spin started on, over the builder's 'board'", async () => {
+    const h = make({ fall: FALL, dropIn: DROP });
+    try {
+      h.reelSet.speed.addProfile('t2', { ...h.reelSet.speed.active, name: 't2', tumble: { handover: 'reel' } });
+      h.reelSet.setSpeed('t2');
+      const t = await tumbleRound(h);
+      expect(t.dropInStart[0]).toBeLessThan(t.fallEnd[2]);
+    } finally {
+      h.destroy();
+    }
+  });
+});
+
 describe('tumble({ fall: { overlap } })', () => {
+  it('never hands over before the last cell has started falling, however long the overlap', async () => {
+    const h = make({ fall: { duration: 200, ease: 'none', cellStagger: 150, overlap: 5000 }, dropIn: DROP, handover: 'reel' });
+    try {
+      const fell = new Set<string>();
+      h.reelSet.events.on('cascade:fall:symbol', ({ reelIndex, cellIndex }) => fell.add(`${reelIndex}:${cellIndex}`));
+      await tumbleRound(h);
+      // Every cell of every reel started its fall, with its event.
+      expect(fell.size).toBe(9);
+    } finally {
+      h.destroy();
+    }
+  });
+
   it('starts the drop-in before the old symbols are out, and returns them to the pool after', async () => {
     const h = make({ fall: { ...FALL, overlap: 200 }, dropIn: DROP, handover: 'reel' });
     try {

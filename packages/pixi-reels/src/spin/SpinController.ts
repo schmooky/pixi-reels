@@ -326,6 +326,15 @@ export class SpinController implements Disposable {
    * profile. `null` while idle.
    */
   private _activeSpinSpeed: SpeedProfile | null = null;
+  /**
+   * The profile the round STARTED on. A live `setSpeed` moves
+   * `_activeSpinSpeed` but never this: what was decided at the start of the
+   * round (whether reels tease and for how long, the tumble handover) stays
+   * decided, and everything that reads those decisions reads this.
+   */
+  private _roundSpeed: SpeedProfile | null = null;
+  /** The round is a tumble spin, with a fall: not a refill. */
+  private _roundFalls = false;
   /** `spin:allStarted` is a once-per-round announcement; this is the latch. */
   private _allStartedEmitted = false;
   /**
@@ -670,6 +679,8 @@ export class SpinController implements Disposable {
     const generation = this._spinGeneration;
     const speed = this._speedManager.active;
     this._activeSpinSpeed = speed;
+    this._roundSpeed = speed;
+    this._roundFalls = this._currentSpinMode === 'cascade';
 
     this._emitSpinStart();
 
@@ -911,10 +922,12 @@ export class SpinController implements Disposable {
     this._staggerRank = null;
     this._spinGeneration++;
     this._currentSpinMode = 'cascade';
+    this._roundFalls = false;
 
     const generation = this._spinGeneration;
     const speed = this._speedManager.active;
     this._activeSpinSpeed = speed;
+    this._roundSpeed = speed;
 
     // Normalize grid + build per-reel frames upfront. No waiting on
     // `setResult` here. the caller provided everything. Reuses the
@@ -1797,7 +1810,10 @@ export class SpinController implements Disposable {
     // protection inert while the tease actually on screen was still running on
     // the old `anticipationDelay` - and the next press would end a tease the
     // player could see playing.
-    const speed = this._activeSpinSpeed ?? this._speedManager.active;
+    // A live `setSpeed` does not move it either: teases keep the profile the
+    // round started on (`_startReel` decides them from it), so protection must
+    // read the same one.
+    const speed = this._roundSpeed ?? this._speedManager.active;
     const hold = this._anticipationDuration ?? speed.anticipationDelay;
     if (hold <= 0) return out;
 
@@ -2151,7 +2167,11 @@ export class SpinController implements Disposable {
     if (!this._isSpinning && this._activePhases.size === 0) return;
     this._activeSpinSpeed = profile;
     for (const reel of this._reels) reel.referenceSpeed = profile.spinSpeed;
-    for (const phase of this._activePhases.values()) phase.respeed(profile);
+    for (const [reelIndex, phase] of this._activePhases) {
+      // A quicken press that named a profile sent this reel to land on it.
+      if (this._quickenCtx.get(reelIndex)?.speed) continue;
+      phase.respeed(profile);
+    }
   }
 
   /** The profile the round is on now: the one it started with, unless a live `setSpeed` moved it. */
@@ -2817,9 +2837,16 @@ export class SpinController implements Disposable {
     return true;
   }
 
-  /** A tumble spin with `tumble({ handover: 'reel' })`: each reel drops in on its own. */
+  /**
+   * A tumble SPIN (not a refill, which has no fall) under handover `'reel'`:
+   * each reel drops in on its own. The round-start profile's
+   * `tumble.handover` wins over the builder's, and a live `setSpeed` cannot
+   * change it mid-round: reels already released could never rejoin a
+   * board-wide gate.
+   */
   private _handsOverPerReel(): boolean {
-    return this.tumbleHandover === 'reel' && this._currentSpinMode === 'cascade';
+    if (!this._roundFalls) return false;
+    return (this._roundSpeed?.tumble?.handover ?? this.tumbleHandover) === 'reel';
   }
 
   private _tryBeginStopSequence(): void {

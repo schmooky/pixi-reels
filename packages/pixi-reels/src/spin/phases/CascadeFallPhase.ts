@@ -245,8 +245,9 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
     }
 
     // Overlap: hand the reel on before the last symbols are out. Capped at
-    // the fall's own length, so it cannot hand over before the fall starts.
-    const overlapSec = Math.min((this._fall.overlap ?? 0) / 1000, tl.duration());
+    // one symbol's fall, so the handover never comes before the last cell
+    // has started falling: every cell's art is on its way out by then.
+    const overlapSec = Math.min((this._fall.overlap ?? 0) / 1000, fallSec);
     if (overlapSec > 0) tl.call(() => this._handOver(events), undefined, tl.duration() - overlapSec);
   }
 

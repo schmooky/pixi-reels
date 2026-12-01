@@ -70,6 +70,11 @@ export interface ReelBounce extends Cancellable {
    * no-op once the bounce has settled.
    */
   cancel(): void;
+  /**
+   * The tween moving the reel, so a live `setSpeed` can speed up a bounce
+   * already playing. Absent when there is no bounce (`distance` of 0).
+   */
+  readonly animation?: gsap.core.Animation;
 }
 
 /**
@@ -390,9 +395,15 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
   protected retimeStep(rate: number): void {
     const run = this._stepRun;
     if (!run || !run.current) return;
-    const returned = run.returned;
+    const returned = run.returned as
+      | (gsap.core.Animation & { animation?: undefined })
+      | { animation?: gsap.core.Animation }
+      | undefined;
     if (returned && typeof (returned as gsap.core.Animation).timeScale === 'function') {
       this.retime(returned as gsap.core.Animation, rate);
+    } else if (returned?.animation) {
+      // A cancellable that carries its tween: a bounce.
+      this.retime(returned.animation, rate);
     }
     for (const timer of [...run.timers]) this.retime(timer, rate);
   }
@@ -761,6 +772,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
 
     return {
       done,
+      animation,
       cancel: () => {
         if (finished) return;
         animation.kill();

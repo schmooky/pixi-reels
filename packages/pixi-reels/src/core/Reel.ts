@@ -1944,14 +1944,19 @@ export class Reel implements Disposable {
   private _computeSymbolZIndex(symbolId: string, index: number): number {
     const symbolData = this._symbolsData[symbolId];
     const base = symbolData?.zIndex ?? 0;
-    const within =
-      this._cellStacking === 'ascending' ? index : this.symbols.length - 1 - index;
-    // Under `symbolLayering('grid')` every reel sorts in one layer, so the
-    // reel breaks a tie between two cells of the same row and grade, in the
-    // order `reelStacking` gives the containers. A fraction, so it never
-    // reaches the next row or the pin-overlay budget.
-    const defaultZIndex =
-      base * Z_INDEX_BUDGET.symbolLayer + within + (this._viewport.symbolLayer ? this._stackRank() / 1000 : 0);
+    // Under `symbolLayering('grid')` every reel sorts in one layer, so rows
+    // are counted from the first visible cell (reels may differ in buffer
+    // size, as on MultiWays) and the reel breaks a tie between two cells of
+    // the same row and grade, in the order `reelStacking` gives the
+    // containers. A fraction, so it never reaches the next row or the
+    // pin-overlay budget.
+    const grid = this._viewport.symbolLayer !== null;
+    const row = grid ? index - this._bufferStart : index;
+    const rows = grid ? this._visibleCells : this.symbols.length;
+    // Descending under 'grid' counts down from the top row, so a row means the
+    // same thing on reels of different heights.
+    const within = this._cellStacking === 'ascending' ? row : grid ? -row : rows - 1 - row;
+    const defaultZIndex = base * Z_INDEX_BUDGET.symbolLayer + within + (grid ? this._stackRank() / 1000 : 0);
     if (!this._symbolZIndex) return defaultZIndex;
     const cell = index - this._bufferStart;
     return this._symbolZIndex({
@@ -2117,17 +2122,6 @@ export class Reel implements Disposable {
   }
 
   /**
-   * Lift one visible cell's unmask symbol above the mask now, while the reel
-   * is still in motion: the symbol in it has finished moving. A cascade's
-   * drop-in calls it as each mover lands, so an oversized symbol comes out
-   * from under the mask on its own landing, not when the last cell of the
-   * reel lands. It stays lifted until the reel next leaves rest. A symbol
-   * without `unmask`, or one already lifted, is left alone.
-   *
-   * Phase contract: a custom drop-in phase calls it as each of its symbols
-   * settles. `notifyLanded()` lifts every visible cell anyway.
-   */
-  /**
    * @internal `CascadeFallPhase` with `fall.overlap`: take the visible
    * symbols off the strip while `animation` is still moving them out. Each
    * visible slot gets a hidden stub, so the next placement treats the reel as
@@ -2164,6 +2158,17 @@ export class Reel implements Disposable {
     }
   }
 
+  /**
+   * Lift one visible cell's unmask symbol above the mask now, while the reel
+   * is still in motion: the symbol in it has finished moving. A cascade's
+   * drop-in calls it as each mover lands, so an oversized symbol comes out
+   * from under the mask on its own landing, not when the last cell of the
+   * reel lands. It stays lifted until the reel next leaves rest. A symbol
+   * without `unmask`, or one already lifted, is left alone.
+   *
+   * Phase contract: a custom drop-in phase calls it as each of its symbols
+   * settles. `notifyLanded()` lifts every visible cell anyway.
+   */
   liftUnmasked(cell: number): void {
     const index = cell + this._bufferStart;
     const symbol = this.symbols[index];

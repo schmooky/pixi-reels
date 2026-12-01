@@ -51,7 +51,8 @@ export interface TumbleFallConfig {
    * still falling out, so the new ones chase them in instead of dropping into
    * an empty column. The symbols still falling leave the strip at the
    * handover and finish their fall on their own; `cascade:fall:end` fires at
-   * the handover. Capped at the fall's own length.
+   * the handover. Capped at `duration`, so the handover never comes before
+   * the last cell has started its fall.
    */
   overlap?: number;
 }
@@ -158,6 +159,8 @@ export interface TumbleConfig {
    *     `setStopDelays()` and `dropOrder()` still apply.
    *
    * Refills (`refill()`, `runCascade()`) are not affected: they have no fall.
+   * Also read from a speed profile's `tumble`, the profile the spin started
+   * on; a live `setSpeed` does not change it mid-round.
    */
   handover?: 'board' | 'reel';
 }
