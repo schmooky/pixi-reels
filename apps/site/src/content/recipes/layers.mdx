@@ -37,6 +37,16 @@ Every mid and high symbol here is unmasked, so at rest they share one container 
 
 <RecipeDemo code="layering-graded-zindex" height={420} />
 
+<a id="layering-grid"></a>
+
+### Across reels, inside the mask
+
+Each reel sorts only its own symbols, so a `zIndex` never lifts a symbol over the next reel: an oversized scatter is always under its right-hand neighbour. Build the set with `.symbolLayering('grid')` and every reel draws through one sorted layer inside the mask, so `symbolData.zIndex` (and a `symbolZIndex` resolver's reel term) orders symbols across the whole board. The scatter here draws over the reels on both sides while they spin, not only at rest, and stays inside the frame because it is not unmasked.
+
+Only the draw order changes. Every symbol keeps its reel container and its position in it, so spins, nudges, bounces and cascades move it as before. Ties between reels follow `reelStacking`. Three things to know: a filter on a reel's container no longer reaches its symbols (put it on the symbol or on the whole set), hit testing still follows the scene graph rather than the draw order, and it cannot be combined with `curveMode('warp')`, where each reel draws through its own texture.
+
+<RecipeDemo code="layering-grid" height={420} />
+
 ## One symbol at a time
 
 <a id="clover-promote-win-line"></a>
