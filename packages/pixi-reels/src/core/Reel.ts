@@ -354,6 +354,12 @@ export class Reel implements Disposable {
    * the stop sequencer is still installing the result symbols.
    */
   private _atRest = true;
+  /**
+   * Strip slots whose unmask symbol stays lifted while the reel is in
+   * motion: the cells a cascade leaves where they are, and the movers that
+   * already landed. See {@link beginMotion} and {@link liftUnmasked}.
+   */
+  private _heldLift = new Set<number>();
   private _isNudging = false;
   /**
    * Symbol-id queue consulted by `_onSymbolWrapped` during a nudge. Each
@@ -1097,17 +1103,25 @@ export class Reel implements Disposable {
    *
    * Phase contract. `StartPhase` calls it on launch; a custom start phase
    * must call it the instant its reel begins to move. Idempotent.
+   *
+   * `keep` names the visible cells that do NOT move: a cascade's untouched
+   * survivors. Their unmask symbols stay above the mask through the motion,
+   * so an oversized symbol standing still is not clipped while its
+   * neighbours fall. A call with `keep` also runs mid-motion, so the next
+   * stage of a cascade can name its own still cells.
    */
-  beginMotion(): void {
-    if (!this._atRest) return;
+  beginMotion(keep?: readonly number[]): void {
+    if (!this._atRest && keep === undefined) return;
+    const leavingRest = this._atRest;
     this._atRest = false;
+    this._heldLift = new Set((keep ?? []).map((cell) => cell + this._bufferStart));
     for (let i = 0; i < this.symbols.length; i++) {
       const symbol = this.symbols[i];
       // Leaving rest ends the landing: whatever beat the symbol reported on
       // land is over as far as anyone sequencing after it is concerned.
-      symbol.resetLanding();
+      if (leavingRest) symbol.resetLanding();
       const view = symbol.view;
-      if (view.parent === this._viewport.unmaskedContainer) {
+      if (view.parent === this._viewport.unmaskedContainer && !this._heldLift.has(i)) {
         const reelLocalY = this._axis.getMain(view) - this._axis.getMain(this.container);
         this.container.addChild(view);
         this._placeSymbolView(symbol, reelLocalY, false);
@@ -1163,6 +1177,7 @@ export class Reel implements Disposable {
    */
   notifyLanded(landedCells?: readonly number[]): void {
     this._atRest = true;
+    this._heldLift.clear();
     const only = landedCells ? new Set(landedCells) : null;
     for (let i = this._bufferStart; i < this._bufferStart + this._visibleCells; i++) {
       const symbol = this.symbols[i];
@@ -2056,7 +2071,34 @@ export class Reel implements Disposable {
    * `notifySpinStart()` pulls them back down before the strip moves.
    */
   private _effectiveUnmask(symbolId: string, index: number): boolean {
-    return this._atRest && !this._isBufferSlot(index) && this._isUnmasked(symbolId);
+    return (
+      (this._atRest || this._heldLift.has(index)) &&
+      !this._isBufferSlot(index) &&
+      this._isUnmasked(symbolId)
+    );
+  }
+
+  /**
+   * Lift one visible cell's unmask symbol above the mask now, while the reel
+   * is still in motion: the symbol in it has finished moving. A cascade's
+   * drop-in calls it as each mover lands, so an oversized symbol comes out
+   * from under the mask on its own landing, not when the last cell of the
+   * reel lands. It stays lifted until the reel next leaves rest. A symbol
+   * without `unmask`, or one already lifted, is left alone.
+   *
+   * Phase contract: a custom drop-in phase calls it as each of its symbols
+   * settles. `notifyLanded()` lifts every visible cell anyway.
+   */
+  liftUnmasked(cell: number): void {
+    const index = cell + this._bufferStart;
+    const symbol = this.symbols[index];
+    if (!symbol || this._isBufferSlot(index) || !this._isUnmasked(symbol.symbolId)) return;
+    this._heldLift.add(index);
+    if (symbol.view.parent !== this.container) return;
+    const reelLocalMain = this._axis.getMain(symbol.view);
+    this._viewport.unmaskedContainer.addChild(symbol.view);
+    this._placeSymbolView(symbol, reelLocalMain, true);
+    if (this._symbolZIndex) this.refreshZIndex();
   }
 
   /**

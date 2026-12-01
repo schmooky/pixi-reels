@@ -113,14 +113,6 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
     const reelIndex = reel.reelIndex;
     const role = config.role ?? 'all';
 
-    // Re-mask lifted unmask views before building drop jobs. Movers are
-    // pre-positioned above the viewport; a lifted view would render that
-    // whole approach outside the mask. CascadePlacePhase already does
-    // this on the standard refill path; this covers direct drop-in
-    // entries (two-stage refills re-enter here after the gravity hold,
-    // during which notifyLanded may have re-lifted). Idempotent.
-    reel.beginMotion();
-
     // Apply speed-profile tumble override. Falls back to the build-time
     // base when the profile doesn't define one.
     this._drop = mergeDropInConfig(this._baseDrop, this._speed.tumble?.dropIn);
@@ -152,6 +144,21 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
       initial: config.initial,
       gravity,
     });
+
+    // Re-mask lifted unmask views before building drop jobs, all but the
+    // cells that do not move in this stage. Movers are pre-positioned above
+    // the viewport; a lifted view would render that whole approach outside
+    // the mask. CascadePlacePhase already does this on the standard refill
+    // path; this covers direct drop-in entries (two-stage refills re-enter
+    // here after the gravity hold, during which notifyLanded may have
+    // re-lifted). A cell that stays put keeps its lift: an untouched
+    // survivor, or in the 'new' stage a survivor the gravity stage already
+    // moved.
+    reel.beginMotion(
+      offsets
+        .filter((off) => off.offsetCells === 0 || (role === 'new' && !off.isNew))
+        .map((off) => off.cell),
+    );
 
     // Build jobs and reset view.y to the pre-drop position. Survivors that
     // don't move (offsetCells === 0) are revealed where placeSymbols left
@@ -339,6 +346,8 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
         [axis.mainProp]: job.finalMain,
         duration: dropSec,
         ease: this._drop.ease,
+        // Out from under the mask on its own landing, not the reel's last.
+        onComplete: () => reel.liftUnmasked(job.cell),
       }, offset);
     }
   }
@@ -353,7 +362,9 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
     }
     // Snap every animating view to its final grid position.
     for (const job of this._jobs) {
-      axis.setMain(job.view, job.finalMain);
+      // A mover that already landed was lifted above the mask, where its
+      // coordinate carries the reel's offset: it is where it belongs.
+      if (job.view.parent === this._reel.container) axis.setMain(job.view, job.finalMain);
       job.view.alpha = 1;
       job.view.visible = true;
     }
