@@ -6,7 +6,7 @@ import type { SymbolRegistry } from '../symbols/SymbolRegistry.js';
 import type { SkipMode, SkipOptions, SpeedProfile, SymbolData, SymbolZIndexResolver } from '../config/types.js';
 import type { Disposable } from '../utils/Disposable.js';
 import { BoardGrid } from './BoardGrid.js';
-import type { BoardCellMaskInfo, BoardCellZIndexResolver, BoardProfile } from './BoardGrid.js';
+import type { BoardCellMaskInfo, BoardCellZIndexResolver, BoardDimOptions, BoardProfile } from './BoardGrid.js';
 import type { RenderLayer } from 'pixi.js';
 import type { Direction, Orientation } from '../core/ReelAxis.js';
 import type { MaskStrategy } from '../core/ReelViewport.js';
@@ -201,12 +201,13 @@ export class HoldAndWinBoard<TData = unknown> implements Disposable {
     return this._grid.liftedCells;
   }
   /**
-   * Push every cell except these into the background until the returned
-   * release is called - the partner of {@link lift}. Fades in and out over
+   * Push every cell except these (`except`), or just these (`only`), into
+   * the background until the returned release is called - the partner of
+   * {@link lift}. Fades in and out over
    * `fade` ms; see `BoardGrid.dim`. Released by {@link reset} and
    * {@link destroy}.
    */
-  dim(opts: { except?: HwCell[]; amount?: number; fade?: number } = {}): () => void {
+  dim(opts: BoardDimOptions<HwCell> = {}): () => void {
     return this._grid.dim(opts);
   }
   /** Cells a {@link dim} currently covers. See `BoardGrid.dimmedCells`. */
@@ -214,12 +215,13 @@ export class HoldAndWinBoard<TData = unknown> implements Disposable {
     return this._grid.dimmedCells;
   }
   /**
-   * Push every cell's SYMBOL except these into the background - the same
+   * Push every cell's SYMBOL except these (or just `only` these) into the
+   * background - the same
    * shape as {@link dim} on a different channel, darkening the art and
    * leaving the cell's own background alone. See `BoardGrid.dimSymbols`.
    * Released by {@link reset} and {@link destroy}.
    */
-  dimSymbols(opts: { except?: HwCell[]; amount?: number; fade?: number } = {}): () => void {
+  dimSymbols(opts: BoardDimOptions<HwCell> = {}): () => void {
     return this._grid.dimSymbols(opts);
   }
   /** Cells whose symbol a {@link dimSymbols} currently tints. */
@@ -427,6 +429,27 @@ export class HoldAndWinBoard<TData = unknown> implements Disposable {
     for (const coin of released) this._grid.place(coin.cell, this._emptyId);
     this._apply(effects);
     return released;
+  }
+
+  /**
+   * Continue a feature that ended only because the board filled, once
+   * {@link release} or {@link activate} has freed a cell: the coins, the
+   * respin counter and the round stay as they were, and `feature:resume`
+   * fires. The next {@link respin} spins the free cells. For boards whose
+   * symbols can leave their cell after landing (a Mystery revealing into
+   * nothing, a collector clearing), typically driven by the server. Throws
+   * when the feature ran out of respins, is still running, or the board is
+   * still full.
+   *
+   * @example
+   * ```ts
+   * board.release(emptied); // the Mystery revealed into nothing
+   * board.resume();          // the server sent one more respin
+   * await board.respin(nextHits);
+   * ```
+   */
+  resume(): void {
+    this._apply(this._state.resume());
   }
 
   /**

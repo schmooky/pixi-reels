@@ -354,6 +354,18 @@ export class Reel implements Disposable {
    * the stop sequencer is still installing the result symbols.
    */
   private _atRest = true;
+  /**
+   * Strip slots whose unmask symbol stays lifted while the reel is in
+   * motion: the cells a cascade leaves where they are, and the movers that
+   * already landed. See {@link beginMotion} and {@link liftUnmasked}.
+   */
+  private _heldLift = new Set<number>();
+  /**
+   * Symbols that left the strip mid-animation and still own their views: a
+   * tumble fall that handed the reel on early (`fall.overlap`). Each group
+   * goes back to the pool when its animation ends, or on `destroy()`.
+   */
+  private readonly _flights = new Set<{ symbols: ReelSymbol[]; animation: gsap.core.Animation }>();
   private _isNudging = false;
   /**
    * Symbol-id queue consulted by `_onSymbolWrapped` during a nudge. Each
@@ -571,6 +583,21 @@ export class Reel implements Disposable {
 
   set isStopping(value: boolean) {
     this._isStopping = value;
+  }
+
+  /**
+   * While the reel stops: how many more wraps until its result frame is fully
+   * on the strip, counting the tail of a tall block that is still feeding in
+   * (the block finishes first, so the frame starts that many wraps later).
+   * `0` once the frame is placed, and whenever the reel is not stopping.
+   *
+   * A stop phase that scrolls its result in reads this to know when the frame
+   * has arrived, or how far it still has to travel: roughly
+   * `stopFeedRemaining * (cellMain + mainGap)`, less how far the strip has
+   * already moved into the current slot.
+   */
+  get stopFeedRemaining(): number {
+    return this._isStopping ? this._feedQueue.length + this.stopSequencer.remaining : 0;
   }
 
   /** True while a `nudge()` tween is in flight on this reel. */
@@ -1082,17 +1109,25 @@ export class Reel implements Disposable {
    *
    * Phase contract. `StartPhase` calls it on launch; a custom start phase
    * must call it the instant its reel begins to move. Idempotent.
+   *
+   * `keep` names the visible cells that do NOT move: a cascade's untouched
+   * survivors. Their unmask symbols stay above the mask through the motion,
+   * so an oversized symbol standing still is not clipped while its
+   * neighbours fall. A call with `keep` also runs mid-motion, so the next
+   * stage of a cascade can name its own still cells.
    */
-  beginMotion(): void {
-    if (!this._atRest) return;
+  beginMotion(keep?: readonly number[]): void {
+    if (!this._atRest && keep === undefined) return;
+    const leavingRest = this._atRest;
     this._atRest = false;
+    this._heldLift = new Set((keep ?? []).map((cell) => cell + this._bufferStart));
     for (let i = 0; i < this.symbols.length; i++) {
       const symbol = this.symbols[i];
       // Leaving rest ends the landing: whatever beat the symbol reported on
       // land is over as far as anyone sequencing after it is concerned.
-      symbol.resetLanding();
+      if (leavingRest) symbol.resetLanding();
       const view = symbol.view;
-      if (view.parent === this._viewport.unmaskedContainer) {
+      if (view.parent === this._viewport.unmaskedContainer && !this._heldLift.has(i)) {
         const reelLocalY = this._axis.getMain(view) - this._axis.getMain(this.container);
         this.container.addChild(view);
         this._placeSymbolView(symbol, reelLocalY, false);
@@ -1101,6 +1136,7 @@ export class Reel implements Disposable {
     // A resolver may key on `atRest`; the formula does not, so skip the
     // rescan when there is none.
     if (this._symbolZIndex) this.refreshZIndex();
+    else this.syncSymbolLayer();
   }
 
   /**
@@ -1148,6 +1184,7 @@ export class Reel implements Disposable {
    */
   notifyLanded(landedCells?: readonly number[]): void {
     this._atRest = true;
+    this._heldLift.clear();
     const only = landedCells ? new Set(landedCells) : null;
     for (let i = this._bufferStart; i < this._bufferStart + this._visibleCells; i++) {
       const symbol = this.symbols[i];
@@ -1907,9 +1944,19 @@ export class Reel implements Disposable {
   private _computeSymbolZIndex(symbolId: string, index: number): number {
     const symbolData = this._symbolsData[symbolId];
     const base = symbolData?.zIndex ?? 0;
-    const within =
-      this._cellStacking === 'ascending' ? index : this.symbols.length - 1 - index;
-    const defaultZIndex = base * Z_INDEX_BUDGET.symbolLayer + within;
+    // Under `symbolLayering('grid')` every reel sorts in one layer, so rows
+    // are counted from the first visible cell (reels may differ in buffer
+    // size, as on MultiWays) and the reel breaks a tie between two cells of
+    // the same row and grade, in the order `reelStacking` gives the
+    // containers. A fraction, so it never reaches the next row or the
+    // pin-overlay budget.
+    const grid = this._viewport.symbolLayer !== null;
+    const row = grid ? index - this._bufferStart : index;
+    const rows = grid ? this._visibleCells : this.symbols.length;
+    // Descending under 'grid' counts down from the top row, so a row means the
+    // same thing on reels of different heights.
+    const within = this._cellStacking === 'ascending' ? row : grid ? -row : rows - 1 - row;
+    const defaultZIndex = base * Z_INDEX_BUDGET.symbolLayer + within + (grid ? this._stackRank() / 1000 : 0);
     if (!this._symbolZIndex) return defaultZIndex;
     const cell = index - this._bufferStart;
     return this._symbolZIndex({
@@ -1949,6 +1996,27 @@ export class Reel implements Disposable {
       }
       symbol.view.zIndex = this._computeSymbolZIndex(symbol.symbolId, i);
     }
+    this.syncSymbolLayer();
+  }
+
+  /** This reel's place in the stack of reels, as `reelStacking` orders them. */
+  private _stackRank(): number {
+    return this._reelStacking === 'ascending' ? this.reelIndex : this.reelCount - 1 - this.reelIndex;
+  }
+
+  /**
+   * @internal Under `symbolLayering('grid')`: draw every child of this
+   * reel's container through the set's symbol layer. A view that moved into
+   * the container since the last pass, or out of a promotion, joins it; one
+   * another layer holds (a `promote()`) is left there. Cheap, and run every
+   * frame of a spin and after every re-order.
+   */
+  syncSymbolLayer(): void {
+    const layer = this._viewport.symbolLayer;
+    if (!layer) return;
+    for (const child of this.container.children) {
+      if (!child.parentRenderLayer) layer.attach(child);
+    }
   }
 
   destroy(): void {
@@ -1970,6 +2038,11 @@ export class Reel implements Disposable {
     this._feedQueue = [];
     this._feedPlaced = 0;
     this._isNudging = false;
+    // A flight's animation would write to views the pool is about to take.
+    for (const flight of [...this._flights]) {
+      flight.animation.kill();
+      this._endFlight(flight);
+    }
     // Hand the live symbols back to the shared pool rather than destroying
     // them. `release()` deactivates each one, which stops its animations, so
     // a win still playing on a reel `removeReels()` takes away ends with its
@@ -2041,7 +2114,71 @@ export class Reel implements Disposable {
    * `notifySpinStart()` pulls them back down before the strip moves.
    */
   private _effectiveUnmask(symbolId: string, index: number): boolean {
-    return this._atRest && !this._isBufferSlot(index) && this._isUnmasked(symbolId);
+    return (
+      (this._atRest || this._heldLift.has(index)) &&
+      !this._isBufferSlot(index) &&
+      this._isUnmasked(symbolId)
+    );
+  }
+
+  /**
+   * @internal `CascadeFallPhase` with `fall.overlap`: take the visible
+   * symbols off the strip while `animation` is still moving them out. Each
+   * visible slot gets a hidden stub, so the next placement treats the reel as
+   * empty and cannot reuse an instance that is still falling. The symbols go
+   * back to the pool when `animation` completes, or when the reel is
+   * destroyed, whichever comes first.
+   */
+  detachFlight(animation: gsap.core.Animation): void {
+    const symbols: ReelSymbol[] = [];
+    for (let i = this._bufferStart; i < this._bufferStart + this._visibleCells; i++) {
+      const symbol = this.symbols[i];
+      if (symbol instanceof OccupiedStub) continue;
+      const stub = this._acquireOccupiedStub();
+      this._axis.setMain(stub.view, this._toReelLocalY(symbol.view));
+      this._axis.setCross(stub.view, 0);
+      stub.view.alpha = 0;
+      stub.view.visible = true;
+      stub.view.zIndex = i;
+      this.container.addChild(stub.view);
+      this.symbols[i] = stub;
+      symbols.push(symbol);
+    }
+    if (symbols.length === 0) return;
+    const flight = { symbols, animation };
+    this._flights.add(flight);
+    animation.eventCallback('onComplete', () => this._endFlight(flight));
+  }
+
+  private _endFlight(flight: { symbols: ReelSymbol[]; animation: gsap.core.Animation }): void {
+    if (!this._flights.delete(flight)) return;
+    for (const symbol of flight.symbols) {
+      symbol.view.alpha = 0;
+      this._symbolFactory.release(symbol);
+    }
+  }
+
+  /**
+   * Lift one visible cell's unmask symbol above the mask now, while the reel
+   * is still in motion: the symbol in it has finished moving. A cascade's
+   * drop-in calls it as each mover lands, so an oversized symbol comes out
+   * from under the mask on its own landing, not when the last cell of the
+   * reel lands. It stays lifted until the reel next leaves rest. A symbol
+   * without `unmask`, or one already lifted, is left alone.
+   *
+   * Phase contract: a custom drop-in phase calls it as each of its symbols
+   * settles. `notifyLanded()` lifts every visible cell anyway.
+   */
+  liftUnmasked(cell: number): void {
+    const index = cell + this._bufferStart;
+    const symbol = this.symbols[index];
+    if (!symbol || this._isBufferSlot(index) || !this._isUnmasked(symbol.symbolId)) return;
+    this._heldLift.add(index);
+    if (symbol.view.parent !== this.container) return;
+    const reelLocalMain = this._axis.getMain(symbol.view);
+    this._viewport.unmaskedContainer.addChild(symbol.view);
+    this._placeSymbolView(symbol, reelLocalMain, true);
+    if (this._symbolZIndex) this.refreshZIndex();
   }
 
   /**

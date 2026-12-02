@@ -118,6 +118,7 @@ export class ReelSetBuilder {
   private _cellStacking: Stacking = 'ascending';
   private _symbolZIndex: SymbolZIndexResolver | null = null;
   private _reelStacking: Stacking = 'ascending';
+  private _symbolLayering: 'reel' | 'grid' = 'reel';
   private _orientation: Orientation = 'vertical';
   private _direction: Direction = 'forward';
   private _directionPerReel?: Direction[];
@@ -247,6 +248,35 @@ export class ReelSetBuilder {
    */
   reelStacking(order: Stacking): this {
     this._reelStacking = order;
+    return this;
+  }
+
+  /**
+   * Whether symbol draw order stops at the reel or spans the board. Default
+   * `'reel'`.
+   *
+   *   - `'reel'` (default). each reel container sorts its own symbols, and
+   *     the reels stack as `reelStacking` says. An oversized symbol is always
+   *     under the next reel's symbols, whatever its `zIndex`.
+   *   - `'grid'`. every reel draws through one sorted layer inside the mask,
+   *     so `symbolData.zIndex` (and a `symbolZIndex` resolver's reel term)
+   *     orders symbols across reels: an open book or a big wild draws over
+   *     its neighbours on both sides, while the reels spin and while a
+   *     cascade moves them. The reels themselves still move as before; only
+   *     the draw order changes. Ties between reels follow `reelStacking`.
+   *
+   * Under `'grid'` a filter set on a reel's container no longer reaches its
+   * symbols (PixiJS draws a layer's children outside their parent's filter),
+   * so put a filter on the symbol or on the whole set instead. Visibility,
+   * alpha and transforms of the container still apply. Hit testing follows
+   * the scene graph, not the draw order. Not compatible with
+   * `curveMode('warp')`, which draws each reel through a texture of its own.
+   */
+  symbolLayering(mode: 'reel' | 'grid'): this {
+    if (mode !== 'reel' && mode !== 'grid') {
+      throw new Error(`symbolLayering(): expected 'reel' or 'grid', got "${String(mode)}".`);
+    }
+    this._symbolLayering = mode;
     return this;
   }
 
@@ -718,8 +748,11 @@ export class ReelSetBuilder {
    * `unmaskedContainer`, where the value orders it against every other
    * lifted symbol. A masked symbol stays inside its reel's own container,
    * which has its own `zIndex` (`reelStacking`), so a resolver's reel term
-   * does nothing for it. `ctx.atRest` tells the two situations apart: the
-   * usual shape keeps the engine's order in motion and grades at rest.
+   * does nothing for it, unless the set is built with
+   * `symbolLayering('grid')`: then every masked symbol sorts in one
+   * board-wide layer and the resolver orders them across reels too.
+   * `ctx.atRest` tells the two situations apart: the usual shape keeps the
+   * engine's order in motion and grades at rest.
    *
    * @example
    * .symbolZIndex((ctx) => {
@@ -929,6 +962,14 @@ export class ReelSetBuilder {
       V1_OPTION_VALUES['tumble() cellOrder'],
       'tumble({ dropIn: { cellOrder } })',
     );
+    const overlap = config?.fall?.overlap;
+    if (overlap !== undefined && !(overlap >= 0 && Number.isFinite(overlap))) {
+      throw new RangeError(`tumble({ fall: { overlap } }): expected a finite count of ms >= 0, got ${overlap}.`);
+    }
+    const handover = config?.handover;
+    if (handover !== undefined && handover !== 'board' && handover !== 'reel') {
+      throw new Error(`tumble({ handover }): expected 'board' or 'reel', got ${String(handover)}.`);
+    }
     this._tumbleConfig = resolveTumbleConfig(config);
     this._defaultSpinMode = 'cascade';
     return this;
@@ -973,6 +1014,13 @@ export class ReelSetBuilder {
     if (this._directionPerReel && this._directionPerReel.length !== this._reelCount) {
       throw new Error(
         `directionPerReel() length (${this._directionPerReel.length}) must equal reels() (${this._reelCount}).`,
+      );
+    }
+    if (this._curveMode === 'warp' && this._symbolLayering === 'grid') {
+      throw new Error(
+        "symbolLayering('grid') cannot be combined with curveMode('warp'): a warped reel is " +
+          'drawn through a texture of its own, which a board-wide layer would bypass. Use ' +
+          "curveMode('symbol') or the default symbolLayering('reel').",
       );
     }
     if (this._curveMode === 'warp' && !this._renderer) {
@@ -1210,6 +1258,7 @@ export class ReelSetBuilder {
       setAxis,
       this._curveMode === 'warp' ? this._curveBleed : 0,
     );
+    if (this._symbolLayering === 'grid') viewport.enableSymbolLayer();
 
     // Validate the initial frame now that buffer counts are fully resolved.
     // `initialFrame()` stores the raw `ColumnTarget[]` so the validator runs
@@ -1403,6 +1452,7 @@ export class ReelSetBuilder {
       spinningMode: this._spinningMode,
       defaultSpinMode: this._defaultSpinMode,
       skipMode: this._skipMode,
+      tumbleHandover: this._tumbleConfig?.handover ?? 'board',
     };
 
     return new ReelSet(params);

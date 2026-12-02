@@ -119,3 +119,21 @@ A step reads its own entry as `ctx.step`, in segment order. One object in the pr
 `whenAnticipated` applies only to a tease that ran to the end. Press skip mid-tease and that reel uses the section's base settings (blue puff, small lift), because the press cut the tease the variant is there to follow.
 
 <RecipeDemo code="steps-profile-sections" />
+
+<a id="turbo-mid-spin"></a>
+
+## Turbo pressed mid-spin
+
+`setSpeed(name)` changes the profile the next spin takes; the round in flight finishes on the one it started with. `setSpeed('turbo', { live: true })` moves the round in flight too: the running phases retime what they have left (the start and stop stagger, the ramp, the spin speed, the bounce, a tumble's fall and drop-in) and the phases still to come run on turbo. That is the turbo button a player holds mid-spin. Which way a live change may go is the game's call: to keep turbo once it is pressed, change speed live only towards turbo, and change back without `live`.
+
+Rounds alternate in the demo: one plays out on the slow profile, the next presses turbo half a second in. A custom phase speeds up too by overriding `onRespeed(previous)`, with `retimeStep(rate)` for its steps and `respeedRate(before, after)` to work out the rate.
+
+<RecipeDemo code="turbo-mid-spin" height={420} />
+
+<a id="stop-brake"></a>
+
+## A stop that brakes into its result
+
+The built-in stop keeps full speed until the result is on the strip, then bounces. A `StopPhase` subclass can slow the reel down as its result scrolls in instead. `reel.stopFeedRemaining` is how many more symbols the reel feeds in before its result frame is complete, counting the tail of a tall block, and `0` once it is placed or when the reel is not stopping. The demo aims the spin speed at that count each frame and prints it under each reel.
+
+<RecipeDemo code="stop-brake" height={420} />

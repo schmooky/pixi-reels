@@ -521,7 +521,7 @@ await p;`}</code></pre>
   </p>
 
   <ul>
-    <li><code>feature:enter {'{ seed, respins }'}</code>, <code>feature:skip {'{ inFlight, mode, speed?, payload? }'}</code>, <code>feature:reset {'{ clearedCoins }'}</code>, <code>feature:end {'{ coins, rounds, full }'}</code></li>
+    <li><code>feature:enter {'{ seed, respins }'}</code>, <code>feature:skip {'{ inFlight, mode, speed?, payload? }'}</code>, <code>feature:reset {'{ clearedCoins }'}</code>, <code>feature:end {'{ coins, rounds, full }'}</code>, <code>feature:resume {'{ free, respins, round }'}</code></li>
     <li><code>respin:start {'{ round, respinsLeft, spinning }'}</code>, <code>respin:end {'{ round, hits, respinsLeft }'}</code>, <code>respins:changed {'{ value, reason }'}</code></li>
     <li><code>cell:landed {'{ cell, coin | null }'}</code> in stagger order, <code>coin:locked {'{ coin, locked, capacity }'}</code>, <code>coin:released {'{ coin, remaining }'}</code></li>
     <li><code>board:full {'{ coins }'}</code>, <code>cells:activated {'{ cells, capacity }'}</code>, <code>speed:changed {'{ name, previous }'}</code> (names as strings)</li>

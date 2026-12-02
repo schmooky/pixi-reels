@@ -314,6 +314,13 @@ export class ReelViewport extends Container implements Disposable {
    * that clips its parent rather than one it was moved out of.
    */
   public readonly promotedLayer: RenderLayer;
+  /**
+   * Under `symbolLayering('grid')`: one sorted layer, inside the mask, that
+   * every reel container's children draw through, so `zIndex` orders symbols
+   * across reels and not only within one. `null` under the default
+   * `'reel'`, where each reel container sorts its own.
+   */
+  symbolLayer: RenderLayer | null = null;
 
   private _mask: Graphics;
   private _maskStrategy: MaskStrategy;
@@ -376,6 +383,19 @@ export class ReelViewport extends Container implements Disposable {
     // the order the set gave them.
     this.promotedLayer = new RenderLayer({ sortableChildren: true });
     this.addChild(this.promotedLayer);
+  }
+
+  /**
+   * @internal The builder's `symbolLayering('grid')`. Adds the layer above
+   * every reel container in `maskedContainer`, so it stays under the mask.
+   */
+  enableSymbolLayer(): RenderLayer {
+    if (!this.symbolLayer) {
+      this.symbolLayer = new RenderLayer({ sortableChildren: true });
+      this.symbolLayer.zIndex = Number.MAX_SAFE_INTEGER;
+      this.maskedContainer.addChild(this.symbolLayer);
+    }
+    return this.symbolLayer;
   }
 
   /** The viewport mask bounding box width (independent of children bounds). */

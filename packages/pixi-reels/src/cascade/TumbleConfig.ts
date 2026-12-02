@@ -43,6 +43,18 @@ export interface TumbleFallConfig {
    * gravity.
    */
   cellOrder?: 'auto' | 'endFirst' | 'startFirst';
+
+  /**
+   * Hand the reel on this many ms before its fall ends, in ms. Default 0.
+   *
+   * The reel's place and drop-in start while the last of the old symbols are
+   * still falling out, so the new ones chase them in instead of dropping into
+   * an empty column. The symbols still falling leave the strip at the
+   * handover and finish their fall on their own; `cascade:fall:end` fires at
+   * the handover. Capped at `duration`, so the handover never comes before
+   * the last cell has started its fall.
+   */
+  overlap?: number;
 }
 
 export interface TumbleDropInConfig {
@@ -134,13 +146,39 @@ export interface TumbleConfig {
    * result, it does not reorder it.
    */
   gravity?: 'auto' | Direction;
+  /**
+   * When a reel's place and drop-in may start, on a tumble spin. Default
+   * `'board'`.
+   *
+   *   - `'board'` (default). every reel waits until the whole board has
+   *     fallen out, then the reels drop in on the `stopDelay` stagger.
+   *   - `'reel'`. each reel drops in as soon as its own fall is over and the
+   *     result is in. The fall's stagger (`spinDelay`) carries through, so
+   *     the left of the board is filling while the right is still falling,
+   *     and the board is never empty. `stopDelay` adds nothing on top;
+   *     `setStopDelays()` and `dropOrder()` still apply.
+   *
+   * Refills (`refill()`, `runCascade()`) are not affected: they have no fall.
+   * Also read from a speed profile's `tumble`, the profile the spin started
+   * on; a live `setSpeed` does not change it mid-round.
+   */
+  handover?: 'board' | 'reel';
 }
+
+/**
+ * A fall config with every field filled in. `overlap` stays optional: it
+ * arrived in 5.1.0, and a fall config written out by hand for 5.0.0 (to
+ * construct or subclass `CascadeFallPhase`) has to keep compiling. Missing
+ * means 0.
+ */
+export type ResolvedFallConfig = Required<Omit<TumbleFallConfig, 'overlap'>> & Pick<TumbleFallConfig, 'overlap'>;
 
 /** Resolved config with defaults applied. Internal type. */
 export interface ResolvedTumbleConfig {
-  fall: Required<TumbleFallConfig>;
+  fall: ResolvedFallConfig;
   dropIn: Required<TumbleDropInConfig>;
   gravity: 'auto' | Direction;
+  handover: 'board' | 'reel';
 }
 
 /**
@@ -178,11 +216,13 @@ export function resolveCellOrder(
 export function resolveTumbleConfig(config: TumbleConfig | undefined): ResolvedTumbleConfig {
   return {
     gravity: config?.gravity ?? 'auto',
+    handover: config?.handover ?? 'board',
     fall: {
       duration: config?.fall?.duration ?? 300,
       ease: config?.fall?.ease ?? 'sine.in',
       cellStagger: config?.fall?.cellStagger ?? 0,
       cellOrder: config?.fall?.cellOrder ?? 'auto',
+      overlap: config?.fall?.overlap ?? 0,
     },
     dropIn: {
       duration: config?.dropIn?.duration ?? 600,
@@ -206,15 +246,16 @@ export function resolveTumbleConfig(config: TumbleConfig | undefined): ResolvedT
  *. the base is never mutated.
  */
 export function mergeFallConfig(
-  base: Required<TumbleFallConfig>,
+  base: ResolvedFallConfig,
   override: TumbleFallConfig | undefined,
-): Required<TumbleFallConfig> {
+): ResolvedFallConfig {
   if (!override) return base;
   return {
     duration: override.duration ?? base.duration,
     ease: override.ease ?? base.ease,
     cellStagger: override.cellStagger ?? base.cellStagger,
     cellOrder: override.cellOrder ?? base.cellOrder,
+    overlap: override.overlap ?? base.overlap,
   };
 }
 

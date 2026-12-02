@@ -1,6 +1,6 @@
 import type { Reel } from '../../core/Reel.js';
 import type { SkipContext, SpeedProfile } from '../../config/types.js';
-import { ReelPhase } from './ReelPhase.js';
+import { ReelPhase, respeedRate } from './ReelPhase.js';
 import { step } from './steps.js';
 import type { PhaseStep, StepContext, StepsEditor } from './steps.js';
 import type { SpinningMode } from '../modes/SpinningMode.js';
@@ -47,6 +47,8 @@ export class StartPhase<TProfile extends SpeedProfile = SpeedProfile> extends Re
   override readonly quickenable = true;
 
   protected readonly _options: StartPhaseOptions<TProfile>;
+  /** A live `setSpeed` landed while the ramp was running toward the old top speed. */
+  private _respedRamp = false;
 
   constructor(reel: Reel, speed: TProfile, options: StartPhaseOptions<TProfile> = {}) {
     super(reel, speed);
@@ -96,21 +98,31 @@ export class StartPhase<TProfile extends SpeedProfile = SpeedProfile> extends Re
     steps.push(
       step('accelerate', (ctx) => {
         const timing = ctx.step.at(0);
-        const duration = timing?.duration ?? speed.accelerationDuration ?? 300;
+        // Read when the step starts, not when the list was built: a live
+        // `setSpeed` before it has already swapped the profile.
+        const live = this.timing;
+        const duration = timing?.duration ?? live.accelerationDuration ?? 300;
         if (reel.hasDrive) {
           // Under the drive model the ramp shape belongs to the acceleration
           // bounds, not to an ease. The phase only names the destination and
           // gives the drive the same time budget the tween would have had.
-          reel.targetSpeed = speed.spinSpeed;
+          reel.targetSpeed = live.spinSpeed;
           return ctx.wait(duration);
         }
         return ctx.gsap.to(reel, {
-          speed: speed.spinSpeed,
+          speed: live.spinSpeed,
           duration: duration / 1000,
-          ease: timing?.ease ?? speed.accelerationEase ?? 'power2.in',
+          ease: timing?.ease ?? live.accelerationEase ?? 'power2.in',
         });
       }),
-      step('announce', () => reel.notifySpinStart()),
+      step('announce', () => {
+        // A live `setSpeed` during the ramp sped it up but left its target:
+        // end on the speed the profile now in use spins at. Only then: a
+        // ramp a game edited to its own target speed is left alone.
+        if (this._respedRamp && !reel.hasDrive) reel.forceSpeed(this.timing.spinSpeed);
+        this._respedRamp = false;
+        reel.notifySpinStart();
+      }),
     );
     return steps;
   }
@@ -124,6 +136,23 @@ export class StartPhase<TProfile extends SpeedProfile = SpeedProfile> extends Re
 
   update(_deltaMs: number): void {
     this.tickSteps();
+  }
+
+  /**
+   * A live `setSpeed`: the stagger wait and the ramp play out at the new
+   * profile's pace. A drive ramp takes the new top speed as its target now.
+   */
+  protected override onRespeed(previous: TProfile): void {
+    const before = this.timingFor(previous);
+    const after = this.timing;
+    const step = this.currentStep;
+    if (step === 'delay') {
+      this.retimeStep(respeedRate(before.spinDelay, after.spinDelay));
+    } else if (step === 'pull' || step === 'accelerate') {
+      if (step === 'accelerate') this._respedRamp = true;
+      if (step === 'accelerate' && this._reel.hasDrive) this._reel.targetSpeed = after.spinSpeed;
+      this.retimeStep(respeedRate(before.accelerationDuration ?? 300, after.accelerationDuration ?? 300));
+    }
   }
 
   /**

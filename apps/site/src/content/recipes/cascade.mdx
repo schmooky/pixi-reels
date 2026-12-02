@@ -91,6 +91,22 @@ Five `.tumble({ fall, dropIn })` configs on the same round: classic, slow drop, 
 <RecipeDemo code="tumble-anticipation" height={300} />
 <RecipeDemo code="tumble-anticipation-stagger" height={300} />
 
+<a id="tumble-handover"></a>
+
+### Each reel drops in on its own
+
+By default a tumble spin waits until the slowest reel has fallen out before any reel drops in, so the left of the board sits empty while the right is still falling. `tumble({ handover: 'reel' })` drops each reel in as soon as its own fall is over; the fall's `spinDelay` stagger carries through and `stopDelay` adds nothing on top. `fall: { overlap }` hands the reel on that many ms before its fall ends, so the new symbols chase the old ones out. The symbols still falling leave the strip at that moment and go back to the pool when their fall ends. Compare it with the classic tumble above: the board never empties.
+
+<RecipeDemo code="tumble-handover" height={300} />
+
+<a id="cascade-unmask-refill"></a>
+
+### Unmasked symbols through a refill
+
+An `unmask: true` symbol stays above the mask while a refill moves the symbols around it. A symbol that does not move keeps its overflowing art for the whole refill, and one that slides into a hole comes out from under the mask the moment it lands, not when its whole reel has. A custom drop-in phase does the same with `reel.beginMotion(stillCells)` and `reel.liftUnmasked(cell)`.
+
+<RecipeDemo code="cascade-unmask-refill" height={300} />
+
 <a id="spin-then-cascade"></a>
 <a id="spin-first-cascade-after"></a>
 

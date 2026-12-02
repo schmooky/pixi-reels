@@ -175,6 +175,21 @@ export const DEFAULT_DIM_AMOUNT = 0.5;
  * transition of its own; `fade: 0` cuts instantly.
  */
 export const DEFAULT_DIM_FADE_MS = 180;
+
+/**
+ * What {@link BoardGrid.dim} and {@link BoardGrid.dimSymbols} take. Name the
+ * cells either way round, never both: `except` dims every cell but these,
+ * `only` dims just these. Neither dims every cell.
+ */
+export type BoardDimOptions<C extends BoardCell = BoardCell> = (
+  | { except?: C[]; only?: never }
+  | { only: C[]; except?: never }
+) & {
+  /** Strength, 0..1. Default {@link DEFAULT_DIM_AMOUNT}. */
+  amount?: number;
+  /** Fade in and out, in ms. Default {@link DEFAULT_DIM_FADE_MS}; `0` cuts. */
+  fade?: number;
+};
 const DEFAULT_PROFILE = 'default';
 
 /**
@@ -471,7 +486,9 @@ export class BoardGrid implements Disposable {
 
   /**
    * Push every cell except these into the background until the returned
-   * function is called - the board-level counterpart to a `ReelSet`'s
+   * function is called; or, with `only`, just the cells named and nothing
+   * else. Passing both throws. `only: []` dims nothing but still counts as
+   * the one dim that is up. The board-level counterpart to a `ReelSet`'s
    * spotlight dim, and the natural partner of {@link lift}: one cell forward,
    * the rest back, for the length of one beat.
    *
@@ -503,7 +520,7 @@ export class BoardGrid implements Disposable {
    * undim();
    * ```
    */
-  dim(opts: { except?: BoardCell[]; amount?: number; fade?: number } = {}): () => void {
+  dim(opts: BoardDimOptions = {}): () => void {
     if (this._destroyed) return () => {};
     if (this._dimmed) {
       throw new Error(
@@ -519,14 +536,14 @@ export class BoardGrid implements Disposable {
     if (!(fade >= 0 && Number.isFinite(fade))) {
       throw new RangeError(`BoardGrid.dim(): fade must be a finite count of milliseconds, got ${fade}.`);
     }
-    const spared = new Set((opts.except ?? []).map((c) => key(this._assertCell(c))));
+    const dims = this._dimPicker('dim', opts);
     // A previous dim may still be fading out; take its rectangles, not its
     // alpha, so the new dim continues from what is on screen.
     this._cancelFade('cell');
     this._dimHost.removeChildren().forEach((c) => c.destroy());
     const dimmed: BoardCell[] = [];
     for (const cell of this._cells) {
-      if (spared.has(key(cell))) continue;
+      if (!dims(key(cell))) continue;
       const bounds = this.cellBounds(cell);
       const rect = new Graphics()
         .rect(bounds.x, bounds.y, bounds.width, bounds.height)
@@ -594,8 +611,9 @@ export class BoardGrid implements Disposable {
   }
 
   /**
-   * Push every cell's SYMBOL except these into the background until the
-   * returned function is called. Same shape as {@link dim}, different channel:
+   * Push every cell's SYMBOL except these (or, with `only`, just these) into
+   * the background until the returned function is called. Same shape as
+   * {@link dim}, different channel:
    * this darkens the art itself and leaves the cell alone, so the board's
    * chrome, backgrounds and gaps stay exactly as bright as they were and only
    * the symbols sink.
@@ -626,7 +644,7 @@ export class BoardGrid implements Disposable {
    * undim();
    * ```
    */
-  dimSymbols(opts: { except?: BoardCell[]; amount?: number; fade?: number } = {}): () => void {
+  dimSymbols(opts: BoardDimOptions = {}): () => void {
     if (this._destroyed) return () => {};
     if (this._dimmedSymbols) {
       throw new Error(
@@ -644,7 +662,7 @@ export class BoardGrid implements Disposable {
         `BoardGrid.dimSymbols(): fade must be a finite count of milliseconds, got ${fade}.`,
       );
     }
-    const spared = new Set((opts.except ?? []).map((c) => key(this._assertCell(c))));
+    const dims = this._dimPicker('dimSymbols', opts);
     // A previous symbol dim may still be fading out; drop its tints and its
     // watchers but KEEP the strength it reached, so the new dim continues from
     // what is on screen instead of flashing back to white.
@@ -654,7 +672,7 @@ export class BoardGrid implements Disposable {
     const tinted = new Map<string, ReelSymbol>();
     for (const cell of this._cells) {
       const k = key(cell);
-      if (spared.has(k)) continue;
+      if (!dims(k)) continue;
       tinted.set(k, this.symbolAt(cell));
       // A swap under the dim must arrive dark, and the symbol that leaves must
       // not carry the tint back into the pool.
@@ -924,6 +942,23 @@ export class BoardGrid implements Disposable {
       x: cell.reel * (this.cellWidth + this.columnGap),
       y: cell.cell * (this.cellHeight + this.rowGap),
     };
+  }
+
+  /**
+   * Which cells a dim covers, as a test on the cell key: every cell but
+   * `except`, or just `only`. Validates the named cells first, so a bad one
+   * throws before anything is drawn.
+   */
+  private _dimPicker(op: 'dim' | 'dimSymbols', opts: BoardDimOptions): (k: string) => boolean {
+    if (opts.only !== undefined && opts.except !== undefined) {
+      throw new Error(`BoardGrid.${op}(): pass either "except" or "only", not both.`);
+    }
+    if (opts.only !== undefined) {
+      const picked = new Set(opts.only.map((c) => key(this._assertCell(c))));
+      return (k) => picked.has(k);
+    }
+    const spared = new Set((opts.except ?? []).map((c) => key(this._assertCell(c))));
+    return (k) => !spared.has(k);
   }
 
   /** Throw for a coordinate outside the grid; returns it for chaining. */

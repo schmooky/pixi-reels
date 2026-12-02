@@ -337,3 +337,63 @@ describe('builder guard', () => {
     ).toThrow(/must have weight 0/);
   });
 });
+
+describe.each(['forward', 'reverse'] as const)('Reel.stopFeedRemaining on a %s reel', (direction) => {
+  it('counts down one per wrap to the landing, the tail of a feeding block included', async () => {
+    const h = makeHarness(direction);
+    try {
+      const reel = h.reelSet.reels[0];
+      // Read the count as each wrap begins, before it feeds anything in.
+      const readings: Array<{ count: number; tail: number; frame: number }> = [];
+      const wrapped = (reel as unknown as { _onSymbolWrapped: (s: unknown) => void })._onSymbolWrapped.bind(reel);
+      vi.spyOn(reel as unknown as { _onSymbolWrapped: (s: unknown) => void }, '_onSymbolWrapped').mockImplementation(
+        (symbol) => {
+          if (reel.isStopping) {
+            readings.push({
+              count: reel.stopFeedRemaining,
+              tail: pendingFeed(reel).length,
+              frame: reel.stopSequencer.remaining,
+            });
+          }
+          wrapped(symbol);
+        },
+      );
+
+      let resolved = false;
+      const spin = h.reelSet.spin().then(() => {
+        resolved = true;
+      });
+      await tickUntilMidFeed(h, reel);
+      // Spinning, not stopping: nothing to count, even with a block feeding in.
+      expect(pendingFeed(reel).length).toBeGreaterThan(0);
+      expect(reel.stopFeedRemaining).toBe(0);
+
+      // Ask for the stop while the block is still half-way onto the strip.
+      h.reelSet.setResult([{ visible: ['a', 'b', 'a'] }, { visible: ['b', 'a', 'b'] }]);
+      for (let i = 0; i < 2000 && !resolved; i++) {
+        h.ticker.tick(16);
+        await Promise.resolve();
+      }
+      await spin;
+
+      expect(readings.length).toBeGreaterThan(0);
+      // While it stops, the count is the frame still to come plus the tail of
+      // a block still feeding in, which goes first.
+      for (const r of readings) expect(r.count).toBe(r.frame + r.tail);
+      // A forward reel starts its stop in the next tick, with the block still
+      // half-way on: the sequencer alone would have said `frame`, short by
+      // `tail` wraps. (A reverse reel here starts its stop a few ticks later,
+      // after the block is in.)
+      if (direction === 'forward') expect(readings[0].tail).toBeGreaterThan(0);
+      // One per wrap, all the way down: the last wrap feeds the last symbol.
+      expect(readings.map((r) => r.count)).toEqual(
+        Array.from({ length: readings.length }, (_, i) => readings.length - i),
+      );
+      expect(reel.isStopping).toBe(false);
+      expect(reel.stopFeedRemaining).toBe(0);
+      expect(h.reelSet.getVisibleGrid()[0]).toEqual(['a', 'b', 'a']);
+    } finally {
+      h.destroy();
+    }
+  });
+});

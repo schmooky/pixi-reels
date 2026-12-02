@@ -1,6 +1,6 @@
 # pixi-reels
 
-pixi-reels 4.4.1 is a reel engine for PixiJS v8.
+pixi-reels 5.0.0 is a reel engine for PixiJS v8.
 It ships reel-only primitives. Win math, paytable math, RNG, and audio live in consumer code.
 This file inlines every guide, API page, recipe (with source) and answered FAQ entry for offline LLM context.
 The index alone, one line per page, is https://pixi-reels.schmooky.dev/llms.txt.
@@ -1165,6 +1165,18 @@ Live demo (tumble-wave): https://pixi-reels.schmooky.dev/mechanics/cascade/#tumb
 Live demo (tumble-anticipation): https://pixi-reels.schmooky.dev/mechanics/cascade/#cascade-anticipation-refill
 Live demo (tumble-anticipation-stagger): https://pixi-reels.schmooky.dev/mechanics/cascade/#cascade-anticipation-refill
 
+##### Each reel drops in on its own
+
+By default a tumble spin waits until the slowest reel has fallen out before any reel drops in, so the left of the board sits empty while the right is still falling. `tumble({ handover: 'reel' })` drops each reel in as soon as its own fall is over; the fall's `spinDelay` stagger carries through and `stopDelay` adds nothing on top. `fall: { overlap }` hands the reel on that many ms before its fall ends, so the new symbols chase the old ones out. The symbols still falling leave the strip at that moment and go back to the pool when their fall ends. Compare it with the classic tumble above: the board never empties.
+
+Live demo (tumble-handover): https://pixi-reels.schmooky.dev/mechanics/cascade/#tumble-handover
+
+##### Unmasked symbols through a refill
+
+An `unmask: true` symbol stays above the mask while a refill moves the symbols around it. A symbol that does not move keeps its overflowing art for the whole refill, and one that slides into a hole comes out from under the mask the moment it lands, not when its whole reel has. A custom drop-in phase does the same with `reel.beginMotion(stillCells)` and `reel.liftUnmasked(cell)`.
+
+Live demo (cascade-unmask-refill): https://pixi-reels.schmooky.dev/mechanics/cascade/#cascade-unmask-refill
+
 #### Opening the round with a spin
 
 Many cascade games open each round with an ordinary strip spin and only cascade the follow-ups. The first canvas does that with `spin({ mode: 'standard' })`. The second opens with a cascade drop instead, so the old board falls out and the new one drops in. The third is the spin opener tuned for turbo: the strip spins on cached textures and the cascade uses a shorter drop-in and a faster explode.
@@ -1542,6 +1554,20 @@ A step reads its own entry as `ctx.step`, in segment order. One object in the pr
 
 Live demo (steps-profile-sections): https://pixi-reels.schmooky.dev/mechanics/feel/#a-step-you-added-tuned-from-the-profile
 
+#### Turbo pressed mid-spin
+
+`setSpeed(name)` changes the profile the next spin takes; the round in flight finishes on the one it started with. `setSpeed('turbo', { live: true })` moves the round in flight too: the running phases retime what they have left (the start and stop stagger, the ramp, the spin speed, the bounce, a tumble's fall and drop-in) and the phases still to come run on turbo. That is the turbo button a player holds mid-spin. Which way a live change may go is the game's call: to keep turbo once it is pressed, change speed live only towards turbo, and change back without `live`.
+
+Rounds alternate in the demo: one plays out on the slow profile, the next presses turbo half a second in. A custom phase speeds up too by overriding `onRespeed(previous)`, with `retimeStep(rate)` for its steps and `respeedRate(before, after)` to work out the rate.
+
+Live demo (turbo-mid-spin): https://pixi-reels.schmooky.dev/mechanics/feel/#turbo-mid-spin
+
+#### A stop that brakes into its result
+
+The built-in stop keeps full speed until the result is on the strip, then bounces. A `StopPhase` subclass can slow the reel down as its result scrolls in instead. `reel.stopFeedRemaining` is how many more symbols the reel feeds in before its result frame is complete, counting the tail of a tall block, and `0` once it is placed or when the reel is not stopping. The demo aims the spin speed at that count each frame and prints it under each reel.
+
+Live demo (stop-brake): https://pixi-reels.schmooky.dev/mechanics/feel/#stop-brake
+
 ### Hold & Win
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/
 Coins stick where they land and the empty cells respin until the counter runs out or the board fills.
@@ -1673,6 +1699,7 @@ Each event carries your `TData` on its coins.
 | `respin:end` | `{ round, hits, respinsLeft }` | the wave finishes |
 | `board:full` | `{ coins }` | the last free cell locks |
 | `feature:end` | `{ coins, rounds, full }` | the feature is over and the board is idle |
+| `feature:resume` | `{ free, respins, round }` | `resume()` continued a feature that ended on a full board |
 | `coin:released` | `{ coin, remaining }` | `release()` removed a coin (the collect moment) |
 | `feature:reset` | `{ clearedCoins }` | `reset()` hard-cleared the board |
 | `feature:skip` | `{ inFlight, mode, speed?, payload? }` | `skip()` freed the in-flight cells, placed (`'slam'`) or landing through their stop (`'quicken'`). `speed` and `payload` are the press's options as given |
@@ -1681,6 +1708,22 @@ Each event carries your `TData` on its coins.
 coin. `reset()` is a hard clear back to idle and fires a single
 `feature:reset`, so a HUD that counts down on collect does not tick on a
 reset.
+
+A full board ends the feature. On some boards a symbol leaves its cell
+after it lands: a Mystery reveals into nothing, a collector clears, a
+symbol turns into an empty cell. When the game `release()`s that cell (or
+`activate()`s dormant ones) the board has room again, and `resume()`
+continues the feature with its coins, respin counter and round as they
+were. `feature:resume` fires, and `feature:end` fires again when the
+feature ends again. On such a board, wait for the game's own
+end-of-feature signal before starting the collect. `resume()` throws after
+a feature that ran out of respins, and on a board that is still full.
+
+```ts
+board.release(emptied); // the Mystery revealed into nothing
+board.resume();         // the server sent one more respin
+await board.respin(nextHits);
+```
 
 `setSymbolAt(cell, id, data)` rewrites a locked coin in place, for example
 a coin becoming MINI and then MAJOR, and keeps the board's ledger correct.
@@ -2135,6 +2178,10 @@ Live demo (hold-and-win-clover-lift): https://pixi-reels.schmooky.dev/mechanics/
 
 `board.dim({ except })` goes with `lift()`. The dim draws above the clovers and below anything lifted, so a lifted cell stays in front of it whether or not it is in `except`. A dim covers cells, not symbol ids, so this collect works out which cells hold the gold clovers it is about to sweep and spares them. The money stays bright and the blanks go dark. The dim fades in and out over `fade` ms off the board's own ticker, and `fade: 0` cuts.
 
+To dim just a few cells and leave the rest alone, name them in `only` instead: `board.dim({ only: [blocker, blank] })`. `except` and `only` can't be passed together, and `only: []` dims nothing. `dimSymbols()` takes the same two options.
+
+Live demo (hold-and-win-clover-dim-only): https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-lift-dim
+
 Live demo (hold-and-win-clover-lift-dim): https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-lift-dim
 
 ##### Dim the cell or the art
@@ -2154,6 +2201,12 @@ In the last step the cell is swapped to the empty id. There is no art left to di
 Watch for this on a real board. If your blank tile is a registered symbol, as the dark tile is in the clover demos (the `empty` id), it is art and `dimSymbols()` dims it too. Draw anything that must stay lit in `cellChrome()`, or name its cell in `except`.
 
 Live demo (hold-and-win-clover-dim-one-cell): https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-dim-one-cell
+
+##### A full board that opens up again
+
+A full board ends the feature. On a board whose symbols can leave their cell after landing, such as a Mystery that reveals into nothing, the game `release()`s that cell and calls `resume()` when the server sends another respin. The coins, the respin counter and the round stay as they were, and `feature:resume` fires. On such a board, start the collect on the game's own end-of-feature signal rather than on `feature:end`.
+
+Live demo (hold-and-win-clover-resume): https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-resume
 
 ### Infinity reels
 URL: https://pixi-reels.schmooky.dev/mechanics/infinity-reels/
@@ -2430,6 +2483,14 @@ The engine orders symbols by type first: `symbolData.zIndex * 100` plus the cell
 Every mid and high symbol here is unmasked, so at rest they share one container and the resolver orders them against each other. While the reels move the resolver returns `ctx.defaultZIndex`, so the spin looks as it did before.
 
 Live demo (layering-graded-zindex): https://pixi-reels.schmooky.dev/mechanics/layers/#layering-graded-zindex
+
+##### Across reels, inside the mask
+
+Each reel sorts only its own symbols, so a `zIndex` never lifts a symbol over the next reel: an oversized scatter is always under its right-hand neighbour. Build the set with `.symbolLayering('grid')` and every reel draws through one sorted layer inside the mask, so `symbolData.zIndex` (and a `symbolZIndex` resolver's reel term) orders symbols across the whole board. The scatter here draws over the reels on both sides while they spin, not only at rest, and stays inside the frame because it is not unmasked.
+
+Only the draw order changes. Every symbol keeps its reel container and its position in it, so spins, nudges, bounces and cascades move it as before. Ties between reels follow `reelStacking`. Three things to know: a filter on a reel's container no longer reaches its symbols (put it on the symbol or on the whole set), hit testing still follows the scene graph rather than the draw order, and it cannot be combined with `curveMode('warp')`, where each reel draws through its own texture.
+
+Live demo (layering-grid): https://pixi-reels.schmooky.dev/mechanics/layers/#layering-grid
 
 #### One symbol at a time
 
@@ -8238,7 +8299,7 @@ delays and their stop.
 
 ### Changelog
 URL: https://pixi-reels.schmooky.dev/reference/changelog/
-Per-release notes for the pixi-reels engine. Latest published version: v4.4.1.
+Per-release notes for the pixi-reels engine. Latest published version: v5.0.0.
 
 ## Generated API (TypeDoc)
 
@@ -8589,6 +8650,10 @@ What the profile says about one named step of one phase, in segment order. The s
 ### resolveTumbleConfig
 URL: https://pixi-reels.schmooky.dev/api/functions/index.resolveTumbleConfig/
 The resolveTumbleConfig function in the pixi-reels API.
+
+### respeedRate
+URL: https://pixi-reels.schmooky.dev/api/functions/index.respeedRate/
+How much faster something that lasts before ms on the old profile plays when the new one says after: before / after. Nothing to scale (before of 0) is 1; a…
 
 ### runStep
 URL: https://pixi-reels.schmooky.dev/api/functions/index.runStep/
@@ -9343,6 +9408,10 @@ The AnticipationStepContext type alias in the pixi-reels API.
 URL: https://pixi-reels.schmooky.dev/api/types/index.BoardCellZIndexResolver/
 Orders the cells'' lifted art. See the cellZIndex option of BoardGridOptions.
 
+### BoardDimOptions
+URL: https://pixi-reels.schmooky.dev/api/types/index.BoardDimOptions/
+What BoardGrid.dim and BoardGrid.dimSymbols take. Name the cells either way round, never both: except dims every cell but these, only dims just these. Neither…
+
 ### BoardEventCue
 URL: https://pixi-reels.schmooky.dev/api/types/index.BoardEventCue/
 A cue on any board event: a one-shot, or a loop that runs until until fires.
@@ -9478,6 +9547,10 @@ How to vertically align reels of differing pixel heights.
 ### ReelCurveInput
 URL: https://pixi-reels.schmooky.dev/api/types/index.ReelCurveInput/
 curve(0.35) and curve({ amount: 0.35 }) mean the same thing.
+
+### ResolvedFallConfig
+URL: https://pixi-reels.schmooky.dev/api/types/index.ResolvedFallConfig/
+A fall config with every field filled in. overlap stays optional: it arrived in 5.1.0, and a fall config written out by hand for 5.0.0 (to construct or…
 
 ### RoundedMaskScope
 URL: https://pixi-reels.schmooky.dev/api/types/index.RoundedMaskScope/
@@ -14423,6 +14496,148 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     },
   });
   return { reelSet };
+}
+```
+
+### cascade-unmask-refill
+URL: https://pixi-reels.schmooky.dev/mechanics/cascade/#cascade-unmask-refill
+```ts
+import { ReelSetBuilder, SpeedPresets } from 'pixi-reels';
+import { SpineReelSymbol } from 'pixi-reels/spine';
+import { readout, createAssets, tapToSpin } from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Unmasked symbols through a refill',
+  topic: 'cascade',
+  tags: ['cascade', 'tumble', 'refill', 'anticipation', 'spine', 'thunderkick', 'horizontal', 'reverse', 'orientation', 'gravity'],
+  height: 300,
+  needs: ['spine:cascade'],
+} as const satisfies RecipeMeta;
+
+// UNMASK THROUGH A REFILL: the high symbol's head overflows its cell, so it
+// is `unmask: true`. Every round lands two of them in the columns the win
+// clears: one BELOW the hole, which does not move, and one at the top, which
+// slides down into the hole. The still one keeps its head above the mask for
+// the whole refill, and the sliding one comes out from under the mask the
+// moment it lands, not when its whole reel has.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const assets = createAssets();
+  const cascade = await assets.spineSet("cascade");
+
+  const IDS = [...cascade.symbolIds];
+  const REELS = 6, ROWS = 4;
+  // Cells match the authored 88x101.6 symbol plate.
+  const SCALE = 0.62;
+  const CELL_W = cascade.set.cellSize.width * SCALE;
+  const CELL_H = cascade.set.cellSize.height * SCALE;
+  const CLUSTER = 'low1';
+  const HIT_ROW = 2;
+  const HIT_COLS = [0, 1, 2];
+
+  // Pause between "winners faded out" and "refill drop-in starts". Most
+  // commercial slots dial this between 150 and 400 ms. too short feels
+  // like a teleport, too long stalls the cascade momentum.
+  const PAUSE_AFTER_REMOVAL_MS = 250;
+
+  function randSymbol(exclude: string) {
+    let s;
+    do { s = IDS[Math.floor(Math.random() * IDS.length)]; } while (s === exclude);
+    return s;
+  }
+
+  // The authored `explode` clip runs 1.27 s, too long for this demo's
+  // cascade timing. Play it faster via the track's `speed`.
+  const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
+
+  class TimedExplodeSymbol extends SpineReelSymbol {
+    async playOut() {
+      const entry = this.playOnTrack(0, 'explode', false);
+      if (!entry) return;
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
+    }
+  }
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS).visibleCells(ROWS).symbolSize(CELL_W, CELL_H).symbolGap(0, 0)
+    // Pure tumble: no strip scrolling, so no below-window buffer at all.
+    // nothing can ever peek out under the grid.
+    .bufferSymbols({ start: 1, end: 0 })
+    .symbols((r) => {
+      // outAnimation: 'explode' makes destroySymbols play the skeleton's
+      // explode clip instead of the default implode.
+      const spineMap = cascade.spineMap;
+      for (const id of cascade.symbolIds) {
+        r.register(id, TimedExplodeSymbol, {
+          spineMap,
+          scale: SCALE,
+          outAnimation: 'explode',
+        });
+      }
+    })
+    // The high symbol's head overflows its cell (the plate itself is
+    // tile-sized). unmask renders it above the reel mask instead of
+    // clipping it.
+    .symbolData({ high: { zIndex: 10, unmask: true } })
+    .speed('normal', { ...SpeedPresets.NORMAL, stopDelay: 150, bounceDistance: 0, bounceDuration: 0 })
+    .tumble({
+      fall:   { duration: 267, ease: 'power2.in', cellStagger: 33 },  // 16f, 2f stagger
+      dropIn: { duration: 400, ease: 'power2.in', cellStagger: 50, distance: 'perHole' },  // 24f, 3f stagger
+    })
+    .ticker(app.ticker).build();
+
+  const hud = readout.plaque({
+    text: 'unmask: still heads stay out of the mask; a sliding one comes out as it lands',
+    align: 'center',
+    anchor: { x: 0.5, y: 0 },
+    minWidth: REELS * CELL_W,
+  });
+  hud.position.set((REELS * CELL_W) / 2, ROWS * CELL_H + 6);
+  reelSet.addChild(hud);
+
+  app.stage.addChild(reelSet);
+  reelSounds(reelSet);
+  tapToSpin(app, {
+    reelSet,
+    spin: async () => {
+      const stage0 = Array.from({ length: REELS }, (_, c) =>
+        Array.from({ length: ROWS }, (_, r) =>
+          r === HIT_ROW && HIT_COLS.includes(c) ? CLUSTER : randSymbol(CLUSTER),
+        ),
+      );
+      // Under the hole: stays put. At the top: slides into the hole.
+      stage0[HIT_COLS[0]][ROWS - 1] = 'high';
+      stage0[HIT_COLS[2]][0] = 'high';
+      const stage1 = stage0.map((reel, c) => {
+        if (!HIT_COLS.includes(c)) return [...reel];
+        const next = [...reel];
+        for (let r = HIT_ROW; r > 0; r--) next[r] = next[r - 1];
+        next[0] = randSymbol(CLUSTER);
+        return next;
+      });
+
+      // Moment A: drop on click, wait, drop in.
+      const spinDone = reelSet.spin();
+      reelSet.setDropOrder('ltr');
+      await new Promise((r) => setTimeout(r, 220));
+      reelSet.setResult(stage0.map((visible) => ({ visible })));
+      await spinDone;
+
+      // Moment B: fade winners, then refill. survivors slide, new symbols
+      // enter from above into the holes.
+      await new Promise((r) => setTimeout(r, 220));
+      const winners = HIT_COLS.map((c) => ({ reel: c, cell: HIT_ROW }));
+      await reelSet.destroySymbols(winners);
+      await new Promise((r) => setTimeout(r, PAUSE_AFTER_REMOVAL_MS));
+      await reelSet.refill({ winners, grid: stage1.map((visible) => ({ visible })) });
+    },
+  });
+  return {
+    reelSet,
+    cleanup: () => { try { hud.destroy({ children: true }); } catch {} },
+  };
 }
 ```
 
@@ -19572,6 +19787,96 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 }
 ```
 
+### hold-and-win-clover-dim-only
+URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-lift-dim
+```ts
+import { HoldAndWinBuilder } from 'pixi-reels';
+import { CLOVER_CELL, CLOVER_SPEED, cloverCellMask, cloverGridBackground, readout, createAssets, tapToSpin } from '@pixi-reels/kit';
+import { CloverSpineSymbol } from '@pixi-reels/kit/spine';
+import type { HwCell } from 'pixi-reels';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { boardSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Dim just these cells',
+  topic: 'hold-and-win',
+  tags: ['hold-and-win', 'dim', 'dimSymbols', 'only', 'except', 'spine', 'clovers'],
+  height: 400,
+  needs: ['hw-clover-spine'],
+} as const satisfies RecipeMeta;
+
+// DIM ONLY: `dim({ except })` sinks every cell but a few; `dim({ only })` sinks
+// just a few and leaves the board alone - a dead row, a blocker, the cells a
+// feature already used. `dimSymbols()` takes the same two options and darkens
+// the art instead of the cell. Passing both options throws.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const assets = createAssets();
+  const COLS = 5, ROWS = 3;
+  const CELL = { width: 101, height: 85 }, GAP = 8;
+  const SCALE = CELL.width / CLOVER_CELL.width;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const cell = (reel: number, c: number): HwCell => ({ reel, cell: c });
+
+  await assets.cloverSpines();
+  const board = new HoldAndWinBuilder()
+    .grid(COLS, ROWS)
+    .cellSize(CELL, { columnGap: GAP, rowGap: GAP })
+    .symbols((r) => {
+      for (const id of ['gold', 'empty']) r.register(id, CloverSpineSymbol, { scale: SCALE });
+    })
+    .weights({ gold: 1, empty: 3 })
+    .symbolData({ gold: { unmask: true } })
+    .speedProfile(CLOVER_SPEED)
+    .cellMask(cloverCellMask)
+    .respins(3)
+    .ticker(app.ticker)
+    .build();
+
+  const boardW = COLS * CELL.width + (COLS - 1) * GAP;
+  const boardH = ROWS * CELL.height + (ROWS - 1) * GAP;
+  board.container.position.set((app.screen.width - boardW) / 2, (app.screen.height - boardH) / 2 - 10);
+  const grid = cloverGridBackground({ x: board.container.x, y: board.container.y, cols: COLS, rows: ROWS, cell: CELL, columnGap: GAP, rowGap: GAP });
+  app.stage.addChild(grid);
+  app.stage.addChild(board.container);
+
+  const hud = readout.plaque({ text: 'tap to compare except and only', fontSize: 12, align: 'center', anchor: { x: 0.5, y: 0 }, minWidth: boardW });
+  hud.position.set(app.screen.width / 2, board.container.y + boardH + 24);
+  app.stage.addChild(hud);
+
+  const COINS = [cell(0, 0), cell(2, 1), cell(4, 2), cell(1, 2)];
+  const DEAD_ROW = Array.from({ length: COLS }, (_, r) => cell(r, 0));
+  const BLOCKERS = [cell(3, 1), cell(1, 1)];
+
+  async function hold(undim: () => void, text: string) {
+    hud.text = text;
+    await sleep(1400);
+    undim();
+    await sleep(450);
+  }
+
+  let busy = false;
+  boardSounds(board);
+  tapToSpin(app, {
+    spin: async () => {
+      if (busy) return;
+      busy = true;
+      board.reset();
+      board.enter(COINS.map((c) => ({ cell: c, id: 'gold' })));
+      await sleep(500);
+      await hold(board.dim({ except: COINS }), 'dim({ except: coins }) - everything but the coins sinks');
+      await hold(board.dim({ only: DEAD_ROW }), 'dim({ only: topRow }) - just the dead row sinks');
+      await hold(board.dimSymbols({ only: BLOCKERS }), 'dimSymbols({ only: blockers }) - just their art sinks');
+      hud.text = 'tap to compare again';
+      busy = false;
+    },
+  });
+  return {
+    board,
+    cleanup: () => { try { hud.destroy({ children: true }); } catch {} grid.destroy({ children: true }); board.destroy(); },
+  };
+}
+```
+
 ### hold-and-win-clover-dim-symbols
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-dim-symbols
 ```ts
@@ -20851,6 +21156,115 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => { for (const { lamp } of lamps) gsap.killTweensOf(lamp); try { hud.destroy({ children: true }); counter.destroy(); } catch {} grid.destroy({ children: true }); board.destroy(); },
+  };
+}
+```
+
+### hold-and-win-clover-resume
+URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-clover-resume
+```ts
+import { gsap } from 'gsap';
+import { HoldAndWinBuilder } from 'pixi-reels';
+import { CLOVER_CELL, CLOVER_SPEED, cloverCellMask, cloverGridBackground, readout, createAssets, tapToSpin } from '@pixi-reels/kit';
+import { CloverSpineSymbol } from '@pixi-reels/kit/spine';
+import type { HwCell } from 'pixi-reels';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { boardSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'A full board that opens up again',
+  topic: 'hold-and-win',
+  tags: ['hold-and-win', 'coins', 'respin', 'mystery', 'resume', 'release', 'server-driven', 'spine', 'clovers'],
+  height: 400,
+  needs: ['hw-clover-spine'],
+} as const satisfies RecipeMeta;
+
+// RESUME: the last wave fills the board with a coin and a Mystery, so the
+// board ends the feature (`board:full`, `feature:end { full: true }`). Then the
+// Mystery reveals into nothing and leaves its cell - the game `release()`s it -
+// and the server sends one more respin for that cell. `resume()` takes the
+// board back to active with its coins, counter and round as they were, fires
+// `feature:resume`, and the respin goes through. Before 5.1.0 it threw
+// "respin() before enter()".
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const assets = createAssets();
+  const COLS = 3, ROWS = 2;
+  const CELL = { width: 101, height: 85 }, GAP = 8;
+  const SCALE = CELL.width / CLOVER_CELL.width;
+  const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const cell = (reel: number, c: number): HwCell => ({ reel, cell: c });
+
+  await assets.cloverSpines();
+  const board = new HoldAndWinBuilder()
+    .grid(COLS, ROWS)
+    .cellSize(CELL, { columnGap: GAP, rowGap: GAP })
+    .symbols((r) => {
+      for (const id of ['gold', 'mystery', 'empty']) r.register(id, CloverSpineSymbol, { scale: SCALE });
+    })
+    .weights({ gold: 1, mystery: 0.5, empty: 4 })
+    .symbolData({ gold: { unmask: true }, mystery: { unmask: true } })
+    .speedProfile(CLOVER_SPEED)
+    .cellMask(cloverCellMask)
+    // Server-driven: the server, not the counter, decides when the bonus ends.
+    .respins(Number.POSITIVE_INFINITY)
+    .lockAnimation('landing')
+    .ticker(app.ticker)
+    .build();
+
+  const boardW = COLS * CELL.width + (COLS - 1) * GAP;
+  const boardH = ROWS * CELL.height + (ROWS - 1) * GAP;
+  board.container.position.set((app.screen.width - boardW) / 2, (app.screen.height - boardH) / 2 - 10);
+  const grid = cloverGridBackground({ x: board.container.x, y: board.container.y, cols: COLS, rows: ROWS, cell: CELL, columnGap: GAP, rowGap: GAP });
+  app.stage.addChild(grid);
+  app.stage.addChild(board.container);
+
+  const hud = readout.plaque({ text: 'tap to play the bonus', fontSize: 12, align: 'center', anchor: { x: 0.5, y: 0 }, minWidth: 360 });
+  hud.position.set(app.screen.width / 2, board.container.y + boardH + 24);
+  app.stage.addChild(hud);
+
+  const say = (text: string) => { hud.text = text; };
+  board.events.on('board:full', () => say('board:full - every cell is locked'));
+  board.events.on('feature:end', ({ full }) => say(`feature:end { full: ${full} } - the board is idle`));
+  board.events.on('feature:resume', ({ free, round }) => say(`feature:resume - ${free.length} free cell, round ${round} goes on`));
+
+  const MYSTERY = cell(2, 1);
+  let busy = false;
+  boardSounds(board);
+  tapToSpin(app, {
+    spin: async () => {
+      if (busy) return;
+      busy = true;
+      board.reset();
+      board.enter([cell(0, 0), cell(1, 0), cell(2, 0), cell(0, 1)].map((c) => ({ cell: c, id: 'gold' })));
+      say('four coins seeded, two cells free');
+      await sleep(700);
+
+      // The last two free cells land: a coin and a Mystery. Full board.
+      await board.respin([{ cell: cell(1, 1), id: 'gold' }, { cell: MYSTERY, id: 'mystery' }]);
+      await sleep(1100);
+
+      // The Mystery reveals into nothing: it leaves its cell.
+      say('the Mystery reveals into nothing - release() frees its cell');
+      const view = board.symbolAt(MYSTERY).view;
+      await gsap.to(view, { alpha: 0, duration: 0.4 });
+      board.release([MYSTERY]);
+      view.alpha = 1;
+      await sleep(900);
+
+      // The server sends one more respin for that cell.
+      board.resume();
+      await sleep(1000);
+      say('respin() goes through on the freed cell');
+      await board.respin([{ cell: MYSTERY, id: 'gold' }]);
+      await sleep(400);
+      await board.playWin();
+      say('full again - tap to replay');
+      busy = false;
+    },
+  });
+  return {
+    board,
+    cleanup: () => { try { hud.destroy({ children: true }); } catch {} grid.destroy({ children: true }); board.destroy(); },
   };
 }
 ```
@@ -26567,6 +26981,128 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     reelSet,
     next: () =>
       ROWS_PER_REEL.map((cells) => Array.from({ length: cells }, () => pickWeighted(weights))),
+  });
+  return {
+    reelSet,
+    cleanup: () => { try { hud.destroy({ children: true }); } catch {} },
+  };
+}
+```
+
+### layering-grid
+URL: https://pixi-reels.schmooky.dev/mechanics/layers/#layering-grid
+```ts
+import {
+  prewarmSpinTextures,
+  ReelSetBuilder,
+  SpeedPresets,
+  SpinTextureCache,
+  StaticSpinSymbol,
+} from 'pixi-reels';
+import { SpineReelSymbol } from 'pixi-reels/spine';
+import { pickWeighted, readout, createAssets, tapToSpin } from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Draw order across reels',
+  topic: 'layers',
+  tags: ['symbols', 'reveal', 'mystery', 'pools', 'buffers', 'weights', 'layering', 'static-spin', 'motion-blur', 'spine', 'horizontal', 'orientation'],
+  height: 420,
+  needs: ['spine:thunderkick'],
+} as const satisfies RecipeMeta;
+
+// symbolLayering('grid') - layering ACROSS reels. The same board as "Draw
+// order within one reel", built with one board-wide layer: the scatter
+// (zIndex: 10) now paints over its neighbours on BOTH sides, the reel to its
+// right included, while the reels spin as well as at rest - and without
+// `unmask`, so it stays inside the frame. The mystery bush keeps the default
+// layer, so its neighbours still draw over its leaves.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const assets = createAssets();
+  const thunderkick = await assets.spineSet("thunderkick");
+
+  const SPINE_SCALE = 0.6;
+  const CELL_W = 175 * SPINE_SCALE;
+  const CELL_H = 203 * SPINE_SCALE;
+
+  const spineMap = thunderkick.spineMap;
+
+  const weights = {
+    low1: 16, low2: 16, low3: 14, low4: 14, low5: 12,
+    mid1: 9, mid2: 8, mid3: 7, mid4: 6, high: 4,
+  };
+
+  const ROWS_PER_REEL = [3, 4, 4, 4, 4, 3];
+
+  const cache = new SpinTextureCache({ renderer: app.renderer });
+  const createInner = () =>
+    new SpineReelSymbol({
+      spineMap,
+      scale: SPINE_SCALE,
+      landingAnimation: 'land',
+      autoPlayLanding: true,
+    });
+
+  prewarmSpinTextures({
+    cache,
+    ids: [...Object.keys(weights), 'scatter', 'mystery'],
+    createSymbol: createInner,
+    width: CELL_W,
+    height: CELL_H,
+  });
+
+  const reelSet = new ReelSetBuilder()
+    .reels(6)
+    .visibleCellsPerReel(ROWS_PER_REEL)
+    .reelAnchor('center')
+    .symbolSize(CELL_W, CELL_H)
+    .symbolGap(0, 0)
+    .symbols((r) => {
+      for (const id of [...Object.keys(weights), 'scatter', 'mystery']) {
+        r.register(id, StaticSpinSymbol, { createInner, cache, blurRampMs: 160 });
+      }
+    })
+    .weights(weights)
+    // The lesson: scatter is elevated, mystery is NOT (default layer) -
+    // watch the bush get clipped by the tile below it while the jaw never is.
+    .symbolData({ scatter: { zIndex: 10 } })
+    // The one line this demo is about: sort symbols across reels.
+    .symbolLayering('grid')
+    // Synchronized settle: all reels start and stop together (no stagger),
+    // and land with no bounce so the whole grid comes to rest as one.
+    .speed('normal', { ...SpeedPresets.NORMAL, spinDelay: 0, stopDelay: 0, bounceDistance: 0 })
+    .speed('turbo', { ...SpeedPresets.TURBO, spinDelay: 0, stopDelay: 0, bounceDistance: 0 })
+    .ticker(app.ticker)
+    .build();
+
+  const hud = readout.plaque({
+    text: "symbolLayering('grid'): the scatter draws over the reels on both sides",
+    align: 'center',
+    anchor: { x: 0.5, y: 0 },
+    minWidth: 6 * CELL_W,
+  });
+  hud.position.set(3 * CELL_W, 4 * CELL_H + 6);
+  reelSet.addChild(hud);
+
+  app.stage.addChild(reelSet);
+  reelSounds(reelSet);
+  tapToSpin(app, {
+    reelSet,
+    next: () => {
+      const grid = ROWS_PER_REEL.map((cells) =>
+        Array.from({ length: cells }, () => pickWeighted(weights)),
+      );
+      // One scatter and one mystery per spin, in middle cells of the tall
+      // reels so both always have a neighbour below to fight with.
+      const midReels = [1, 2, 3, 4];
+      const sReel = midReels[Math.floor(Math.random() * midReels.length)];
+      let mReel = midReels[Math.floor(Math.random() * midReels.length)];
+      if (mReel === sReel) mReel = midReels[(midReels.indexOf(mReel) + 1) % midReels.length];
+      grid[sReel][1 + Math.floor(Math.random() * 2)] = 'scatter';
+      grid[mReel][1 + Math.floor(Math.random() * 2)] = 'mystery';
+      return grid;
+    },
   });
   return {
     reelSet,
@@ -38813,6 +39349,119 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 }
 ```
 
+### stop-brake
+URL: https://pixi-reels.schmooky.dev/mechanics/feel/#stop-brake
+```ts
+import {
+  prewarmSpinTextures,
+  ReelSetBuilder,
+  SpeedPresets,
+  SpinTextureCache,
+  StaticSpinSymbol,
+  StopPhase,
+} from 'pixi-reels';
+import { SpineReelSymbol } from 'pixi-reels/spine';
+import { pickWeighted, readout, createAssets, tapToSpin } from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'A stop that brakes into its result',
+  topic: 'feel',
+  tags: ['stop', 'phases', 'subclass', 'deceleration', 'stopFeedRemaining', 'static-spin', 'motion-blur', 'spine'],
+  height: 420,
+  needs: ['spine:thunderkick'],
+} as const satisfies RecipeMeta;
+
+// BRAKING STOP: the built-in stop keeps full speed until the result is on
+// the strip, then bounces. This `StopPhase` subclass slows the reel down as
+// its result scrolls in instead. `reel.stopFeedRemaining` is how many more
+// symbols the reel has to feed in before its result frame is complete (the
+// tail of a tall block included), so the phase aims the speed at that count
+// and lets the reel coast into place. Only public members are used.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const assets = createAssets();
+  const thunderkick = await assets.spineSet("thunderkick");
+
+  const SPINE_SCALE = 0.6;
+  const CELL_W = 175 * SPINE_SCALE;
+  const CELL_H = 203 * SPINE_SCALE;
+  const REELS = 5;
+  const ROWS = 3;
+
+  const spineMap = thunderkick.spineMap;
+  const weights = {
+    low1: 16, low2: 16, low3: 14, low4: 14, low5: 12,
+    mid1: 9, mid2: 8, mid3: 7, mid4: 6, high: 4,
+  };
+
+  const cache = new SpinTextureCache({ renderer: app.renderer });
+  const createInner = () =>
+    new SpineReelSymbol({ spineMap, scale: SPINE_SCALE, landingAnimation: 'land', autoPlayLanding: true });
+  prewarmSpinTextures({ cache, ids: Object.keys(weights), createSymbol: createInner, width: CELL_W, height: CELL_H });
+
+  // Slots per second for each symbol still to come, and the crawl it ends on.
+  const SLOTS_PER_SYMBOL = 2.4;
+  const CRAWL = 2.5;
+  class BrakeStop extends StopPhase {
+    override update(deltaMs: number): void {
+      const reel = this.reel;
+      if (this._stage === 'spinning' && !reel.hasDrive) {
+        const target = Math.max(CRAWL, Math.min(this.timing.spinSpeed, reel.stopFeedRemaining * SLOTS_PER_SYMBOL));
+        // Ease towards the target rather than stepping at every wrap.
+        reel.forceSpeed(reel.speed + (target - reel.speed) * Math.min(1, deltaMs / 90));
+      }
+      super.update(deltaMs);
+    }
+  }
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS)
+    .visibleCells(ROWS)
+    .symbolSize(CELL_W, CELL_H)
+    .symbolGap(0, 0)
+    .symbols((r) => {
+      for (const id of Object.keys(weights)) {
+        r.register(id, StaticSpinSymbol, { createInner, cache, blurRampMs: 160 });
+      }
+    })
+    .weights(weights)
+    .speed('normal', { ...SpeedPresets.NORMAL, stopDelay: 260, bounceDistance: 6 })
+    .phases((f) => f.register('stop', BrakeStop))
+    .ticker(app.ticker)
+    .build();
+
+  const hud = readout.plaque({
+    text: 'tap to spin',
+    align: 'center',
+    anchor: { x: 0.5, y: 0 },
+    minWidth: REELS * CELL_W,
+  });
+  hud.position.set((REELS * CELL_W) / 2, ROWS * CELL_H + 6);
+  reelSet.addChild(hud);
+
+  // The count each reel reads, live, while it stops.
+  const showCounts = () => {
+    hud.text = 'stopFeedRemaining: ' + reelSet.reels.map((reel) => (reel.isStopping ? String(reel.stopFeedRemaining) : '-')).join('  ');
+  };
+  app.ticker.add(showCounts);
+
+  app.stage.addChild(reelSet);
+  reelSounds(reelSet);
+  tapToSpin(app, {
+    reelSet,
+    next: () => Array.from({ length: REELS }, () => Array.from({ length: ROWS }, () => pickWeighted(weights))),
+  });
+  return {
+    reelSet,
+    cleanup: () => {
+      app.ticker.remove(showCounts);
+      try { hud.destroy({ children: true }); } catch {}
+    },
+  };
+}
+```
+
 ### symbol-swap-reveal
 URL: https://pixi-reels.schmooky.dev/mechanics/wilds-and-pins/#reveal-a-mystery-symbol-out-swap-in
 ```ts
@@ -40262,6 +40911,146 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 }
 ```
 
+### tumble-handover
+URL: https://pixi-reels.schmooky.dev/mechanics/cascade/#tumble-handover
+```ts
+import { ReelSetBuilder, SpeedPresets } from 'pixi-reels';
+import { SpineReelSymbol } from 'pixi-reels/spine';
+import { readout, createAssets, tapToSpin } from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Each reel drops in on its own',
+  topic: 'cascade',
+  tags: ['cascade', 'tumble', 'refill', 'anticipation', 'spine', 'thunderkick', 'horizontal', 'reverse', 'orientation', 'gravity'],
+  height: 300,
+  needs: ['spine:cascade'],
+} as const satisfies RecipeMeta;
+
+// PER-REEL HANDOVER: the classic tumble with two lines changed. By default
+// every reel waits at the stop gate until the slowest one has fallen out, so
+// the left of the board sits empty while the right is still falling.
+// `handover: 'reel'` drops each reel in as soon as its own fall is over (the
+// fall's spinDelay stagger carries through), and `fall.overlap` starts that
+// drop-in 120 ms before the fall ends, so the new symbols chase the old ones
+// out. The board is never empty.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const assets = createAssets();
+  const cascade = await assets.spineSet("cascade");
+
+  const IDS = [...cascade.symbolIds];
+  const REELS = 6, ROWS = 4;
+  // Cells match the authored 88x101.6 symbol plate.
+  const SCALE = 0.62;
+  const CELL_W = cascade.set.cellSize.width * SCALE;
+  const CELL_H = cascade.set.cellSize.height * SCALE;
+  const CLUSTER = 'low1';
+  const HIT_ROW = 2;
+  const HIT_COLS = [0, 1, 2];
+
+  // Pause between "winners faded out" and "refill drop-in starts". Most
+  // commercial slots dial this between 150 and 400 ms. too short feels
+  // like a teleport, too long stalls the cascade momentum.
+  const PAUSE_AFTER_REMOVAL_MS = 250;
+
+  function randSymbol(exclude: string) {
+    let s;
+    do { s = IDS[Math.floor(Math.random() * IDS.length)]; } while (s === exclude);
+    return s;
+  }
+
+  // The authored `explode` clip runs 1.27 s, too long for this demo's
+  // cascade timing. Play it faster via the track's `speed`.
+  const EXPLODE_TIME_SCALE = 2.4; // 1.27 s clip -> ~32 frames
+
+  class TimedExplodeSymbol extends SpineReelSymbol {
+    async playOut() {
+      const entry = this.playOnTrack(0, 'explode', false);
+      if (!entry) return;
+      entry.speed = EXPLODE_TIME_SCALE;
+      await entry.finished;
+    }
+  }
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS).visibleCells(ROWS).symbolSize(CELL_W, CELL_H).symbolGap(0, 0)
+    // Pure tumble: no strip scrolling, so no below-window buffer at all.
+    // nothing can ever peek out under the grid.
+    .bufferSymbols({ start: 1, end: 0 })
+    .symbols((r) => {
+      // outAnimation: 'explode' makes destroySymbols play the skeleton's
+      // explode clip instead of the default implode.
+      const spineMap = cascade.spineMap;
+      for (const id of cascade.symbolIds) {
+        r.register(id, TimedExplodeSymbol, {
+          spineMap,
+          scale: SCALE,
+          outAnimation: 'explode',
+        });
+      }
+    })
+    // The high symbol's head overflows its cell (the plate itself is
+    // tile-sized). unmask renders it above the reel mask instead of
+    // clipping it.
+    .symbolData({ high: { zIndex: 10, unmask: true } })
+    .speed('normal', { ...SpeedPresets.NORMAL, spinDelay: 120, stopDelay: 150, bounceDistance: 0, bounceDuration: 0 })
+    .tumble({
+      handover: 'reel',
+      fall:   { duration: 267, ease: 'power2.in', cellStagger: 33, overlap: 120 },  // 16f, 2f stagger
+      dropIn: { duration: 400, ease: 'power2.in', cellStagger: 50, distance: 'perHole' },  // 24f, 3f stagger
+    })
+    .ticker(app.ticker).build();
+
+  const hud = readout.plaque({
+    text: "tumble({ handover: 'reel', fall: { overlap: 120 } }): the board never empties",
+    align: 'center',
+    anchor: { x: 0.5, y: 0 },
+    minWidth: REELS * CELL_W,
+  });
+  hud.position.set((REELS * CELL_W) / 2, ROWS * CELL_H + 6);
+  reelSet.addChild(hud);
+
+  app.stage.addChild(reelSet);
+  reelSounds(reelSet);
+  tapToSpin(app, {
+    reelSet,
+    spin: async () => {
+      const stage0 = Array.from({ length: REELS }, (_, c) =>
+        Array.from({ length: ROWS }, (_, r) =>
+          r === HIT_ROW && HIT_COLS.includes(c) ? CLUSTER : randSymbol(CLUSTER),
+        ),
+      );
+      const stage1 = stage0.map((reel, c) => {
+        if (!HIT_COLS.includes(c)) return [...reel];
+        const next = [...reel];
+        for (let r = HIT_ROW; r > 0; r--) next[r] = next[r - 1];
+        next[0] = randSymbol(CLUSTER);
+        return next;
+      });
+
+      // Moment A: drop on click, wait, drop in.
+      const spinDone = reelSet.spin();
+      await new Promise((r) => setTimeout(r, 220));
+      reelSet.setResult(stage0.map((visible) => ({ visible })));
+      await spinDone;
+
+      // Moment B: fade winners, then refill. survivors slide, new symbols
+      // enter from above into the holes.
+      await new Promise((r) => setTimeout(r, 220));
+      const winners = HIT_COLS.map((c) => ({ reel: c, cell: HIT_ROW }));
+      await reelSet.destroySymbols(winners);
+      await new Promise((r) => setTimeout(r, PAUSE_AFTER_REMOVAL_MS));
+      await reelSet.refill({ winners, grid: stage1.map((visible) => ({ visible })) });
+    },
+  });
+  return {
+    reelSet,
+    cleanup: () => { try { hud.destroy({ children: true }); } catch {} },
+  };
+}
+```
+
 ### tumble-rain-column
 URL: https://pixi-reels.schmooky.dev/mechanics/cascade/#tumble-feels-every-preset
 ```ts
@@ -40725,6 +41514,121 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     reelSet,
     cleanup: () => { for (const i of [...glows.keys()]) stopGlow(i); try { glowLayer.destroy(); } catch {} },
+  };
+}
+```
+
+### turbo-mid-spin
+URL: https://pixi-reels.schmooky.dev/mechanics/feel/#turbo-mid-spin
+```ts
+import {
+  prewarmSpinTextures,
+  ReelSetBuilder,
+  SpeedPresets,
+  SpinTextureCache,
+  StaticSpinSymbol,
+} from 'pixi-reels';
+import { SpineReelSymbol } from 'pixi-reels/spine';
+import { pickWeighted, readout, createAssets, tapToSpin } from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Turbo pressed mid-spin',
+  topic: 'feel',
+  tags: ['speed', 'turbo', 'live', 'setSpeed', 'stagger', 'static-spin', 'motion-blur', 'spine'],
+  height: 420,
+  needs: ['spine:thunderkick'],
+} as const satisfies RecipeMeta;
+
+// LIVE SPEED CHANGE: `setSpeed(name, { live: true })` moves the round already
+// in flight, not just the next one. Rounds alternate: one plays out on the
+// slow profile; on the next a "player" presses turbo half a second in. The
+// running reels retime what they have left - the stop stagger, the spin
+// speed, the bounce - and the reels still to stop do so on turbo. Changing
+// back to normal without `live` keeps that turbo until the round ends.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const assets = createAssets();
+  const thunderkick = await assets.spineSet("thunderkick");
+
+  const SPINE_SCALE = 0.6;
+  const CELL_W = 175 * SPINE_SCALE;
+  const CELL_H = 203 * SPINE_SCALE;
+  const REELS = 5;
+  const ROWS = 3;
+
+  const spineMap = thunderkick.spineMap;
+  const weights = {
+    low1: 16, low2: 16, low3: 14, low4: 14, low5: 12,
+    mid1: 9, mid2: 8, mid3: 7, mid4: 6, high: 4,
+  };
+
+  const cache = new SpinTextureCache({ renderer: app.renderer });
+  const createInner = () =>
+    new SpineReelSymbol({ spineMap, scale: SPINE_SCALE, landingAnimation: 'land', autoPlayLanding: true });
+  prewarmSpinTextures({ cache, ids: Object.keys(weights), createSymbol: createInner, width: CELL_W, height: CELL_H });
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS)
+    .visibleCells(ROWS)
+    .symbolSize(CELL_W, CELL_H)
+    .symbolGap(0, 0)
+    .symbols((r) => {
+      for (const id of Object.keys(weights)) {
+        r.register(id, StaticSpinSymbol, { createInner, cache, blurRampMs: 160 });
+      }
+    })
+    .weights(weights)
+    // A deliberately slow stop, so the difference is easy to see.
+    .speed('normal', { ...SpeedPresets.NORMAL, stopDelay: 420, bounceDuration: 700 })
+    .speed('turbo', { ...SpeedPresets.TURBO })
+    .ticker(app.ticker)
+    .build();
+
+  const hud = readout.plaque({
+    text: 'tap to spin',
+    align: 'center',
+    anchor: { x: 0.5, y: 0 },
+    minWidth: REELS * CELL_W,
+  });
+  hud.position.set((REELS * CELL_W) / 2, ROWS * CELL_H + 6);
+  reelSet.addChild(hud);
+
+  let round = 0;
+  let pressTimer: ReturnType<typeof setTimeout> | null = null;
+
+  app.stage.addChild(reelSet);
+  reelSounds(reelSet);
+  tapToSpin(app, {
+    reelSet,
+    spin: async () => {
+      round += 1;
+      const pressTurbo = round % 2 === 0;
+      reelSet.setSpeed('normal');
+      hud.text = pressTurbo ? 'this round: turbo pressed 0.5 s in' : 'this round: normal all the way';
+      const done = reelSet.spin();
+      if (pressTurbo) {
+        pressTimer = setTimeout(() => {
+          pressTimer = null;
+          reelSet.setSpeed('turbo', { live: true });
+          hud.text = "turbo pressed: setSpeed('turbo', { live: true })";
+        }, 500);
+      }
+      await new Promise((r) => setTimeout(r, 300));
+      reelSet.setResult(
+        Array.from({ length: REELS }, () => ({
+          visible: Array.from({ length: ROWS }, () => pickWeighted(weights)),
+        })),
+      );
+      await done;
+    },
+  });
+  return {
+    reelSet,
+    cleanup: () => {
+      if (pressTimer) clearTimeout(pressTimer);
+      try { hud.destroy({ children: true }); } catch {}
+    },
   };
 }
 ```

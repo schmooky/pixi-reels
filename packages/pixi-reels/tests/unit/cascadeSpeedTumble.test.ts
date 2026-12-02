@@ -87,6 +87,7 @@ describe('mergeFallConfig / mergeDropInConfig', () => {
       ease: 'sine.in',
       cellStagger: 0,
       cellOrder: 'auto',
+      overlap: 0,
     });
   });
 

@@ -1,5 +1,5 @@
 import type { gsap } from 'gsap';
-import { ReelPhase } from './ReelPhase.js';
+import { ReelPhase, respeedRate } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
 import type {SpeedProfile, SkipContext } from '../../config/types.js';
 import type { ReelSymbol } from '../../symbols/ReelSymbol.js';
@@ -72,6 +72,28 @@ export class CascadePlacePhase<TProfile extends SpeedProfile = SpeedProfile> ext
     return targetFrame.slice(0, this._reel.bufferStart + this._reel.visibleCells);
   }
 
+  /**
+   * Where each visible cell's symbol comes from. Must match the gravity
+   * CascadeDropInPhase will animate under, or the mover/survivor split
+   * computed here reveals the wrong cells.
+   */
+  private _offsets(config: CascadePlacePhaseConfig): ReturnType<typeof computeDropOffsets> {
+    return computeDropOffsets(this._reel.visibleCells, config.winnerCells, {
+      initial: config.initial,
+      gravity: resolveGravity(this._gravity, this._reel.axis.direction),
+    });
+  }
+
+  /** Visible cells this refill leaves where they are. */
+  private _stillCells(config: CascadePlacePhaseConfig): number[] {
+    return this._offsets(config).filter((off) => off.offsetCells === 0).map((off) => off.cell);
+  }
+
+  /** A live `setSpeed`: the stagger wait before the place plays out at the new profile's pace. */
+  protected override onRespeed(previous: TProfile): void {
+    this.retime(this._delayedCall, respeedRate(previous.stopDelay, this._speed.stopDelay));
+  }
+
   protected _doPlace(): void {
     this._delayedCall = null;
     if (!this._config) return;
@@ -79,14 +101,16 @@ export class CascadePlacePhase<TProfile extends SpeedProfile = SpeedProfile> ext
     const reel = this._reel;
     const { targetFrame, events } = this._config;
 
-    // Re-mask lifted unmask views before any placement/geometry work.
-    // A pure refill never passes through StartPhase (strip spins) or
-    // notifySpinStart (tumble fall), so without this a lifted symbol
-    // stays in viewport.unmaskedContainer while the drop-in repositions
-    // it above the viewport. rendering its whole approach outside the
-    // mask. Same rule as StartPhase._launch; notifyLanded re-lifts once
-    // the refill settles. Idempotent.
-    reel.beginMotion();
+    // Re-mask lifted unmask views before any placement/geometry work, all
+    // but the cells this refill leaves where they are. A pure refill never
+    // passes through StartPhase (strip spins) or notifySpinStart (tumble
+    // fall), so without this a lifted symbol stays in
+    // viewport.unmaskedContainer while the drop-in repositions it above the
+    // viewport. rendering its whole approach outside the mask. A survivor
+    // that does not move keeps its lift, so an oversized one is not clipped
+    // while its neighbours fall. notifyLanded re-lifts once the refill
+    // settles.
+    reel.beginMotion(this._stillCells(this._config));
 
     reel.placeStrip(this._placement(targetFrame));
     // Defensive: CascadeFallPhase displaces views by `fallDistance` and pool
@@ -103,16 +127,7 @@ export class CascadePlacePhase<TProfile extends SpeedProfile = SpeedProfile> ext
     // at grid Y for a frame between PlacePhase and CascadeDropInPhase
     // moving them above the viewport. The DropIn phase reveals movers
     // AFTER repositioning view.y, which produces a flash-free drop-in.
-    const offsets = computeDropOffsets(
-      reel.visibleCells,
-      this._config.winnerCells,
-      {
-        initial: this._config.initial,
-        // Must match the gravity CascadeDropInPhase will animate under, or
-        // the mover/survivor split computed here reveals the wrong cells.
-        gravity: resolveGravity(this._gravity, reel.axis.direction),
-      },
-    );
+    const offsets = this._offsets(this._config);
     // Big symbols: every occupied cell of a block resolves to the SAME anchor
     // view. Reveal it ONCE, keyed on the first visible cell of the block
     // (top-to-bottom), so the anchor's alpha reflects whether the BLOCK moves

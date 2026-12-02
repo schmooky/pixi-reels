@@ -326,6 +326,15 @@ export class SpinController implements Disposable {
    * profile. `null` while idle.
    */
   private _activeSpinSpeed: SpeedProfile | null = null;
+  /**
+   * The profile the round STARTED on. A live `setSpeed` moves
+   * `_activeSpinSpeed` but never this: what was decided at the start of the
+   * round (whether reels tease and for how long, the tumble handover) stays
+   * decided, and everything that reads those decisions reads this.
+   */
+  private _roundSpeed: SpeedProfile | null = null;
+  /** The round is a tumble spin, with a fall: not a refill. */
+  private _roundFalls = false;
   /** `spin:allStarted` is a once-per-round announcement; this is the latch. */
   private _allStartedEmitted = false;
   /**
@@ -365,6 +374,11 @@ export class SpinController implements Disposable {
    * Set from the builder's `skipMode()`; `'slam'` unless set.
    */
   defaultSkipMode: SkipMode = 'slam';
+  /**
+   * When a tumble reel drops in. Set from the builder's
+   * `tumble({ handover })`; `'board'` unless set. See `TumbleConfig.handover`.
+   */
+  tumbleHandover: 'board' | 'reel' = 'board';
   /**
    * Reels a `'quicken'` press has freed: each is advancing to its natural
    * landing as fast as its animation allows instead of being placed. Read at
@@ -665,6 +679,8 @@ export class SpinController implements Disposable {
     const generation = this._spinGeneration;
     const speed = this._speedManager.active;
     this._activeSpinSpeed = speed;
+    this._roundSpeed = speed;
+    this._roundFalls = this._currentSpinMode === 'cascade';
 
     this._emitSpinStart();
 
@@ -906,10 +922,12 @@ export class SpinController implements Disposable {
     this._staggerRank = null;
     this._spinGeneration++;
     this._currentSpinMode = 'cascade';
+    this._roundFalls = false;
 
     const generation = this._spinGeneration;
     const speed = this._speedManager.active;
     this._activeSpinSpeed = speed;
+    this._roundSpeed = speed;
 
     // Normalize grid + build per-reel frames upfront. No waiting on
     // `setResult` here. the caller provided everything. Reuses the
@@ -1012,12 +1030,12 @@ export class SpinController implements Disposable {
 
     const reel = this._reels[reelIndex];
     const targetFrame = this._frameFor(reelIndex);
-    const stopDelay = this._stopDelayFor(reelIndex, speed);
+    const stopDelay = this._stopDelayFor(reelIndex, this._liveSpeed(speed));
 
     const placePhase = this._phaseFactory.create<any>(
       'cascade:place',
       reel,
-      speed,
+      this._liveSpeed(speed),
       this._phaseContext('cascade:place', reelIndex),
     );
     this._activePhases.set(reelIndex, placePhase);
@@ -1033,7 +1051,7 @@ export class SpinController implements Disposable {
     const dropInPhase = this._phaseFactory.create<any>(
       'cascade:dropIn',
       reel,
-      speed,
+      this._liveSpeed(speed),
       this._phaseContext('cascade:dropIn', reelIndex),
     );
     this._activePhases.set(reelIndex, dropInPhase);
@@ -1073,7 +1091,7 @@ export class SpinController implements Disposable {
       const placePhase = this._phaseFactory.create<any>(
         'cascade:place',
         reel,
-        speed,
+        this._liveSpeed(speed),
         this._phaseContext('cascade:place', i),
       );
       this._activePhases.set(i, placePhase);
@@ -1089,7 +1107,7 @@ export class SpinController implements Disposable {
       const gravityPhase = this._phaseFactory.create<any>(
         'cascade:dropIn',
         reel,
-        speed,
+        this._liveSpeed(speed),
         this._phaseContext('cascade:dropIn', i),
       );
       this._activePhases.set(i, gravityPhase);
@@ -1164,7 +1182,7 @@ export class SpinController implements Disposable {
     if (this._isStale(reelIndex, generation)) return;
 
     const reel = this._reels[reelIndex];
-    const stopDelay = this._stopDelayFor(reelIndex, speed);
+    const stopDelay = this._stopDelayFor(reelIndex, this._liveSpeed(speed));
 
     // setDropOrder produces per-reel start delays; honour them here as a
     // sleep before kicking off the drop-in phase. Sleeping outside the
@@ -1178,7 +1196,7 @@ export class SpinController implements Disposable {
     const dropInPhase = this._phaseFactory.create<any>(
       'cascade:dropIn',
       reel,
-      speed,
+      this._liveSpeed(speed),
       this._phaseContext('cascade:dropIn', reelIndex),
     );
     this._activePhases.set(reelIndex, dropInPhase);
@@ -1792,7 +1810,10 @@ export class SpinController implements Disposable {
     // protection inert while the tease actually on screen was still running on
     // the old `anticipationDelay` - and the next press would end a tease the
     // player could see playing.
-    const speed = this._activeSpinSpeed ?? this._speedManager.active;
+    // A live `setSpeed` does not move it either: teases keep the profile the
+    // round started on (`_startReel` decides them from it), so protection must
+    // read the same one.
+    const speed = this._roundSpeed ?? this._speedManager.active;
     const hold = this._anticipationDuration ?? speed.anticipationDelay;
     if (hold <= 0) return out;
 
@@ -2135,6 +2156,30 @@ export class SpinController implements Disposable {
   }
 
   /**
+   * Move the round in flight onto `profile`: every phase still to come is
+   * created on it, and every running phase retimes what it has left
+   * (`ReelPhase.respeed`). Outside a round there is nothing to move; the next
+   * `spin()` takes the active profile anyway.
+   *
+   * @internal Called by `ReelSet.setSpeed(name, { live: true })`.
+   */
+  respeed(profile: SpeedProfile): void {
+    if (!this._isSpinning && this._activePhases.size === 0) return;
+    this._activeSpinSpeed = profile;
+    for (const reel of this._reels) reel.referenceSpeed = profile.spinSpeed;
+    for (const [reelIndex, phase] of this._activePhases) {
+      // A quicken press that named a profile sent this reel to land on it.
+      if (this._quickenCtx.get(reelIndex)?.speed) continue;
+      phase.respeed(profile);
+    }
+  }
+
+  /** The profile the round is on now: the one it started with, unless a live `setSpeed` moved it. */
+  private _liveSpeed(captured: SpeedProfile): SpeedProfile {
+    return this._activeSpinSpeed ?? captured;
+  }
+
+  /**
    * Pick the registered speed profile with the highest `spinSpeed` (pixels
    * per frame at full motion). Returns `null` if only one profile exists,
    * since a "boost to yourself" is meaningless.
@@ -2302,26 +2347,26 @@ export class SpinController implements Disposable {
       const fallPhase = this._phaseFactory.create<any>(
         'cascade:fall',
         reel,
-        speed,
+        this._liveSpeed(speed),
         this._phaseContext('cascade:fall', reelIndex),
       );
       this._activePhases.set(reelIndex, fallPhase);
       await fallPhase.run({
         spinningMode: this._spinningMode,
-        delay: this._staggerIndex(reelIndex) * speed.spinDelay,
+        delay: this._staggerIndex(reelIndex) * this._liveSpeed(speed).spinDelay,
         events: this._events,
       } satisfies CascadeFallPhaseConfig);
     } else {
       const startPhase = this._phaseFactory.create<any>(
         'start',
         reel,
-        speed,
+        this._liveSpeed(speed),
         this._phaseContext('start', reelIndex),
       );
       this._activePhases.set(reelIndex, startPhase);
       await startPhase.run({
         spinningMode: this._spinningMode,
-        delay: this._staggerIndex(reelIndex) * speed.spinDelay,
+        delay: this._staggerIndex(reelIndex) * this._liveSpeed(speed).spinDelay,
       } satisfies StartPhaseConfig);
     }
 
@@ -2330,7 +2375,7 @@ export class SpinController implements Disposable {
     const spinPhase = this._phaseFactory.create<SpinPhase>(
       'spin',
       reel,
-      speed,
+      this._liveSpeed(speed),
       this._phaseContext('spin', reelIndex),
     );
     this._activePhases.set(reelIndex, spinPhase);
@@ -2342,7 +2387,7 @@ export class SpinController implements Disposable {
       minimumSpinTime: this._quickenedReels.has(reelIndex) ? 0 : this._minimumSpinTimeFor(reelIndex),
     } satisfies SpinPhaseConfig);
 
-    if (this._announceAllStartedIfReady()) {
+    if (this._announceAllStartedIfReady() || this._handsOverPerReel()) {
       this._tryBeginStopSequence();
     }
 
@@ -2365,7 +2410,7 @@ export class SpinController implements Disposable {
     if (!(await this._awaitGroupTurn(reelIndex, generation))) return;
 
     // SpinPhase resolved (result arrived). Run ANTICIPATION (if requested) then STOP.
-    const stopDelay = this._stopDelayFor(reelIndex, speed);
+    const stopDelay = this._stopDelayFor(reelIndex, this._liveSpeed(speed));
     const targetFrame = this._frameFor(reelIndex);
 
     // Effective tease hold: the per-call `duration` override wins over the
@@ -2405,7 +2450,7 @@ export class SpinController implements Disposable {
       const anticipationPhase = this._phaseFactory.create<any>(
         'anticipation',
         reel,
-        speed,
+        this._liveSpeed(speed),
         this._phaseContext('anticipation', reelIndex),
       );
       this._activePhases.set(reelIndex, anticipationPhase);
@@ -2464,7 +2509,7 @@ export class SpinController implements Disposable {
       const placePhase = this._phaseFactory.create<any>(
         'cascade:place',
         reel,
-        speed,
+        this._liveSpeed(speed),
         this._phaseContext('cascade:place', reelIndex),
       );
       this._activePhases.set(reelIndex, placePhase);
@@ -2480,7 +2525,7 @@ export class SpinController implements Disposable {
       const dropInPhase = this._phaseFactory.create<any>(
         'cascade:dropIn',
         reel,
-        speed,
+        this._liveSpeed(speed),
         this._phaseContext('cascade:dropIn', reelIndex),
       );
       this._activePhases.set(reelIndex, dropInPhase);
@@ -2495,7 +2540,7 @@ export class SpinController implements Disposable {
       // spin-out speed rather than the tease crawl it may have been on, and
       // the profile the press named, if any.
       const quickened = this._quickenCtx.get(reelIndex) ?? null;
-      const stopSpeed = quickened?.speed ?? speed;
+      const stopSpeed = quickened?.speed ?? this._liveSpeed(speed);
       const stopPhase = this._phaseFactory.create<any>(
         'stop',
         reel,
@@ -2564,7 +2609,7 @@ export class SpinController implements Disposable {
     const adjust = this._phaseFactory.create<any>(
       'adjust',
       reel,
-      speed,
+      this._liveSpeed(speed),
       this._phaseContext('adjust', reelIndex),
     );
     this._activePhases.set(reelIndex, adjust);
@@ -2736,6 +2781,8 @@ export class SpinController implements Disposable {
     // Past the end of an explicit array, no delay: `setStopDelays([])` is
     // documented as landing every reel at once.
     if (this._stopDelayOverride) return this._stopDelayOverride[reelIndex] ?? 0;
+    // Per-reel handover: the fall's stagger already orders the board.
+    if (this._handsOverPerReel()) return 0;
     // With groups the barrier already orders the board, so the stagger is
     // relative to the reel's place in ITS group. Keeping the whole-board offset
     // would re-add the ordering the barrier just enforced, on top of it.
@@ -2790,8 +2837,29 @@ export class SpinController implements Disposable {
     return true;
   }
 
+  /**
+   * A tumble SPIN (not a refill, which has no fall) under handover `'reel'`:
+   * each reel drops in on its own. The round-start profile's
+   * `tumble.handover` wins over the builder's, and a live `setSpeed` cannot
+   * change it mid-round: reels already released could never rejoin a
+   * board-wide gate.
+   */
+  private _handsOverPerReel(): boolean {
+    if (!this._roundFalls) return false;
+    return (this._roundSpeed?.tumble?.handover ?? this.tumbleHandover) === 'reel';
+  }
+
   private _tryBeginStopSequence(): void {
     if (!this._resultSymbols) return;
+
+    // Per-reel handover: the frames are built once, the first time the result
+    // and any reel are ready, and every reel that has reached SPIN is released
+    // now; the rest are released as they reach it (`_startReel` calls back in).
+    if (this._handsOverPerReel()) {
+      if (!this._cachedFrames) this._buildStopFrames();
+      this._resolveSpinningReels();
+      return;
+    }
 
     for (let i = 0; i < this._reels.length; i++) {
       // Held reels never enter a phase chain, and partially-slammed reels
@@ -2800,6 +2868,14 @@ export class SpinController implements Disposable {
       const phase = this._activePhases.get(i);
       if (!phase || phase.name !== 'spin') return;
     }
+
+    this._buildStopFrames();
+    this._resolveSpinningReels();
+  }
+
+  /** Build and cache every reel's stop frame from the result. */
+  private _buildStopFrames(): void {
+    if (!this._resultSymbols) return;
 
     // For MultiWays, the per-reel target cell count is whatever AdjustPhase
     // will reshape to. For frame-building purposes we need to send the
@@ -2838,14 +2914,19 @@ export class SpinController implements Disposable {
       );
     }
     this._cachedFrames = frames;
+  }
 
-    // Resolve all non-held SpinPhases; each reel's _startReel awaits its own
-    // spinDone, then independently runs ANTICIPATION/STOP. Held reels have
-    // no SpinPhase to resolve.
+  /**
+   * Resolve every non-held SpinPhase; each reel's _startReel awaits its own
+   * spinDone, then independently runs ANTICIPATION/STOP. Held reels have no
+   * SpinPhase to resolve, and a reel not in SPIN has nothing to resolve yet.
+   */
+  private _resolveSpinningReels(): void {
     for (let i = 0; i < this._reels.length; i++) {
       if (this._heldReels.has(i) || this._landedReels.has(i)) continue;
-      const spinPhase = this._activePhases.get(i) as SpinPhase;
-      if (spinPhase?.resolve) spinPhase.resolve();
+      const phase = this._activePhases.get(i);
+      if (phase?.name !== 'spin') continue;
+      (phase as SpinPhase).resolve();
     }
   }
 
@@ -3124,5 +3205,6 @@ export class SpinController implements Disposable {
         phase.update(deltaMs);
       }
     }
+    for (const reel of this._reels) reel.syncSymbolLayer();
   }
 }

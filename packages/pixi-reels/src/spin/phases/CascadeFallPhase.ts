@@ -1,13 +1,13 @@
 import type { gsap } from 'gsap';
 import type { Container } from 'pixi.js';
-import { ReelPhase } from './ReelPhase.js';
+import { ReelPhase, respeedRate } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
 import type {SpeedProfile, SkipContext } from '../../config/types.js';
 import type { SpinningMode } from '../modes/SpinningMode.js';
 import type { ReelSymbol } from '../../symbols/ReelSymbol.js';
 import type { EventEmitter } from '../../events/EventEmitter.js';
 import type { ReelSetEvents } from '../../events/ReelEvents.js';
-import type { TumbleFallConfig } from '../../cascade/TumbleConfig.js';
+import type { ResolvedFallConfig } from '../../cascade/TumbleConfig.js';
 import {
   gravitySign,
   mergeFallConfig,
@@ -27,6 +27,11 @@ export interface CascadeFallPhaseConfig {
   events: EventEmitter<ReelSetEvents>;
 }
 
+/** How long one run of a fall or drop-in lasts end to end: `n` cells, staggered. */
+function runLength(config: { duration: number; cellStagger: number }, cells: number): number {
+  return config.cellStagger * Math.max(0, cells - 1) + config.duration;
+}
+
 /**
  * Fall-out half of the tumble cascade. Replaces `StartPhase` when the
  * builder was configured with `.tumble(...)`.
@@ -44,12 +49,12 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
   readonly skippable = true;
   override readonly quickenable = true;
 
-  protected readonly _baseFall: Required<TumbleFallConfig>;
+  protected readonly _baseFall: ResolvedFallConfig;
   /** Resolved at `onEnter` time by merging the active speed profile's
    *  `tumble.fall` override (if any) over `_baseFall`. Lives only for the
    *  duration of a single run so a `setSpeed` between phases is honoured
    *  on the next entry. */
-  protected _fall: Required<TumbleFallConfig>;
+  protected _fall: ResolvedFallConfig;
   protected _timeline: gsap.core.Timeline | null = null;
   protected _delayedCall: gsap.core.Tween | null = null;
   /** Views actively being faded out. Tracked so `onSkip` can hide them
@@ -75,7 +80,7 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
   constructor(
     reel: Reel,
     speed: TProfile,
-    fall: Required<TumbleFallConfig>,
+    fall: ResolvedFallConfig,
     gravity: 'auto' | Direction = 'auto',
   ) {
     super(reel, speed);
@@ -104,6 +109,19 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
     } else {
       this._beginFall(config.events);
     }
+  }
+
+  /**
+   * A live `setSpeed`: the stagger wait and the fall still running play out
+   * at the new profile's pace. The rest of the fall takes as long, relative
+   * to its new length, as it had left of its old one.
+   */
+  protected override onRespeed(previous: TProfile): void {
+    this.retime(this._delayedCall, respeedRate(previous.spinDelay, this._speed.spinDelay));
+    const before = this._fall;
+    this._fall = mergeFallConfig(this._baseFall, this._speed.tumble?.fall);
+    const cells = this._reel.visibleCells;
+    this.retime(this._timeline, respeedRate(runLength(before, cells), runLength(this._fall, cells)));
   }
 
   protected _beginFall(events: EventEmitter<ReelSetEvents>): void {
@@ -225,6 +243,30 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
         ease: this._fall.ease,
       }, offset);
     }
+
+    // Overlap: hand the reel on before the last symbols are out. Capped at
+    // one symbol's fall, so the handover never comes before the last cell
+    // has started falling: every cell's art is on its way out by then.
+    const overlapSec = Math.min((this._fall.overlap ?? 0) / 1000, fallSec);
+    if (overlapSec > 0) tl.call(() => this._handOver(events), undefined, tl.duration() - overlapSec);
+  }
+
+  /**
+   * End the phase while the fall is still running (`fall.overlap`). The
+   * symbols still falling leave the strip and finish on their own; the reel
+   * is empty as far as the place that follows is concerned.
+   */
+  protected _handOver(events: EventEmitter<ReelSetEvents>): void {
+    const tl = this._timeline;
+    if (!tl || !this._isActive) return;
+    this._timeline = null;
+    this._fallingViews = [];
+    this._reel.detachFlight(tl);
+    events.emit('cascade:fall:end', { reelIndex: this._reel.reelIndex });
+    this._startEmitted = false;
+    this._events = null;
+    this._skipAbort = null;
+    this._complete();
   }
 
   update(_deltaMs: number): void {}

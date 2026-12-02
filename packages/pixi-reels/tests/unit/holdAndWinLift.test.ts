@@ -128,6 +128,18 @@ describe('HoldAndWinBoard lift passthrough', () => {
     destroy();
   });
 
+  it('dims just the named cells through only, typed with HwCell', () => {
+    const { board, destroy } = make();
+    const blocker = { reel: 2, cell: 0 };
+    const undim = board.dim({ only: [blocker] });
+    expect(board.dimmedCells).toEqual([blocker]);
+    undim();
+    const undimArt = board.dimSymbols({ only: [blocker], fade: 0 });
+    expect(board.dimmedSymbolCells).toEqual([blocker]);
+    undimArt();
+    destroy();
+  });
+
   it('drops every lift on destroy', () => {
     const { board, destroy } = make();
     const release = board.lift({ reel: 0, cell: 0 });
