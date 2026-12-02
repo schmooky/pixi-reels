@@ -1,5 +1,13 @@
 # @pixi-reels/cheats
 
+## 0.0.16
+
+### Patch Changes
+
+- Updated dependencies [[`7313775`](https://github.com/schmooky/pixi-reels/commit/73137753f214abf103b31d227ffe47f4d28b5810), [`7313775`](https://github.com/schmooky/pixi-reels/commit/73137753f214abf103b31d227ffe47f4d28b5810), [`7313775`](https://github.com/schmooky/pixi-reels/commit/73137753f214abf103b31d227ffe47f4d28b5810), [`7313775`](https://github.com/schmooky/pixi-reels/commit/73137753f214abf103b31d227ffe47f4d28b5810), [`7313775`](https://github.com/schmooky/pixi-reels/commit/73137753f214abf103b31d227ffe47f4d28b5810), [`7313775`](https://github.com/schmooky/pixi-reels/commit/73137753f214abf103b31d227ffe47f4d28b5810), [`7313775`](https://github.com/schmooky/pixi-reels/commit/73137753f214abf103b31d227ffe47f4d28b5810), [`7313775`](https://github.com/schmooky/pixi-reels/commit/73137753f214abf103b31d227ffe47f4d28b5810)]:
+  - pixi-reels@5.1.0
+  - @pixi-reels/kit@0.2.1
+
 ## 0.0.15
 
 ### Patch Changes
