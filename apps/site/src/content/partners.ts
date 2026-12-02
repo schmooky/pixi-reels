@@ -37,16 +37,4 @@ export const PARTNERS: Partner[] = [
     url: 'https://playson.com',
     blurb: 'Slot game provider building production titles on the engine.',
   },
-  {
-    name: '3 Oaks Gaming',
-    logo: '/partners/3oaks.svg',
-    url: 'https://3oaks.com',
-    blurb: 'Slot game provider building production titles on the engine.',
-  },
-  {
-    name: 'Mancala Gaming',
-    logo: '/partners/mancala.svg',
-    url: 'https://mancalagaming.com',
-    blurb: 'Slot, crash, and instant-game provider building on the engine.',
-  },
 ];

@@ -15,7 +15,7 @@
     {
       "login": "schmooky",
       "name": "schmooky",
-      "avatar_url": "https://avatars.githubusercontent.com/u/0",
+      "avatar_url": "https://avatars.githubusercontent.com/u/39442692?v=4",
       "profile": "https://github.com/schmooky",
       "contributions": [
         "code",
@@ -23,6 +23,62 @@
         "doc",
         "maintenance",
         "review"
+      ]
+    },
+    {
+      "login": "igaming-bulochka",
+      "name": "igaming-bulochka",
+      "avatar_url": "https://avatars.githubusercontent.com/u/279965791?v=4",
+      "profile": "https://github.com/igaming-bulochka",
+      "contributions": [
+        "code",
+        "doc"
+      ]
+    },
+    {
+      "login": "feddorovich",
+      "name": "Sergei Fedorovich",
+      "avatar_url": "https://avatars.githubusercontent.com/u/102544750?v=4",
+      "profile": "https://github.com/feddorovich",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "vyacheslavkozlovbroit",
+      "name": "Vyacheslav Kozlov",
+      "avatar_url": "https://avatars.githubusercontent.com/u/232335254?v=4",
+      "profile": "https://github.com/vyacheslavkozlovbroit",
+      "contributions": [
+        "code",
+        "doc"
+      ]
+    },
+    {
+      "login": "caglarenes",
+      "name": "Enes Caglar",
+      "avatar_url": "https://github.com/caglarenes.png?size=144",
+      "profile": "https://github.com/caglarenes",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "MaksimKiselev",
+      "name": "Maksim Kiselev",
+      "avatar_url": "https://avatars.githubusercontent.com/u/4495801?v=4",
+      "profile": "https://github.com/MaksimKiselev",
+      "contributions": [
+        "code"
+      ]
+    },
+    {
+      "login": "caesar-v",
+      "name": "Pavlo Agoshkov",
+      "avatar_url": "https://avatars.githubusercontent.com/u/109313855?v=4",
+      "profile": "https://github.com/caesar-v",
+      "contributions": [
+        "code"
       ]
     }
   ],
