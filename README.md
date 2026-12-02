@@ -397,7 +397,7 @@ __PIXI_REELS_DEBUG.trace()     // log every domain event as it fires
 __PIXI_REELS_DEBUG.metrics()   // per-spin timings: phases, stops, landings, teases, skips
 ```
 
-To see it on the canvas, draw the overlay from `pixi-reels/debug` (needs `pixi-silk`):
+To see it on the canvas, draw the overlay from `pixi-reels/debug` (needs pixi-silk):
 
 ```ts
 import { debugOverlay } from 'pixi-reels/debug';
@@ -409,16 +409,16 @@ debugOverlay(reelSet, { layers: 'all', live: true, ticker: app.ticker });
 | Import | What it holds |
 |---|---|
 | `pixi-reels` | `ReelSetBuilder`, `ReelSet`, symbols, phases, speed profiles, cascades, pins, Hold & Win, spotlight, win presenter, events, sound cues, `enableDebug` |
-| `pixi-reels/spine` | `SpineReelSymbol`, `SpineSymbol`, `SpinePool` (peer: `pixi-marrow`) |
+| `pixi-reels/spine` | `SpineReelSymbol`, `SpineSymbol`, `SpinePool` (peer: pixi-marrow) |
 | `pixi-reels/testing` | `createTestReelSet`, `FakeTicker`, `HeadlessSymbol`, `spinAndLand`, `expectGrid`, `captureEvents` |
-| `pixi-reels/debug` | `debugOverlay`, `DebugPlaque`, `SpinMetrics`, `WinLines` (peer: `pixi-silk`) |
+| `pixi-reels/debug` | `debugOverlay`, `DebugPlaque`, `SpinMetrics`, `WinLines` (peer: pixi-silk) |
 
 Peer dependencies:
 
 - `pixi.js` ^8.23.0
 - `gsap` ^3.15.0
-- `pixi-marrow` ^0.3.1, optional, only for `pixi-reels/spine`
-- `pixi-silk` ^1.0.1, optional, only for `pixi-reels/debug`
+- `pixi-marrow` ^0.3.1 (optional, only for `pixi-reels/spine`)
+- `pixi-silk` ^1.0.1 (optional, only for `pixi-reels/debug`)
 
 Drive GSAP from the Pixi ticker (`driveGsapWithTicker(app.ticker)`), so tweens keep time with the
 reels in hidden tabs and iframes.
