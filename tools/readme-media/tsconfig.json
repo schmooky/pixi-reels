@@ -1,0 +1,16 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "declaration": false,
+    "declarationMap": false,
+    "allowJs": true,
+    "types": ["vite/client"],
+    "paths": {
+      "pixi-reels": ["../../packages/pixi-reels/src/index.ts"],
+      "pixi-reels/debug": ["../../packages/pixi-reels/src/debug/index.ts"],
+      "@pixi-reels/kit": ["../../packages/kit/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "scenes.mjs"]
+}

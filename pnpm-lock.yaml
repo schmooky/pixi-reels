@@ -305,6 +305,34 @@ importers:
         specifier: ^8.2.2
         version: 8.2.2(@types/node@26.5.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0)
 
+  tools/readme-media:
+    dependencies:
+      '@pixi-reels/kit':
+        specifier: workspace:*
+        version: link:../../packages/kit
+      gsap:
+        specifier: ^3.15.0
+        version: 3.15.0
+      pixi-marrow:
+        specifier: ^0.3.1
+        version: 0.3.1(pixi-silk@1.4.0(pixi.js@8.23.0))(pixi.js@8.23.0)
+      pixi-reels:
+        specifier: workspace:*
+        version: link:../../packages/pixi-reels
+      pixi-silk:
+        specifier: ^1.4.0
+        version: 1.4.0(pixi.js@8.23.0)
+      pixi.js:
+        specifier: ^8.23.0
+        version: 8.23.0
+    devDependencies:
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vite:
+        specifier: ^8.2.2
+        version: 8.2.2(@types/node@26.5.0)(esbuild@0.28.0)(jiti@2.7.0)(tsx@4.23.13)(yaml@2.9.0)
+
   tools/symbol-gen:
     dependencies:
       maxrects-packer:
