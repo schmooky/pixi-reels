@@ -8,7 +8,7 @@ Full reference: https://pixi-reels.schmooky.dev/reference/api-reelset/
 | Method | Notes |
 |---|---|
 | `spin(options?)` | `Promise<SpinResult>`, resolves on `spin:complete`. Options: `holdReels: number[]` (those reels stay still), `mode: 'standard' \| 'cascade'`, `signal` (abort). |
-| `setResult(ColumnTarget[])` | the target grid; triggers the stop. Call once per round. |
+| `setResult(ColumnTarget[])` | the target grid; triggers the stop. Call once per round. `data: unknown[]` on a column lands on `symbol.data` per visible cell. Throws on a wrong column count or length. |
 | `setAnticipation(reels, options?)` | reels that tease before they stop. Options: `stagger`, `slowdown`, `duration`, `protect: 'once' \| 'stepwise' \| 'always'` (a skip press cannot hide the tease). |
 | `setStopDelays(ms[] \| null)` | per-reel stop delay for this round |
 | `setDropOrder('ltr' \| 'rtl' \| 'all' \| number[] \| null, stepMs?)` | stop or refill order, wraps `setStopDelays` |
@@ -29,13 +29,32 @@ Full reference: https://pixi-reels.schmooky.dev/reference/api-reelset/
 
 ## Speed
 
-`speed` (SpeedManager), `setSpeed(name, { live? })`.
+`speed` (SpeedManager), `setSpeed(name, { live? })`. A profile's `brake: { perSymbol?, crawl? }` slows the spin-out as the result scrolls in.
+
+## Clock
+
+`pause()`, `resume()`, `isPaused`, `timeScale` (get/set) freeze or scale the whole set: ticker delta, tweens
+made through `reelSet.clock.gsap`, engine waits, Spine and animated sprites. `clock.wait(ms, signal?)`
+is a pause-aware delay. Fires `clock:changed`.
+
+## Layout and saved boards
+
+- `resize({ symbolSize?, gap? })` at rest: new cell size and gap, board and data kept. Fires `layout:changed`.
+- `restore({ grid, pins? })`: put back a board saved as `{ grid: getTargets(), pins: [...pins.values()] }`.
+  Validates everything before it changes anything.
+
+## Linked sets
+
+`new ReelSetLink([grid, multiplier], { stop: 'together' | 'sequence' })`: `spin()` resolves with one
+`SpinResult` per set, `setResult([gridA, gridB])`, `skip()`, `pause()`, `resume()`, `timeScale`.
+If one set's spin rejects, the others are aborted.
 
 ## Wins
 
 `spotlight.show(positions, options?)` dims the rest and plays `playWin()` on the winners;
 `spotlight.hide()` ends it. `WinPresenter` cycles groups of wins and emits `win:start`,
-`win:group`, `win:symbol`, `win:end`. `viewport.showDim(alpha)` / `hideDim()` dims the board.
+`win:group`, `win:symbol`, `win:end`, and dims through `symbol.applyDim(alpha)`.
+`viewport.showDim(alpha)` / `hideDim()` dims the board.
 
 ## Cells and the board
 
@@ -75,7 +94,8 @@ chain: detect, present, destroy, refill, repeat until `detectWinners` returns `[
 
 `spin:start`, `spin:allStarted`, `spin:stopping`, `spin:reelLanding`, `spin:reelLanded`,
 `spin:allLanded`, `spin:complete`, `anticipation:reel`, `anticipation:reelEnd`,
-`skip:requested`, `skip:completed`, `skip:queued`, `speed:changed`, `spotlight:start`,
+`skip:requested`, `skip:completed`, `skip:queued`, `speed:changed`, `clock:changed`,
+`layout:changed`, `spotlight:start`,
 `spotlight:end`, `win:start`, `win:group`, `win:symbol`, `win:end`, `pin:placed`, `pin:moved`,
 `pin:expired`, `shape:changed`, `nudge:start`, `nudge:complete`, `reels:added`,
 `expand:complete`, and the `cascade:*` family. Per reel: `phase:enter`, `phase:exit`.

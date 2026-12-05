@@ -3,7 +3,7 @@ name: pixi-reels
 description: Build, extend and debug slot machine reels with pixi-reels, the reel engine for PixiJS v8. Use whenever code imports pixi-reels (ReelSetBuilder, ReelSet, HoldAndWinBuilder, SpineReelSymbol, createTestReelSet) or the task is a slot game or reel UI - spin and stop, anticipation or tease, cascades or tumbles, Hold & Win, MultiWays, big symbols, nudge, sticky or walking wilds, paylines and win presentation, skip or slam stop, turbo, a custom reel symbol, Spine symbols, or testing a reel mechanic.
 license: MIT
 metadata:
-  version: "5.0"
+  version: "5.2"
   homepage: https://pixi-reels.schmooky.dev
   repository: https://github.com/schmooky/pixi-reels
 ---

@@ -27,6 +27,13 @@ export interface CueContext {
   total?: number;
   /** A board cell landed a coin (`true`) or an empty (`false`). */
   hit?: boolean;
+  /**
+   * The symbol the beat is about: the id a `symbolLand` cue fired for, the
+   * coin a board cell landed or locked.
+   */
+  symbolId?: string;
+  /** The visible ids, top to bottom, of the reel that landed (`reelStop`, `symbolLand`). */
+  symbols?: readonly string[];
 }
 
 /** A value, or a function of the beat (a pitch that climbs with each teasing reel). */

@@ -12,7 +12,7 @@ It is not on npm yet. Until it is, copy `packages/kit/src` into your project nex
 | --- | --- |
 | `@pixi-reels/kit` | `tapToSpin` (the canvas as the spin button), `readout` (plaques and outlines a host can switch off), `createAssets` (the bundled asset kits by name), `StickerSymbol` with the generic set and `playMotion` (one flat sticker, the studio motion on a two-container rig), `BlurSpriteSymbol`, `CoinSymbol`, the sprite loaders, `pickWeighted`, and the `RecipeContext` / `RecipeResult` / `RecipeMeta` types a recipe is written against. |
 | `@pixi-reels/kit/spine` | The Spine symbol sets and the Hold & Win skeleton helpers. Pulls the Spine runtime in, so it is its own entry. |
-| `@pixi-reels/kit/sound` | One zvuk engine, the eight-file sound set and the default cue tables: `reelSounds(reelSet)`, `boardSounds(board)`. |
+| `@pixi-reels/kit/sound` | One zvuk engine, the sound set (eleven takes, each as `.webm` and `.m4a`) and the default cue tables: `reelSounds(reelSet)`, `boardSounds(board)`. |
 | `@pixi-reels/kit/ways` | `evaluateWays` and `countWays`, the pay-ways stand-in a demo uses in place of a server. |
 
 ## A recipe
@@ -51,4 +51,4 @@ The host passes an `Application` and gets back the set for its debug overlay. Th
 
 ## Assets
 
-`createAssets(baseUrl)` loads the kits the recipes draw with: the prototype sprite atlas, three Spine symbol sets, the Hold & Win sheets. They are served from the docs site's `public/` folder; copy the folders you use next to your game and point `createAssets` at them. The sounds work the same way through `configureSounds({ baseUrl })`.
+`createAssets(baseUrl)` loads the kits the recipes draw with: the prototype sprite atlas, the generic sticker set, four Spine symbol sets, the Hold & Win sheets and the clover kit. They are served from the docs site's `public/` folder; copy the folders you use next to your game and point `createAssets` at them. The sounds work the same way through `configureSounds({ baseUrl })`.

@@ -57,6 +57,7 @@ import {
 import { V1_OPTION_KEYS, assertNoV1Keys } from '../config/v1Renames.js';
 import type { Cell } from '../cascade/tumbleAlgorithm.js';
 import { noticeError, noticeWarn, noticeWarnOnce } from '../utils/notify.js';
+import type { ReelClock } from '../utils/ReelClock.js';
 
 /**
  * How a `ReelSet` builds a reel after construction, exactly the way the
@@ -84,6 +85,16 @@ export interface ReelFactory {
     tallest: number,
   ): Reel;
   maskRect(reelIndex: number, extent: number, tallest: number): ReelMaskRect;
+  /** The screen cell size and gaps reels are built at now. */
+  readonly geometry: { symbolWidth: number; symbolHeight: number; gapX: number; gapY: number };
+  /**
+   * Build reels at a new cell size and gap from now on (`ReelSet.resize()`).
+   * Boxes given in pixels (`reelExtents`, a MultiWays `reelExtent`) scale
+   * with the main-axis cell.
+   */
+  setGeometry(symbolWidth: number, symbolHeight: number, gapX: number, gapY: number): void;
+  /** The cross coordinate reel `reelIndex`'s perspective converges on, per `curveFocus`. */
+  curveFocus(reelIndex: number): number | undefined;
   /** Where a reel of `extent` sits along the main axis, per the builder's `reelAnchor`. */
   mainOffset(extent: number, tallest: number): number;
   viewportSize(reelCount: number, tallest: number): { width: number; height: number };
@@ -105,6 +116,8 @@ export interface ReelSetParams {
   skipMode: SkipMode;
   /** When a tumble reel drops in. See `TumbleConfig.handover`. */
   tumbleHandover?: 'board' | 'reel';
+  /** The set's clock, shared with its reels and symbols. */
+  clock: ReelClock;
 }
 
 /**
@@ -119,6 +132,29 @@ export interface FrameAPI {
   remove(name: string): void;
   /** Current middleware list in registration order. */
   readonly middleware: ReadonlyArray<FrameMiddleware>;
+}
+
+/** Options for {@link ReelSet.resize}. Whatever is left out stays as it is. */
+export interface ResizeOptions {
+  /** The cell's screen size, as `ReelSetBuilder.symbolSize(width, height)` takes it. */
+  symbolSize?: { width: number; height: number };
+  /** The gap between cells, as `ReelSetBuilder.symbolGap(x, y)` takes it. */
+  gap?: { x: number; y: number };
+}
+
+/**
+ * A saved board for {@link ReelSet.restore}: what a game stores to put the
+ * reels back after a reload or a reconnect. `getTargets()` and `pins` give
+ * both halves, and the whole thing survives JSON.
+ */
+export interface RestoreState<Id extends string = string> {
+  /** One column per reel, buffers and per-cell `data` included. */
+  grid: ColumnTarget<Id>[];
+  /**
+   * The pins to put back, replacing any the set has. A `CellPin` from
+   * `reelSet.pins` goes in as it is.
+   */
+  pins?: ReadonlyArray<{ reel: number; cell: number; symbolId: Id } & CellPinOptions>;
 }
 
 /**
@@ -537,7 +573,7 @@ export interface RunCascadeOptions {
  *
  * Teardown cascades: one `reelSet.destroy()` disposes every child.
  */
-export class ReelSet extends Container implements Disposable {
+export class ReelSet<Id extends string = string> extends Container implements Disposable {
   /**
    * zIndex applied to pin overlays so they render above the reel strip.
    *
@@ -647,11 +683,12 @@ export class ReelSet extends Container implements Disposable {
   /** The last `setCurve()`, which reels added after it take instead of the builder's curve. */
   private _runtimeCurve: ReelCurveInput | ReelCurveInput[] | null = null;
 
-  /** Horizontal symbol gap (px). Used by `getBlockBounds` for big symbols. */
+  private readonly _clock: ReelClock;
 
   constructor(params: ReelSetParams) {
     super();
 
+    this._clock = params.clock;
     this._reels = params.reels;
     this._builtReelCount = params.reels.length;
     this._baseCells = params.reels.map((reel) => ({ cells: reel.visibleCells, cellMain: reel.cellMain, rows: 0 }));
@@ -695,18 +732,20 @@ export class ReelSet extends Container implements Disposable {
         symbolsData: this._symbolsData,
         peekTargetShape: () => this.peekTargetShape(),
         clearTargetShape: () => this.clearTargetShape(),
-        multiwaysReelExtent: this._multiwaysReelExtent,
+        multiwaysReelExtent: () => this._multiwaysReelExtent,
         getPinsOnReel: (reelIndex) => this._pinsOnReel(reelIndex),
         migratePinsForReel: (reelIndex, newCells) => this._migratePinsForReel(reelIndex, newCells),
         refreshPinOverlaysForReel: (reelIndex) => this.refreshPinOverlaysForReel(reelIndex),
         buildPinOverlayTweens: (reelIndex, targetCellMain) =>
           this._buildPinOverlayTweens(reelIndex, targetCellMain),
       },
+      this._clock,
     );
     this._spinController.defaultSkipMode = params.skipMode;
     this._spinController.tumbleHandover = params.tumbleHandover ?? 'board';
 
-    this._spotlight = new SymbolSpotlight(params.reels, params.viewport, this._bus);
+    this._spotlight = new SymbolSpotlight(params.reels, params.viewport, this._bus, this._clock);
+    this._clock.subscribe((state) => this._bus.emit('clock:changed', state));
 
     this.addChild(this._viewport);
 
@@ -714,6 +753,9 @@ export class ReelSet extends Container implements Disposable {
     // pins when the next spin starts.
     this._bus.on('spin:allLanded', () => this._onSpinLanded());
     this._bus.on('spin:start', () => this._onSpinStart());
+    this._bus.on('spin:complete', () => {
+      for (const reel of this._reels) reel.notifyIdle();
+    });
   }
 
   // ─── Event system ──────────────────────────────────────────
@@ -758,10 +800,10 @@ export class ReelSet extends Container implements Disposable {
    * See {@link SpinOptions} for the full contract (event behaviour,
    * setResult interaction, setAnticipation filtering).
    */
-  async spin(options?: SpinOptions): Promise<SpinResult> {
+  async spin(options?: SpinOptions): Promise<SpinResult<Id>> {
     this._assertNoNudgeInFlight('spin');
     this._assertNotExpanding('spin');
-    return this._spinController.spin(options);
+    return this._spinController.spin(options) as Promise<SpinResult<Id>>;
   }
 
   /**
@@ -783,11 +825,23 @@ export class ReelSet extends Container implements Disposable {
    *   { visible: ['A','B','C'] },
    * ]);
    */
-  setResult(symbols: ColumnTarget[]): void {
+  setResult(symbols: ColumnTarget<Id>[]): void {
     this._assertNoNudgeInFlight('setResult');
-    // Before anything else: a `string[][]` here used to blow up deep in the
-    // frame pipeline, AFTER the reels were moving, so the spin never settled.
     this._assertGrid(symbols, 'setResult()');
+    this._assertGridShape(symbols, 'setResult()');
+    if (!this._spinController.isSpinning) {
+      if (this._spinController.lastRoundAborted) {
+        noticeWarn(
+          'late-result',
+          'setResult(): the round this result was for was aborted (signal or timeoutMs) before it ' +
+            'arrived. Ignored; call spin() for a new round.',
+        );
+        return;
+      }
+      throw new Error(
+        'setResult(): no spin in flight. Call spin() first, then setResult() with that round\'s grid.',
+      );
+    }
     const withPins = this._applyPinsToGrid(this._cloneTargets(symbols));
     this._resultSetForCurrentSpin = true;
     this._spinController.setResult(withPins);
@@ -1023,7 +1077,7 @@ export class ReelSet extends Container implements Disposable {
       // still has to land on the new symbols, or the board disagrees with the
       // result the server sent.
       for (const swap of swaps) {
-        this.setSymbolAt(swap.reel, swap.cell, swap.id);
+        this.setSymbolAt(swap.reel, swap.cell, swap.id as Id);
       }
       // `setSymbolAt` re-activates the view, which resets it to fully visible.
       // Hide it again, always: the midpoint of a swap is a dark board, and the
@@ -1033,7 +1087,7 @@ export class ReelSet extends Container implements Disposable {
       for (const swap of swaps) symbolFor(swap).view.alpha = 0;
 
       if (opts?.holdMs && opts.holdMs > 0 && !signal?.aborted) {
-        await new Promise<void>((r) => setTimeout(r, opts.holdMs));
+        await this._clock.wait(opts.holdMs);
       }
       if (opts?.onSwapped) await opts.onSwapped();
 
@@ -1253,21 +1307,8 @@ export class ReelSet extends Container implements Disposable {
         }
 
         if (pauseMs > 0) {
-          // Abort-cancellable wait. A plain `setTimeout` would run to
-          // completion regardless of `signal.aborted`, adding up to
-          // `pauseMs` of dead air between an abort and the loop exit.
-          // We race the timer against `signal.aborted` so an abort mid-
-          // pause unblocks the loop within a microtask.
-          await new Promise<void>((resolve) => {
-            const timer = setTimeout(resolve, pauseMs);
-            if (!opts.signal) return;
-            const onAbortPause = (): void => {
-              clearTimeout(timer);
-              resolve();
-            };
-            if (opts.signal.aborted) onAbortPause();
-            else opts.signal.addEventListener('abort', onAbortPause, { once: true });
-          });
+          // Abort-cancellable, so an abort mid-pause leaves the loop at once.
+          await this._clock.wait(pauseMs, opts.signal);
           if (stopped()) break;
         }
 
@@ -1670,7 +1711,7 @@ export class ReelSet extends Container implements Disposable {
    * await reelSet.spin(); // landed
    * reelSet.setSymbolAt(2, 1, 'wild'); // swap centre cell to wild
    */
-  setSymbolAt(reel: number, cell: number, symbolId: string): void {
+  setSymbolAt(reel: number, cell: number, symbolId: Id): void {
     if (reel < 0 || reel >= this._reels.length) {
       throw new RangeError(`setSymbolAt: reel ${reel} out of range [0, ${this._reels.length})`);
     }
@@ -1826,6 +1867,37 @@ export class ReelSet extends Container implements Disposable {
     );
   }
 
+  /**
+   * One column per reel, each as long as the reel it lands on: the shape
+   * `setShape()` asked for on a MultiWays round, the reel's own cells
+   * otherwise. A held reel keeps its symbols, so its column is not read.
+   */
+  private _assertGridShape(grid: ColumnTarget[], context: string): void {
+    if (grid.length !== this._reels.length) {
+      throw new RangeError(
+        `${context}: grid has ${grid.length} column(s) but the reel set has ${this._reels.length} reel(s). ` +
+          'Pass one ColumnTarget per reel.',
+      );
+    }
+    for (let i = 0; i < grid.length; i++) {
+      if (this._spinController.isSpinning && this._spinController.isHeld(i)) continue;
+      const expected = this._targetShape?.[i] ?? this._reels[i].visibleCells;
+      if (grid[i].visible.length !== expected) {
+        throw new RangeError(
+          `${context}: column ${i} has ${grid[i].visible.length} visible cell(s) but reel ${i} lands ` +
+            `${expected}.`,
+        );
+      }
+      const data = grid[i].data;
+      if (data && data.length > expected) {
+        throw new RangeError(
+          `${context}: column ${i} has ${data.length} data entries but ${expected} visible cell(s). ` +
+            'data is indexed like visible.',
+        );
+      }
+    }
+  }
+
   private _assertNotExpanding(method: string): void {
     if (this._expanding) {
       throw new Error(
@@ -1960,6 +2032,169 @@ export class ReelSet extends Container implements Disposable {
   /** Whether this slot was built with `.multiways(...)`. */
   get isMultiWaysSlot(): boolean {
     return this._isMultiWaysSlot;
+  }
+
+  // ─── Layout and saved boards ───────────────────────────────
+
+  /**
+   * Lay the board out at a new cell size and gap, without rebuilding it: the
+   * symbols, pins, per-cell data and big-symbol blocks stay, every cell is
+   * resized and re-placed, and the mask and viewport follow. For a game that
+   * changes layout with the screen (portrait and landscape) instead of
+   * scaling the whole set.
+   *
+   * A reel at its natural height takes the natural height of the new cell.
+   * A reel the game sized in pixels (`reelExtents()`, a MultiWays
+   * `reelExtent`, a `setColumn()` with `height: 'keep'`) scales with the
+   * cell along the strip. Reels added later are built at the new size.
+   * Emits `layout:changed`. Throws while the reels spin, a nudge runs or
+   * `expand()` runs, and on a size that is not above zero or a negative gap.
+   *
+   * @example
+   * window.addEventListener('resize', () => {
+   *   const portrait = innerHeight > innerWidth;
+   *   reelSet.resize({ symbolSize: portrait ? { width: 120, height: 120 } : { width: 160, height: 140 } });
+   * });
+   */
+  resize(options: ResizeOptions): void {
+    this._assertAtRest('resize');
+    const old = this._reelFactory.geometry;
+    const width = options.symbolSize?.width ?? old.symbolWidth;
+    const height = options.symbolSize?.height ?? old.symbolHeight;
+    const gapX = options.gap?.x ?? old.gapX;
+    const gapY = options.gap?.y ?? old.gapY;
+    for (const [name, value] of [['symbolSize.width', width], ['symbolSize.height', height]] as const) {
+      if (!Number.isFinite(value) || value <= 0) {
+        throw new RangeError(`ReelSet.resize: ${name} must be a finite number above 0, got ${String(value)}.`);
+      }
+    }
+    for (const [name, value] of [['gap.x', gapX], ['gap.y', gapY]] as const) {
+      if (!Number.isFinite(value) || value < 0) {
+        throw new RangeError(`ReelSet.resize: ${name} must be a finite number, 0 or more, got ${String(value)}.`);
+      }
+    }
+    if (width === old.symbolWidth && height === old.symbolHeight && gapX === old.gapX && gapY === old.gapY) return;
+
+    const axis = this._reels[0].axis;
+    const oldMain = axis.toLocal(old.symbolWidth, old.symbolHeight).main;
+    const oldGap = axis.toLocal(old.gapX, old.gapY).main;
+    const newMain = axis.toLocal(width, height).main;
+    const newGap = axis.toLocal(gapX, gapY).main;
+    const scale = newMain / oldMain;
+    const natural = (cells: number, main: number, gap: number): number => cells * main + (cells - 1) * gap;
+
+    // Size every reel before changing any, so a gap too wide changes nothing.
+    const layouts = this._reels.map((reel, i) => {
+      const cells = reel.visibleCells;
+      const atNatural = !this._isMultiWaysSlot && Math.abs(reel.extent - natural(cells, oldMain, oldGap)) < 1e-6;
+      const extent = atNatural ? natural(cells, newMain, newGap) : reel.extent * scale;
+      const cellMain = (extent - (cells - 1) * newGap) / cells;
+      if (!(cellMain > 0)) {
+        throw new RangeError(
+          `ReelSet.resize: reel ${i} would have no room for its ${cells} cells at gap ${newGap}. Use a smaller gap.`,
+        );
+      }
+      return { extent, cellMain };
+    });
+
+    if (this._spotlight.isActive) this._spotlight.hide();
+    this._reelFactory.setGeometry(width, height, gapX, gapY);
+    for (let i = 0; i < this._reels.length; i++) {
+      const { extent, cellMain } = layouts[i];
+      this._reels[i].relayout({
+        symbolWidth: width,
+        symbolHeight: height,
+        gapX,
+        gapY,
+        cellMain,
+        spinCellSize: this._isMultiWaysSlot ? newMain : cellMain,
+        extent,
+        curveFocus: this._reelFactory.curveFocus(i),
+      });
+    }
+    this._multiwaysReelExtent *= scale;
+    for (const base of this._baseCells) {
+      base.cellMain = Math.abs(base.cellMain - oldMain) < 1e-6 ? newMain : base.cellMain * scale;
+    }
+    this._afterBoardChange();
+    this._bus.emit('layout:changed', { symbolWidth: width, symbolHeight: height, gap: { x: gapX, y: gapY } });
+  }
+
+  /**
+   * Put a saved board back in one call, at rest: every column (buffers and
+   * per-cell `data` included) and the pins, which replace any the set has.
+   * What a game does after a reload or a reconnect, before the next spin.
+   *
+   * Save with `{ grid: reelSet.getTargets(), pins: [...reelSet.pins.values()] }`.
+   * On MultiWays each column's length is its reel's shape, so the shape comes
+   * back too. Elsewhere each column must be as long as its reel: grow the
+   * board first (`addReels()`, `addRows()`, `setColumn()`) if the save is of
+   * a grown one. A big symbol gets its whole block.
+   *
+   * Throws, changing nothing, while the reels spin, a nudge runs or
+   * `expand()` runs, and on a grid or pin that does not fit the board.
+   *
+   * @example
+   * const saved = JSON.parse(localStorage.board);
+   * reelSet.restore(saved);
+   */
+  restore(state: RestoreState<Id>): void {
+    this._assertAtRest('restore');
+    const grid = state.grid;
+    this._assertGrid(grid, 'restore()');
+    if (grid.length !== this._reels.length) {
+      throw new RangeError(
+        `restore(): grid has ${grid.length} column(s) but the reel set has ${this._reels.length} reel(s).`,
+      );
+    }
+    const cellsFor = (r: number): number => grid[r].visible.length;
+    for (let r = 0; r < grid.length; r++) {
+      const cells = cellsFor(r);
+      if (this._isMultiWaysSlot) {
+        if (cells < this._multiwaysMinCells || cells > this._multiwaysMaxCells) {
+          throw new RangeError(
+            `restore(): column ${r} has ${cells} cells, outside the MultiWays range ` +
+              `[${this._multiwaysMinCells}, ${this._multiwaysMaxCells}].`,
+          );
+        }
+      } else if (cells !== this._reels[r].visibleCells) {
+        throw new RangeError(
+          `restore(): column ${r} has ${cells} visible cell(s) but reel ${r} has ${this._reels[r].visibleCells}. ` +
+            'Grow the board to the saved shape first (addReels, addRows, setColumn).',
+        );
+      }
+      const data = grid[r].data;
+      if (data && data.length > cells) {
+        throw new RangeError(`restore(): column ${r} has ${data.length} data entries but ${cells} visible cell(s).`);
+      }
+    }
+    this._assertKnownIds(grid, 'restore()');
+    const pins = state.pins ?? [];
+    for (const pin of pins) {
+      if (pin.reel < 0 || pin.reel >= grid.length || pin.cell < 0 || pin.cell >= cellsFor(pin.reel)) {
+        throw new RangeError(`restore(): pin at (${pin.reel}, ${pin.cell}) is off the board.`);
+      }
+    }
+    // Validates every block before anything changes.
+    const board = this._spinController.coordinateBoard(grid, cellsFor, 'rest');
+
+    if (this._spotlight.isActive) this._spotlight.hide();
+    for (const pin of [...this._pins.values()]) this.unpin(pin.reel, pin.cell);
+    for (let r = 0; r < board.length; r++) {
+      const cells = cellsFor(r);
+      if (cells !== this._reels[r].visibleCells) {
+        this._setColumn(r, board[r], this._columnGeometry(r, cells, {}, 'restore'));
+      }
+      this._reels[r].placeSymbols(board[r]);
+    }
+    for (const pin of pins) {
+      this.pin(pin.reel, pin.cell, pin.symbolId, {
+        turns: pin.turns,
+        payload: pin.payload,
+        originCell: pin.originCell,
+        migration: pin.migration,
+      });
+    }
   }
 
   // ─── Growing the board ─────────────────────────────────────
@@ -2221,7 +2456,7 @@ export class ReelSet extends Container implements Disposable {
    * reelSet.setColumn(0, { visible: ['Q', 'Q', 'Q', 'Q', 'Q', 'Q', 'wheat'] }); // reel 0 grows to 7
    * reelSet.setColumn(2, { visible: ['A', 'K', 'K', 'J', 'A'] }, { height: 'keep' }); // 5 smaller cells
    */
-  setColumn(reel: number, column: ColumnTarget, options: SetColumnOptions = {}): void {
+  setColumn(reel: number, column: ColumnTarget<Id>, options: SetColumnOptions = {}): void {
     this._assertAtRest('setColumn');
     this._assertReelInRange(reel, 'setColumn');
     assertColumnTargets([column], 'setColumn()');
@@ -2692,7 +2927,7 @@ export class ReelSet extends Container implements Disposable {
           }
           // Held columns are never read; the board's own targets keep the grid
           // valid for the big-symbol coordinator and the pin overlay.
-          this.setResult([...this.getTargets().slice(0, from), ...columns.slice(k, k + count)]);
+          this.setResult([...this.getTargets().slice(0, from), ...(columns.slice(k, k + count) as ColumnTarget<Id>[])]);
         } catch (err) {
           failsafe.abort(err);
           await spinDone.catch(() => undefined);
@@ -2960,8 +3195,8 @@ export class ReelSet extends Container implements Disposable {
     // a 3-cell grid (cell 4 is out of bounds for the new shape).
     //
     // AdjustPhase later commits the geometry; the pin map is already at
-    // the post-migration cells by then, so AdjustPhase only needs to
-    // refresh overlays + tween (when implemented).
+    // the post-migration cells by then, so AdjustPhase only refreshes the
+    // overlays.
     for (let i = 0; i < this._reels.length; i++) {
       this._migratePinsForReel(i, cellsPerReel[i]);
     }
@@ -2986,8 +3221,8 @@ export class ReelSet extends Container implements Disposable {
    * each reel has a cross-reel resolver wired in by ReelSet's constructor.
    * the per-reel surface and the grid surface are the same.
    */
-  getVisibleGrid(): string[][] {
-    return this._reels.map((r) => r.getVisibleSymbols());
+  getVisibleGrid(): Id[][] {
+    return this._reels.map((r) => r.getVisibleSymbols()) as Id[][];
   }
 
   /**
@@ -3002,8 +3237,8 @@ export class ReelSet extends Container implements Disposable {
    * Use `getVisibleGrid()` to read the board for win logic, and this to
    * capture and replay one.
    */
-  getTargets(): ColumnTarget[] {
-    return this._reels.map((r) => r.getTarget());
+  getTargets(): ColumnTarget<Id>[] {
+    return this._reels.map((r) => r.getTarget()) as ColumnTarget<Id>[];
   }
 
   /**
@@ -3171,6 +3406,60 @@ export class ReelSet extends Container implements Disposable {
     // leaves the choice alone even if the name happens to match the
     // value we boosted into.
     this._spinController.notifyManualSpeedChange();
+  }
+
+  // ─── Clock API ────────────────────────────────────────────
+
+  /**
+   * The set's clock: the one time source its strips, tweens and waits run
+   * on. Hand a tween made with another gsap reference to `clock.adopt()` to
+   * put it on the set's time too.
+   */
+  get clock(): ReelClock {
+    return this._clock;
+  }
+
+  /** Whether {@link pause} stopped the set's time. */
+  get isPaused(): boolean {
+    return this._clock.paused;
+  }
+
+  /**
+   * Stop the set's time. The strips, every tween on the set's gsap and every
+   * wait (stop stagger, tumble holds, win presentation pauses, the
+   * `timeoutMs` watchdog) hold where they are until {@link resume}. A round
+   * in flight stays in flight; `setResult()` and `skip()` still work and
+   * take effect on resume. Emits `clock:changed`; does nothing when the set
+   * is already paused.
+   *
+   * @example
+   * ```ts
+   * document.addEventListener('visibilitychange', () => {
+   *   if (document.hidden) reelSet.pause();
+   *   else reelSet.resume();
+   * });
+   * ```
+   */
+  pause(): void {
+    this._clock.pause();
+  }
+
+  /** Start the set's time again after {@link pause}. Emits `clock:changed`. */
+  resume(): void {
+    this._clock.resume();
+  }
+
+  /**
+   * How fast the set's time runs: `1` is normal, `0.25` slow motion, `2`
+   * double. Applies at once, to the round in flight too. Must be a finite
+   * number above zero; use {@link pause} to stop time. Emits `clock:changed`.
+   */
+  get timeScale(): number {
+    return this._clock.timeScale;
+  }
+
+  set timeScale(value: number) {
+    this._clock.setTimeScale(value);
   }
 
   // ─── Spotlight API ────────────────────────────────────────
@@ -3476,7 +3765,7 @@ export class ReelSet extends Container implements Disposable {
    * // Expanding wild: fill column for the current spin's evaluation only
    * for (let r = 0; r < 3; r++) reelSet.pin(2, r, 'wild', { turns: 'eval' })
    */
-  pin(reel: number, cell: number, symbolId: string, options?: CellPinOptions): CellPin {
+  pin(reel: number, cell: number, symbolId: Id, options?: CellPinOptions): CellPin {
     this._assertNoNudgeInFlight('pin');
     if (reel < 0 || reel >= this._reels.length) {
       throw new Error(`pin(): reel ${reel} out of range [0, ${this._reels.length})`);
@@ -3766,6 +4055,7 @@ export class ReelSet extends Container implements Disposable {
     for (const reel of this._reels) {
       reel.destroy();
     }
+    this._clock.destroy();
 
     this._destroyAllPinOverlays();
     this._symbolFactory.destroy();
@@ -3962,7 +4252,11 @@ export class ReelSet extends Container implements Disposable {
         for (let dy = 0; dy < size.cells; dy++) clearTargetSlot(target, anchor.cell + dy);
       }
     }
-    for (const { reel, cell, id } of edits) setTargetSlot(targets[reel], cell, id);
+    for (const { reel, cell, id } of edits) {
+      setTargetSlot(targets[reel], cell, id);
+      // The cell's payload belonged to the symbol it had.
+      if (targets[reel].data) targets[reel].data[cell] = undefined;
+    }
     const board = this._spinController.coordinateBoard(targets, (r) => this._reels[r].visibleCells, 'rest');
     for (const r of touched) this._reels[r].placeSymbols(board[r]);
   }

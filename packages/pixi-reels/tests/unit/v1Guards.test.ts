@@ -1,14 +1,14 @@
 /**
  * ADR 016 section 10.8: no silent deprecated aliases. Every v1 name either
  * fails to compile or throws a message that names the v2 name and the
- * codemod. These tests drive the JS-consumer path (v1 shapes cast through
+ * migration guide. These tests drive the JS-consumer path (v1 shapes cast through
  * `as never`), which is the one TypeScript cannot catch.
  */
 import { describe, it, expect } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
 import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
 
-const CODEMOD = /codemod in the 2\.0 migration guide .*migrating-to-2-0/;
+const GUIDE = /2\.0 migration guide lists every rename .*migrating-to-2-0\/#renaming-by-hand/;
 
 describe('removed builder methods throw by name', () => {
   it.each([
@@ -18,7 +18,7 @@ describe('removed builder methods throw by name', () => {
   ])('%s -> %s', (v1, v2) => {
     const b = new ReelSetBuilder() as unknown as Record<string, (x: unknown) => unknown>;
     expect(() => b[v1](3)).toThrowError(new RegExp(`'${v1}' was renamed to '${v2}'`));
-    expect(() => b[v1](3)).toThrowError(CODEMOD);
+    expect(() => b[v1](3)).toThrowError(GUIDE);
   });
 });
 

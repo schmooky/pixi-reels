@@ -134,6 +134,6 @@ Rounds alternate in the demo: one plays out on the slow profile, the next presse
 
 ## A stop that brakes into its result
 
-The built-in stop keeps full speed until the result is on the strip, then bounces. A `StopPhase` subclass can slow the reel down as its result scrolls in instead. `reel.stopFeedRemaining` is how many more symbols the reel feeds in before its result frame is complete, counting the tail of a tall block, and `0` once it is placed or when the reel is not stopping. The demo aims the spin speed at that count each frame and prints it under each reel.
+By default a stop keeps full speed until the result is on the strip, then bounces. Give the speed profile a `brake` and the reel slows down as its result scrolls in instead: it aims its speed at the symbols it still has to feed in (`perSymbol` slots per second for each), never below `crawl`, and coasts onto the grid. `reel.stopFeedRemaining` is that count, the tail of a tall block included, and `0` once the frame is placed or when the reel is not stopping; the demo prints it under each reel. A stop that follows an anticipation tease keeps its crawl and does not brake.
 
 <RecipeDemo code="stop-brake" height={420} />

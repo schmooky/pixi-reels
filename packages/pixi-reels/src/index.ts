@@ -1,6 +1,8 @@
 // Core
 export { ReelSet } from './core/ReelSet.js';
 export { ReelSetBuilder } from './core/ReelSetBuilder.js';
+export { ReelSetLink } from './core/ReelSetLink.js';
+export type { ReelSetLinkOptions } from './core/ReelSetLink.js';
 export { Reel } from './core/Reel.js';
 export type { ReelConfig, NudgeOptions } from './core/Reel.js';
 export { ReelViewport } from './core/ReelViewport.js';
@@ -35,6 +37,7 @@ export { resolvePhaseProfile, resolveStepTiming } from './config/phaseProfile.js
 export type {
   SpeedProfile,
   SpeedProfileBase,
+  StopBrake,
   SpinOptions,
   SymbolData,
   ReelLandingContext,
@@ -302,6 +305,8 @@ export type {
   RefillResult,
   RunCascadeOptions,
   RunCascadeResult,
+  ResizeOptions,
+  RestoreState,
 } from './core/ReelSet.js';
 
 // Growing the board: addReels() / removeReels() / expand().
@@ -328,6 +333,8 @@ export type {
 // Utils
 export type { Disposable } from './utils/Disposable.js';
 export { TickerRef } from './utils/TickerRef.js';
+export { ReelClock } from './utils/ReelClock.js';
+export type { ClockState } from './utils/ReelClock.js';
 export type { TickerCallback } from './utils/TickerRef.js';
 export { driveGsapWithTicker } from './utils/gsapTicker.js';
 // The gsap instance type. Public because it is the 2nd parameter of

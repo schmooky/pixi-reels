@@ -8,6 +8,7 @@ import type {
 } from '../config/types.js';
 import type { CellPin, PinExpireReason } from '../pins/CellPin.js';
 import type { ReelSymbol } from '../symbols/ReelSymbol.js';
+import type { ClockState } from '../utils/ReelClock.js';
 import type { ExpandResult, ExpandStep, ExpandStepLanded } from '../core/expand.js';
 
 // Re-export SymbolPosition (lives in config/types) so existing imports
@@ -15,9 +16,9 @@ import type { ExpandResult, ExpandStep, ExpandStepLanded } from '../core/expand.
 export type { SymbolPosition };
 
 /** Result returned when a spin completes. */
-export interface SpinResult {
+export interface SpinResult<Id extends string = string> {
   /** Final symbol grid [reelIndex][cellIndex]. */
-  symbols: string[][];
+  symbols: Id[][];
   /** Whether a skip press freed reels this spin, in either mode, or the engine slammed it. */
   wasSkipped: boolean;
   /** The mode of the last press that freed reels, `null` when none did. */
@@ -184,6 +185,8 @@ export interface ReelSetEvents extends Record<string, unknown[]> {
    */
   'skip:boosted': [info: { previous: SpeedProfile; current: SpeedProfile }];
   'speed:changed': [profile: SpeedProfile, previous: SpeedProfile];
+  /** The set's clock was paused, resumed or given a new time scale. */
+  'clock:changed': [state: ClockState];
   'spotlight:start': [positions: SymbolPosition[]];
   'spotlight:end': [];
   /**
@@ -237,6 +240,8 @@ export interface ReelSetEvents extends Record<string, unknown[]> {
    * non-MultiWays slots. they never see this event.
    */
   'shape:changed': [cellsPerReel: number[]];
+  /** `resize()` laid the board out at a new cell size or gap. */
+  'layout:changed': [info: { symbolWidth: number; symbolHeight: number; gap: { x: number; y: number } }];
   /**
    * MultiWays: per-reel AdjustPhase entry. `fromCells` is the cell count
    * before the reshape; `toCells` is the cell count after.

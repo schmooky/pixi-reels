@@ -19,18 +19,20 @@ Every method returns `this`, so calls chain. `build()` validates the configurati
 
 Missing any of these throws at `.build()` with a readable list of problems.
 
+Pass your symbol ids as a type argument to check them at compile time: `new ReelSetBuilder<'cherry' | 'lemon' | 'wild'>()`. `register`, `weights`, `symbolData` and `initialFrame` then accept only those ids, and `build()` returns a `ReelSet<Id>`. Without it every id is a `string`.
+
 ## Optional
 
 | Method | Default |
 |---|---|
 | `.symbolGap(x, y)` | `{ x: 0, y: 0 }` |
 | `.bufferSymbols(n)` or `.bufferSymbols({ start, end })` | `1`. Values below 1 are clamped to 1, because the motion layer needs one buffer cell on each side to detect wraps. `start` is the end at the smaller main coordinate (above for vertical, left for horizontal), whichever way the reel travels. |
-| `.weights({ id: n })` | `10` for each registered symbol |
+| `.weights({ id: n })` | `10` for each registered symbol, `0` for a big symbol. A weight of `0` keeps an id out of the random fill. |
 | `.randomSymbols(pool, scope?)` | No pools. Narrows the random draw on top of `weights()`. `pool` is `{ weights?, exclude? }`; `scope` is `{ reel?, slots?: 'spinning' \| 'buffer' \| 'bufferStart' \| 'bufferEnd' }` (default: every reel, every random cell). Each layer narrows the wider ones, so a side pool narrows what `'buffer'` already allows. The same pools are available at run time as `reelSet.randomSymbols`. |
 | `.symbolData({ id: { zIndex, unmask, size, weight } })` | Per-symbol metadata. Routes `unmask` for you. `size: { reels, cells }` beyond 1x1 declares a big symbol; `reels` spans the cross axis and `cells` the main axis, in every orientation. A big symbol defaults to weight `0` (it only lands); a tall one (`reels: 1`) given a weight also streams past during the spin. |
 | `.reelExtents([n,...])` | Per-reel main-axis extents for pyramid layouts (pixel height when vertical, width when horizontal). Derived from the cell count if unset. |
 | `.reelAnchor('start' \| 'center' \| 'end')` | `'center'`. How short reels align along the main axis, inside the longest reel's extent. |
-| `.speed(name, profile)` | `SpeedPresets.NORMAL` under `'normal'` |
+| `.speed(name, profile)` | `SpeedPresets.NORMAL` under `'normal'`. A profile's `brake: { perSymbol?, crawl?, response? }` slows the spin-out as the result scrolls in: the reel aims at `perSymbol` px/frame per symbol it still has to feed in, never below `crawl` (defaults `2.4`, `2.5`, `90` ms). |
 | `.initialSpeed(name)` | `'normal'` |
 | `.offsetConfig(config)` | `{ mode: 'none' }` |
 | `.spinningMode(mode)` | `new StandardMode()` |
@@ -48,7 +50,7 @@ Missing any of these throws at `.build()` with a readable list of problems.
 | `.pinMigrationEase(ease)` | `'power2.out'` (MultiWays only) |
 | `.maskStrategy(strategy)` | Per-reel `RectMaskStrategy`. Switches to `SharedRectMaskStrategy` on its own when big or unmasked symbols are registered and the cross-axis gap is above 0. A custom strategy takes one `MaskContext` and must declare `version = MASK_STRATEGY_VERSION`. |
 | `.gsap(instance)` | The package's own `gsap` import. Use this when your app and the engine resolve to different `gsap` instances (symlinked workspaces, npm link, a misconfigured `dedupe`). Bound per set at `build()`; pass the same instance to `driveGsapWithTicker(ticker, instance)`. |
-| `.initialFrame(ColumnTarget[])` | Random per `weights()`. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd? }`. |
+| `.initialFrame(ColumnTarget[])` | Random per `weights()`. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd?, data? }`. |
 | `.rng(fn)` | `Math.random`. The source for every symbol the engine picks itself: the strip you watch scroll, and any buffer padding. Must return a number in `[0, 1)`. A server-authoritative outcome does not make that visible sequence reproducible. Pass a seeded, audited PRNG if you need to replay a spin from its seed. |
 | `.poolCapacity(n)` | The whole strip (visible plus buffer) per symbol id, so a grid that briefly shows one symbol everywhere still recycles. Lower it to cap memory on very large grids. Raise it for unusually heavy simultaneous swaps. |
 

@@ -36,6 +36,8 @@ import type { SpinningMode } from './modes/SpinningMode.js';
 import { StandardMode } from './modes/StandardMode.js';
 import type { Disposable } from '../utils/Disposable.js';
 import { TickerRef } from '../utils/TickerRef.js';
+import { ReelClock } from '../utils/ReelClock.js';
+import { DEFAULT_GSAP } from '../utils/gsap.js';
 import { coordinateBigSymbols } from './bigSymbolBlocks.js';
 import { noticeError, noticeWarn, noticeWarnOnce } from '../utils/notify.js';
 import type { CellPin } from '../pins/CellPin.js';
@@ -140,7 +142,7 @@ export interface SpinControllerHooks {
   /** Clear pending shape after AdjustPhase runs. */
   clearTargetShape(): void;
   /** Reel pixel-box height for MultiWays cell-height derivation. */
-  multiwaysReelExtent: number;
+  multiwaysReelExtent: () => number;
   /** Reel-scoped pin lookup. Used to build AdjustPhase tween descriptors. */
   getPinsOnReel(reelIndex: number): CellPin[];
   /**
@@ -351,6 +353,9 @@ export class SpinController implements Disposable {
    * Cleared at the start of every spin.
    */
   private _heldReels = new Set<number>();
+  private _lastRoundAborted = false;
+  /** The set's clock. Ticker deltas and every wait of the round run on it. */
+  private readonly _clock: ReelClock;
   private _wasSkipped = false;
   /** The mode of the last press that freed reels this round, for `SpinResult.skipMode`. */
   private _skipMode: SkipMode | null = null;
@@ -412,7 +417,7 @@ export class SpinController implements Disposable {
   /** Removes the active spin's abort listener and clears its watchdog timer. */
   private _spinWatchdogCleanup: (() => void) | null = null;
   /** The `timeoutMs` timer of the round in flight. `setResult()` clears it. */
-  private _spinTimer: ReturnType<typeof setTimeout> | null = null;
+  private _spinTimer: AbortController | null = null;
   /** Incremented on each new spin. If a callback sees a stale generation, it no-ops. */
   private _spinGeneration = 0;
   /**
@@ -478,8 +483,10 @@ export class SpinController implements Disposable {
     spinningMode?: SpinningMode,
     defaultSpinMode: 'standard' | 'cascade' = 'standard',
     hooks?: SpinControllerHooks,
+    clock?: ReelClock,
   ) {
     this._reels = reels;
+    this._clock = clock ?? new ReelClock(DEFAULT_GSAP);
     this._speedManager = speedManager;
     this._frameBuilder = frameBuilder;
     this._phaseFactory = phaseFactory;
@@ -493,7 +500,7 @@ export class SpinController implements Disposable {
       symbolsData: {},
       peekTargetShape: () => null,
       clearTargetShape: () => {},
-      multiwaysReelExtent: 0,
+      multiwaysReelExtent: () => 0,
       getPinsOnReel: () => [],
       migratePinsForReel: () => [],
       refreshPinOverlaysForReel: () => {},
@@ -501,6 +508,20 @@ export class SpinController implements Disposable {
     };
 
     this._tickerRef.add((ticker) => this._onTick(ticker));
+  }
+
+  /**
+   * True when the last round ended through its abort signal or `timeoutMs`
+   * watchdog, until the next `spin()`. A result that arrives after that is
+   * late, not misplaced.
+   */
+  get lastRoundAborted(): boolean {
+    return this._lastRoundAborted;
+  }
+
+  /** Whether reel `i` is held (`SpinOptions.holdReels`) in the round in flight. */
+  isHeld(i: number): boolean {
+    return this._heldReels.has(i);
   }
 
   get isSpinning(): boolean {
@@ -675,6 +696,7 @@ export class SpinController implements Disposable {
       }
     }
     this._spinGeneration++;
+    this._lastRoundAborted = false;
 
     const generation = this._spinGeneration;
     const speed = this._speedManager.active;
@@ -765,6 +787,9 @@ export class SpinController implements Disposable {
     this._assertRegisteredIds(decorated, 'setResult()', this._heldReels);
     this._disarmSpinTimeout();
     this._resultSymbols = symbols;
+    for (let i = 0; i < this._reels.length; i++) {
+      if (!this._heldReels.has(i)) this._reels[i].setLandingData(symbols[i].data);
+    }
     this._tryBeginStopSequence();
     if (this._skipPending) {
       // Deferred `requestSkip()` is an explicit press. bypass the two-stage
@@ -805,7 +830,7 @@ export class SpinController implements Disposable {
    * The hold between gravity and drop-in is the **max** of three sources
    * (Promise.all semantics. whichever finishes LAST gates the drop-in):
    *
-   *   - `gravityHoldMs` (default `250`). fixed wall-clock pause via setTimeout.
+   *   - `gravityHoldMs` (default `250`). fixed pause on the set's clock.
    *   - `gravityHold: Promise<void>`. caller-supplied promise. Use when you
    *     already have an in-flight animation/SFX/etc. and want to wait for it
    *     by handle rather than wrapping in a callback.
@@ -933,6 +958,7 @@ export class SpinController implements Disposable {
     // `setResult` here. the caller provided everything. Reuses the
     // already-validated `normalizedGrid` from the entry guards.
     this._resultSymbols = normalizedGrid;
+    for (let i = 0; i < this._reels.length; i++) this._reels[i].setLandingData(normalizedGrid[i].data);
     const frames: string[][] = [];
     for (let i = 0; i < this._reels.length; i++) {
       const reel = this._reels[i];
@@ -1137,7 +1163,7 @@ export class SpinController implements Disposable {
     // in-flight handle.
     const holdPromises: Promise<void>[] = [];
     if (gravityHoldMs > 0) {
-      holdPromises.push(new Promise<void>((r) => setTimeout(r, gravityHoldMs)));
+      holdPromises.push(this._clock.wait(gravityHoldMs));
     }
     if (gravityHold) {
       holdPromises.push(typeof gravityHold === 'function' ? gravityHold() : gravityHold);
@@ -1189,7 +1215,7 @@ export class SpinController implements Disposable {
     // phase keeps the phase API simple. it doesn't need its own delay
     // parameter (Phase delay is a CascadePlacePhase concern).
     if (stopDelay > 0) {
-      await new Promise<void>((r) => setTimeout(r, stopDelay));
+      await this._clock.wait(stopDelay);
       if (this._isStale(reelIndex, generation)) return;
     }
 
@@ -2254,8 +2280,9 @@ export class SpinController implements Disposable {
    * horizontal the strip is spaced by the X gap (ADR 016 section 6.6).
    */
   private _targetCellSizeFor(reel: Reel, targetCells: number): number {
-    if (this._hooks.multiwaysReelExtent <= 0) return reel.cellMain;
-    return (this._hooks.multiwaysReelExtent - (targetCells - 1) * reel.mainGap) / targetCells;
+    const reelExtent = this._hooks.multiwaysReelExtent();
+    if (reelExtent <= 0) return reel.cellMain;
+    return (reelExtent - (targetCells - 1) * reel.mainGap) / targetCells;
   }
 
   /**
@@ -2644,7 +2671,7 @@ export class SpinController implements Disposable {
 
     const offsetMs = Array.isArray(stagger) ? (stagger[order] ?? 0) : order * stagger;
     if (offsetMs > 0) {
-      await new Promise<void>((r) => setTimeout(r, offsetMs));
+      await this._clock.wait(offsetMs);
       if (this._isStale(reelIndex, generation)) return false;
     }
     return true;
@@ -3019,6 +3046,7 @@ export class SpinController implements Disposable {
     // anticipation set itself. Fired before `spin:reelLanded` so consumers see
     // "tease over" then "reel landed" in a natural order.
     if (this._teasingReels.delete(reelIndex)) {
+      this._reels[reelIndex].notifyAnticipationEnd();
       this._events.emit('anticipation:reelEnd', { reelIndex });
     }
 
@@ -3071,7 +3099,11 @@ export class SpinController implements Disposable {
     }
 
     if (timeoutMs !== undefined && timeoutMs > 0) {
-      this._spinTimer = setTimeout(() => {
+      // On the set's clock: a paused set (a hidden tab) is not a late server.
+      const timer = new AbortController();
+      this._spinTimer = timer;
+      void this._clock.wait(timeoutMs, timer.signal).then(() => {
+        if (timer.signal.aborted) return;
         this._spinTimer = null;
         if (generation !== this._spinGeneration) return;
         this._abortSpin(
@@ -3081,7 +3113,7 @@ export class SpinController implements Disposable {
               'request). The reels have been force-stopped.',
           ),
         );
-      }, timeoutMs);
+      });
       cleanups.push(() => this._disarmSpinTimeout());
     }
 
@@ -3098,7 +3130,7 @@ export class SpinController implements Disposable {
    */
   private _disarmSpinTimeout(): void {
     if (this._spinTimer !== null) {
-      clearTimeout(this._spinTimer);
+      this._spinTimer.abort();
       this._spinTimer = null;
     }
   }
@@ -3138,6 +3170,7 @@ export class SpinController implements Disposable {
     const abortError = this._pendingAbortError;
     if (abortError) {
       this._pendingAbortError = null;
+      this._lastRoundAborted = true;
       this._isSpinning = false;
       this._activePhases.clear();
       this._cachedFrames = null;
@@ -3196,7 +3229,8 @@ export class SpinController implements Disposable {
   private _onTick(ticker: Ticker): void {
     if (!this._isSpinning) return;
 
-    const deltaMs = ticker.deltaMS;
+    if (this._clock.paused) return;
+    const deltaMs = this._clock.delta(ticker.deltaMS);
     for (const reel of this._reels) {
       reel.update(deltaMs);
     }

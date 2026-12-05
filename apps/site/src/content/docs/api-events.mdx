@@ -20,6 +20,8 @@ On both, `on(name, cb)` returns the emitter, so subscriptions chain. Unsubscribe
 | Nudge | `nudge:start`, `nudge:complete`, `nudge:cancelled` | `nudge()` |
 | Skip / slam | `skip:requested`, `skip:completed`, `skip:queued`, `skip:boosted` | `skipSpin()`, `requestSkip()`, `slamStop()` |
 | Speed | `speed:changed` | `setSpeed()` |
+| Clock | `clock:changed` | `pause()`, `resume()`, `timeScale` |
+| Layout | `layout:changed` | `resize()` |
 | Cascade | `cascade:chain:start`, `cascade:chain:end`, `cascade:fall:start`, `cascade:fall:symbol`, `cascade:fall:end`, `cascade:place:end`, `cascade:dropIn:start`, `cascade:dropIn:symbol`, `cascade:dropIn:end`, `cascade:destroy:start`, `cascade:destroy:end`, `cascade:gravity:start`, `cascade:gravity:symbol`, `cascade:gravity:end`, `cascade:gravity:error` | `.tumble()` plus `spin({mode:'cascade'})`, `refill()`, `runCascade()` or `destroySymbols()` |
 | Spotlight | `spotlight:start`, `spotlight:end` | `spotlight.cycle(...)` |
 | Wins | `win:start`, `win:group`, `win:symbol`, `win:end` | `WinPresenter.show(...)` |
@@ -81,6 +83,13 @@ reelSet.events.on('skip:boosted', ({ previous, current }) => {
 | Event | Payload | When |
 |---|---|---|
 | `speed:changed` | `(profile: SpeedProfile, previous: SpeedProfile)` | `setSpeed()`, or the round-end restore after `skip:boosted`. |
+
+## Clock and layout
+
+| Event | Payload | When |
+|---|---|---|
+| `clock:changed` | `(state: { paused: boolean, timeScale: number })` | `pause()`, `resume()` or a new `timeScale` changed the set's clock. |
+| `layout:changed` | `({ symbolWidth, symbolHeight, gap: { x, y } })` | `resize()` laid the board out at a new cell size or gap. |
 
 ## Cascade (tumble)
 

@@ -367,6 +367,18 @@ export interface SpeedProfileBase {
   /** Minimum spin time in ms before stop is allowed. Default: 500. */
   readonly minimumSpinTime?: number;
   /**
+   * Brake into the result instead of landing at full speed: as the result
+   * scrolls in, the reel slows with the symbols it still has to feed in and
+   * coasts onto the grid before the bounce. Off by default (the spin-out keeps
+   * full speed until the result is on the strip). A stop that follows an
+   * anticipation tease keeps its crawl and does not brake.
+   *
+   * @example
+   * .speed('normal', { ...SpeedPresets.NORMAL, brake: {} })               // the defaults
+   * .speed('normal', { ...SpeedPresets.NORMAL, brake: { perSymbol: 3 } }) // brakes later
+   */
+  readonly brake?: StopBrake;
+  /**
    * Optional per-speed tumble timing overrides. When the active speed
    * profile defines this, the cascade fall + drop-in phases merge these
    * fields over the base config registered via `.tumble(...)` at build
@@ -386,6 +398,20 @@ export interface SpeedProfileBase {
    * mutation is not supported).
    */
   readonly tumble?: TumbleConfig;
+}
+
+/** How a stop brakes into its result. See {@link SpeedProfileBase.brake}. */
+export interface StopBrake {
+  /**
+   * Speed per symbol still to feed in, in slots per second: with 4 symbols to
+   * go the reel aims at `4 * perSymbol`, never above `spinSpeed`. Higher
+   * brakes later and harder. Default `2.4`.
+   */
+  readonly perSymbol?: number;
+  /** The slowest the reel goes, in slots per second, so the last symbol never stalls. Default `2.5`. */
+  readonly crawl?: number;
+  /** Milliseconds the speed takes to close most of the way on its aim; smooths the step at each wrap. Default `90`. */
+  readonly response?: number;
 }
 
 /**

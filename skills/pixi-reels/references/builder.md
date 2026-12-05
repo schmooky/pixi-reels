@@ -1,7 +1,8 @@
 # ReelSetBuilder
 
 Every method returns `this`. `build()` validates and returns a `ReelSet`; a missing required
-call throws one error listing every problem. Full table:
+call throws one error listing every problem. `new ReelSetBuilder<'a' | 'b' | 'wild'>()` checks
+symbol ids at compile time in `register`, `weights`, `symbolData`, `initialFrame`, `setResult`, `pin`. Full table:
 https://pixi-reels.schmooky.dev/reference/api-builder/
 
 ## Required
@@ -19,7 +20,7 @@ https://pixi-reels.schmooky.dev/reference/api-builder/
 | Call | Default and notes |
 |---|---|
 | `.symbolGap(x, y)` | `0, 0` |
-| `.weights({ id: n })` | `10` per id. Only affects random filler, never the result you set. |
+| `.weights({ id: n })` | `10` per id (`0` for a big symbol). Only affects random filler, never the result you set. |
 | `.randomSymbols(pool, scope?)` | narrow the random draw, e.g. `({ exclude: ['COIN'] }, { slots: 'buffer' })` |
 | `.symbolData({ id: { zIndex, unmask, size, weight } })` | `size: { reels, cells }` above 1x1 makes a big symbol (weight defaults to 0, it only lands) |
 | `.bufferSymbols(n \| { start, end })` | `1`; minimum 1 per side |
@@ -50,6 +51,9 @@ https://pixi-reels.schmooky.dev/reference/api-builder/
 Fields on `NORMAL`: `spinDelay` (start stagger, ms), `spinSpeed`, `stopDelay` (stop stagger, ms),
 `anticipationDelay`, `bounceDistance`, `bounceDuration`, `accelerationEase`,
 `decelerationEase`, `accelerationDuration`, `minimumSpinTime`.
+
+Optional `brake: { perSymbol, crawl, response }` on any profile slows the spin-out as the result
+scrolls in (a "braking" stop) instead of running at full speed until the bounce.
 
 At run time: `reelSet.setSpeed('turbo')`, or `setSpeed('turbo', { live: true })` to retime the
 round in flight. `reelSet.speed.addProfile(name, profile)` adds one after build.

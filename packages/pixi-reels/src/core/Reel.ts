@@ -23,6 +23,7 @@ import type { ReelViewport } from './ReelViewport.js';
 import type { SpinningMode } from '../spin/modes/SpinningMode.js';
 import { StandardMode } from '../spin/modes/StandardMode.js';
 import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
+import { ReelClock } from '../utils/ReelClock.js';
 import { noticeError } from '../utils/notify.js';
 import {
   isRelativeDriveConfig,
@@ -182,15 +183,20 @@ export interface ReelConfig {
    */
   spinCellSize?: number;
   /**
-   * Render order of cells within the reel. Default `'ascending'`. the cell
-   * at the larger main coordinate draws in front.
-   */
-  /**
    * The gsap instance this reel's tweens live on. Defaults to the one
    * resolved at lib-load time; `ReelSetBuilder.gsap(...)` overrides it PER
    * SET, so two sets on one stage can use different instances.
    */
   gsap?: Gsap;
+  /**
+   * The owning set's clock, which the reel's own waits run on. A reel built
+   * without one gets a clock of its own.
+   */
+  clock?: ReelClock;
+  /**
+   * Render order of cells within the reel. Default `'ascending'`. the cell
+   * at the larger main coordinate draws in front.
+   */
   cellStacking?: Stacking;
   /**
    * Render order of reels within the set. Default `'ascending'`. the last
@@ -303,7 +309,7 @@ export class Reel implements Disposable {
   /** Cylinder curvature, or `undefined` when this reel is flat. */
   private _curve?: ReelCurve;
   /** Reel-local cross coordinate the curve converges on. `null` = own centre. */
-  private readonly _curveFocus: number | null;
+  private _curveFocus: number | null;
   /**
    * Whole-reel vertex warp, when the set is in `curveMode('warp')`. Present
    * means the reel container is rendered to a texture and drawn through a
@@ -314,12 +320,12 @@ export class Reel implements Disposable {
   /** True when this reel is drawn through a whole-reel warp. */
   private readonly _warping: boolean;
   private readonly _mainCell: number;
-  private readonly _mainGap: number;
-  private readonly _crossGap: number;
+  private _mainGap: number;
+  private _crossGap: number;
   /** This reel's cell extent along the strip. Varies per reel; reshape mutates it. */
   private _cellMain: number;
   /** This reel's cell extent across the strip. Uniform across the set. */
-  private readonly _cellCross: number;
+  private _cellCross: number;
 
   private _symbolFactory: SymbolFactory;
   private _randomProvider: RandomSymbolProvider;
@@ -329,6 +335,7 @@ export class Reel implements Disposable {
   private _bufferStart: number;
   private _mainOffset: number;
   private readonly _gsap: Gsap;
+  private readonly _clock: ReelClock;
   private _cellStacking: Stacking;
   private _reelStacking: Stacking;
   private _extent: number;
@@ -385,6 +392,12 @@ export class Reel implements Disposable {
   private _feedQueue: string[] = [];
   /** Cells of the block in `_feedQueue` already on the strip, and the edge they entered at. */
   private _feedPlaced = 0;
+  /**
+   * The visible cells' payloads (`ColumnTarget.data`) of the result this reel
+   * is landing on, or `null` when no result was handed over since the last
+   * landing. Applied as symbols enter during the stop and again on landing.
+   */
+  private _landingData: ReadonlyArray<unknown> | null = null;
   private _feedEdge: 'start' | 'end' = 'start';
   /**
    * GSAP tween handle for the active nudge animation. Stored so `destroy()`
@@ -441,6 +454,7 @@ export class Reel implements Disposable {
     this._bufferStart = config.bufferStart;
     this._mainOffset = config.mainOffset ?? 0;
     this._gsap = config.gsap ?? DEFAULT_GSAP;
+    this._clock = config.clock ?? new ReelClock(this._gsap);
     this._cellStacking = config.cellStacking ?? 'ascending';
     this._reelStacking = config.reelStacking ?? 'ascending';
     this._symbolGapY = config.symbolGapY;
@@ -726,6 +740,11 @@ export class Reel implements Disposable {
   /** The gsap instance this reel's tweens live on. Read by every phase. */
   get gsap(): Gsap {
     return this._gsap;
+  }
+
+  /** The clock this reel's time runs on: the owning set's. See {@link ReelClock}. */
+  get clock(): ReelClock {
+    return this._clock;
   }
 
   /** This reel's travel projection (orientation + direction). */
@@ -1021,7 +1040,27 @@ export class Reel implements Disposable {
       for (let k = 0; k < this.bufferEnd; k++) end.push(idAt(this._bufferStart + this._visibleCells + k));
       target.bufferEnd = end;
     }
+    const data: unknown[] = [];
+    for (let cell = 0; cell < this._visibleCells; cell++) data.push(this.symbols[this._bufferStart + cell]?.data);
+    if (data.some((d) => d !== undefined)) target.data = data;
     return target;
+  }
+
+  /**
+   * The payloads of the result this reel is about to land on, one per
+   * visible cell (`ColumnTarget.data`). `undefined` lands no data.
+   *
+   * @internal Called by `SpinController` with each result.
+   */
+  setLandingData(data: ReadonlyArray<unknown> | undefined): void {
+    this._landingData = data ?? [];
+  }
+
+  /** Give each visible symbol its entry of `data`; `undefined` clears. */
+  private _applyCellData(data: ReadonlyArray<unknown>): void {
+    for (let cell = 0; cell < this._visibleCells; cell++) {
+      this.symbols[this._bufferStart + cell]?.setData(data[cell]);
+    }
   }
 
   /**
@@ -1156,6 +1195,28 @@ export class Reel implements Disposable {
   }
 
   /**
+   * Tell every strip symbol the reel's tease is over.
+   *
+   * @internal Called by SpinController with `anticipation:reelEnd`.
+   */
+  notifyAnticipationEnd(): void {
+    for (let i = 0; i < this.symbols.length; i++) {
+      this.symbols[i].onReelAnticipationEnd();
+    }
+  }
+
+  /**
+   * Tell every visible symbol the round is over and it is at rest.
+   *
+   * @internal Called by ReelSet at `spin:complete` and by WinPresenter.
+   */
+  notifyIdle(): void {
+    for (let cell = 0; cell < this._visibleCells; cell++) {
+      this.symbols[this._bufferStart + cell]?.onReelIdle();
+    }
+  }
+
+  /**
    * Notify all strip symbols that the reel is about to stop (just before
    * bounce) and disarm mid-spin notification.
    *
@@ -1185,6 +1246,10 @@ export class Reel implements Disposable {
   notifyLanded(landedCells?: readonly number[]): void {
     this._atRest = true;
     this._heldLift.clear();
+    if (this._landingData) {
+      this._applyCellData(this._landingData);
+      this._landingData = null;
+    }
     const only = landedCells ? new Set(landedCells) : null;
     for (let i = this._bufferStart; i < this._bufferStart + this._visibleCells; i++) {
       const symbol = this.symbols[i];
@@ -1515,26 +1580,11 @@ export class Reel implements Disposable {
     // error throws for invalid input.
     const startDelay = options.startDelay ?? 0;
     if (startDelay > 0) {
-      // The abort listener must come back off on the NORMAL path too. `{ once:
-      // true }` only self-removes when the event actually fires, so a signal
-      // reused across the documented staggered-`Promise.all` pattern accrued
-      // one dead listener per delayed nudge for the life of the controller.
-      let onAbort: (() => void) | undefined;
-      try {
-        await new Promise<void>((resolve, reject) => {
-          const tId = setTimeout(resolve, startDelay);
-          if (signal) {
-            onAbort = () => {
-              clearTimeout(tId);
-              const err = new Error('nudge: aborted during startDelay.');
-              err.name = 'AbortError';
-              reject(err);
-            };
-            signal.addEventListener('abort', onAbort, { once: true });
-          }
-        });
-      } finally {
-        if (onAbort) signal?.removeEventListener('abort', onAbort);
+      await this._clock.wait(startDelay, signal);
+      if (signal?.aborted) {
+        const err = new Error('nudge: aborted during startDelay.');
+        err.name = 'AbortError';
+        throw err;
       }
       // Re-check destroy / motion after the async gap.
       if (this._isDestroyed) {
@@ -1749,6 +1799,7 @@ export class Reel implements Disposable {
    */
   placeSymbols(target: ColumnTarget): void {
     this.placeStrip(columnTargetToStrip(target, this._bufferStart));
+    this._applyCellData(target.data ?? []);
   }
 
   /**
@@ -1775,6 +1826,7 @@ export class Reel implements Disposable {
       const targetId = frame[i] ?? this._randomProvider.next(this._slotKind(i), this.reelIndex);
       this._replaceSymbol(i, targetId);
     }
+    if (this._landingData) this._applyCellData(this._landingData);
     this.motion.snapToGrid();
     this._syncUnmaskedViewOffsets();
     this._finalizeFrame();
@@ -1932,6 +1984,42 @@ export class Reel implements Disposable {
     this.motion.snapToGrid();
     this._syncUnmaskedViewOffsets();
     this.refreshZIndex();
+  }
+
+  /**
+   * Lay the reel out at a new cell size and gap, at rest: the cross size and
+   * position, the gaps, the cell along the strip and the strip's extent. The
+   * symbols stay; every one is resized and re-placed, big-symbol blocks
+   * included.
+   *
+   * @internal `ReelSet.resize()` computes the geometry for every reel and
+   * then re-syncs the mask and viewport.
+   */
+  relayout(geometry: {
+    symbolWidth: number;
+    symbolHeight: number;
+    gapX: number;
+    gapY: number;
+    cellMain: number;
+    spinCellSize: number;
+    extent: number;
+    curveFocus: number | undefined;
+  }): void {
+    const cell = this._axis.toLocal(geometry.symbolWidth, geometry.symbolHeight);
+    const gap = this._axis.toLocal(geometry.gapX, geometry.gapY);
+    this._cellCross = cell.cross;
+    this._mainGap = gap.main;
+    this._crossGap = gap.cross;
+    this._symbolGapX = geometry.gapX;
+    this._symbolGapY = geometry.gapY;
+    this._spinCellSize = geometry.spinCellSize;
+    this._curveFocus = geometry.curveFocus ?? null;
+    this._curve?.setFocus(this._curveFocus);
+    const cross = this.reelIndex * (cell.cross + gap.cross);
+    this._axis.setCross(this.container, cross);
+    if (this._warp) this._axis.setCross(this._warp, cross);
+    this.reshape(this._visibleCells, geometry.cellMain, this._bufferStart, this.bufferEnd, geometry.extent);
+    this._finalizeFrame();
   }
 
   /**
@@ -2344,6 +2432,7 @@ export class Reel implements Disposable {
   private _onSymbolWrapped(symbol: ReelSymbol): void {
     const index = this.symbols.indexOf(symbol);
     let newSymbolId: string;
+    let dataCell = -1;
     if (this._nudgeQueue && this._nudgeQueue.length > 0) {
       // Nudge queue is exhaustively pre-built by `nudge()` to cover every
       // wrap fired during the tween (caller-supplied incoming first, then
@@ -2359,12 +2448,17 @@ export class Reel implements Disposable {
       newSymbolId = this._feedQueue.shift()!;
       this._feedPlaced++;
     } else if (this._isStopping && this.stopSequencer.hasRemaining) {
+      dataCell = this.stopSequencer.nextIndex - this._bufferStart;
       newSymbolId = this.stopSequencer.next();
     } else {
       newSymbolId = this._drawForStrip(index);
     }
 
     this._replaceSymbol(index, newSymbolId);
+    // A result symbol shows its payload on the way in, not only once landed.
+    if (dataCell >= 0 && dataCell < this._visibleCells && this._landingData) {
+      this.symbols[index].setData(this._landingData[dataCell]);
+    }
     // During a nudge tween, defer the O(N) zIndex rescan to `snapToGrid()`
     // in the tween's finalize step. `distance` wraps fire back-to-back
     // and a single refresh at the end produces the same final state.

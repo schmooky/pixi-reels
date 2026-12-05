@@ -125,7 +125,8 @@ tiring. The reel stop sounds are enough to mark the rhythm.
 | Cue | Starts on | A loop ends on | Context |
 |---|---|---|---|
 | `spin` | `spin:start` | `spin:allLanded` | |
-| `reelStop` | `spin:reelLanding`, on every landing path, cascade refills included | | `reelIndex` |
+| `reelStop` | `spin:reelLanding`, on every landing path, cascade refills included | | `reelIndex`, `symbols` |
+| `symbolLand[id]` | `spin:reelLanding`, once per reel for each id in `symbolLand` that landed on it (a scatter thud, a coin clink) | | `reelIndex`, `symbolId`, `symbols` |
 | `anticipation` | `anticipation:reel`, one per teasing reel | that reel's `anticipation:reelEnd` | `order`, `total`, `reelIndex` |
 | `skip` | `skip:requested` | | |
 | `win` | `spotlight:start`, and `win:group` per presented win | | |

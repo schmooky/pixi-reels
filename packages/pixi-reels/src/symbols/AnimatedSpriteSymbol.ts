@@ -1,6 +1,7 @@
 import { AnimatedSprite, type Texture } from 'pixi.js';
 import type { ReelCellInset, ReelCellQuad } from '../config/types.js';
 import { ReelSymbol } from './ReelSymbol.js';
+import type { ClockState } from '../utils/ReelClock.js';
 import { PerspectiveCell, textureCellInset } from './PerspectiveCell.js';
 
 export interface AnimatedSpriteSymbolOptions {
@@ -71,6 +72,10 @@ export class AnimatedSpriteSymbol extends ReelSymbol {
   protected onDeactivate(): void {
     this._animSprite.stop();
     this._winResolve = null;
+  }
+
+  protected override onClockChange(state: ClockState): void {
+    this._animSprite.animationSpeed = state.paused ? 0 : this._animationSpeed * state.timeScale;
   }
 
   async playWin(): Promise<void> {

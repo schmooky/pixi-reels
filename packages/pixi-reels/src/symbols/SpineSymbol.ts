@@ -1,5 +1,6 @@
 import { MarrowSpine, type MarrowAsset, type Track } from 'pixi-marrow';
 import { ReelSymbol } from './ReelSymbol.js';
+import type { ClockState } from '../utils/ReelClock.js';
 
 export interface SpineSymbolOptions {
   /**
@@ -89,6 +90,7 @@ export class SpineSymbol extends ReelSymbol {
       const { x, y, width, height } = spine.getLocalBounds();
       this._setupBounds = { x, y, width, height };
       this._spine = spine;
+      this._applyClock(spine, this.clockState);
       this.view.addChild(spine);
       this._currentSkeletonKey = symbolId;
       this._fit();
@@ -105,6 +107,15 @@ export class SpineSymbol extends ReelSymbol {
         `on skeleton '${symbolId}'.`,
       );
     }
+  }
+
+  protected override onClockChange(state: ClockState): void {
+    if (this._spine && !this._spine.destroyed) this._applyClock(this._spine, state);
+  }
+
+  private _applyClock(spine: MarrowSpine, state: ClockState): void {
+    spine.autoUpdate = !state.paused;
+    spine.timeScale = state.timeScale;
   }
 
   protected onDeactivate(): void {

@@ -19,6 +19,13 @@ import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 const fakeGsap = (tag: string) =>
   ({ ...defaultGsap, __tag: tag }) as unknown as typeof defaultGsap;
 
+/**
+ * The instance a set's gsap delegates to. A set animates on its clock's gsap
+ * (`reelSet.clock.gsap`), which adopts every tween it makes and hands the
+ * call on to the builder's instance.
+ */
+const baseOf = (g: unknown): unknown => Object.getPrototypeOf(g);
+
 const build = (gsap?: typeof defaultGsap) => {
   const b = new ReelSetBuilder()
     .reels(2)
@@ -35,7 +42,8 @@ describe('per-set gsap', () => {
   it('defaults to the instance resolved at lib load', () => {
     const set = build();
     try {
-      expect(set.reels[0].gsap).toBe(DEFAULT_GSAP);
+      expect(set.reels[0].gsap).toBe(set.clock.gsap);
+      expect(baseOf(set.reels[0].gsap)).toBe(DEFAULT_GSAP);
     } finally {
       set.destroy();
     }
@@ -45,7 +53,7 @@ describe('per-set gsap', () => {
     const mine = fakeGsap('mine');
     const set = build(mine);
     try {
-      for (const reel of set.reels) expect(reel.gsap).toBe(mine);
+      for (const reel of set.reels) expect(baseOf(reel.gsap)).toBe(mine);
     } finally {
       set.destroy();
     }
@@ -57,8 +65,8 @@ describe('per-set gsap', () => {
     const a = build(first);
     const b = build(second);
     try {
-      expect(a.reels[0].gsap).toBe(first);
-      expect(b.reels[0].gsap).toBe(second);
+      expect(baseOf(a.reels[0].gsap)).toBe(first);
+      expect(baseOf(b.reels[0].gsap)).toBe(second);
       // The v1 failure mode: building `b` rebound the global and silently
       // moved `a`'s tweens onto the wrong timeline.
       expect(a.reels[0].gsap).not.toBe(b.reels[0].gsap);
@@ -80,7 +88,7 @@ describe('per-set gsap', () => {
       const spin = a.reelSet.spin();
       a.advance(100);
       const b = build(fakeGsap('second'));
-      expect(a.reelSet.reels[0].gsap).toBe(first);
+      expect(baseOf(a.reelSet.reels[0].gsap)).toBe(first);
       b.destroy();
       a.reelSet.setResult([{ visible: ['a', 'a', 'a'] }, { visible: ['b', 'b', 'b'] }]);
       a.reelSet.slamStop();

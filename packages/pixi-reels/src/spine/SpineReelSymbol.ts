@@ -1,5 +1,6 @@
 import type { MarrowAsset, MarrowSpine, Track } from 'pixi-marrow';
 import { ReelSymbol } from '../symbols/ReelSymbol.js';
+import type { ClockState } from '../utils/ReelClock.js';
 import type { ReelLandingContext } from '../config/types.js';
 import { createSpine, type SpineInstanceOptions, type SpineInstancePool } from './SpinePool.js';
 
@@ -256,7 +257,9 @@ export class SpineReelSymbol extends ReelSymbol {
     // Only the spine on screen ticks. Every other cached instance would
     // otherwise keep running its state and world transform on the shared
     // ticker while hidden - hundreds of them on a Hold & Win board.
-    spine.autoUpdate = true;
+    const clock = this.clockState;
+    spine.autoUpdate = !clock.paused;
+    spine.timeScale = clock.timeScale;
     this._currentSpine = spine;
 
     this._playIdle(spine, 0);
@@ -265,6 +268,13 @@ export class SpineReelSymbol extends ReelSymbol {
     // renders it synchronously after activation. a same-frame first paint,
     // or a SpinTextureCache snapshot capture. would see the wrong frame.
     spine.update(0);
+  }
+
+  protected override onClockChange(state: ClockState): void {
+    const spine = this._currentSpine;
+    if (!spine || spine.destroyed) return;
+    spine.autoUpdate = !state.paused;
+    spine.timeScale = state.timeScale;
   }
 
   /**
@@ -346,6 +356,7 @@ export class SpineReelSymbol extends ReelSymbol {
       spine.off('complete', this._onTrackComplete, this);
       spine.off('interrupt', this._onTrackTaken, this);
       spine.off('end', this._onTrackEnd, this);
+      spine.timeScale = 1;
       this._pool.give(source, spine);
       return;
     }

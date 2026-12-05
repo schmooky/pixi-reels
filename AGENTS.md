@@ -15,9 +15,11 @@ apps/site/             <- the docs site (pixi-reels.schmooky.dev, not published)
 packages/cheats/       <- CheatEngine + SeededRng (private, outside the library by ADR 009)
 ```
 
-The library builds to two entry points:
-- `pixi-reels`. core (reel set, phases, symbols, events, testing, debug).
-- `pixi-reels/spine`. Spine 2D symbols with the Bonbon animation vocabulary.
+The library builds to four entry points:
+- `pixi-reels`. core (reel set, phases, symbols, events, the Hold & Win board, audio cue wiring, debug snapshots).
+- `pixi-reels/spine`. Spine 2D symbols with the Bonbon animation vocabulary, on the optional `pixi-marrow` peer.
+- `pixi-reels/testing`. the headless harness (`createTestReelSet`, `FakeTicker`, `HeadlessSymbol`).
+- `pixi-reels/debug`. the drawn overlays (`debugOverlay`, `DebugPlaque`, `WinLines`, `SpinMetrics`), on the optional `pixi-silk` peer.
 
 Everything else. cheats and seeded RNG live in `packages/cheats/` (private); Spine loaders, symbol classes, the asset kits, `tapToSpin`, the sound set, the pay-ways evaluator and the recipe contract live in `packages/kit/` (`@pixi-reels/kit`, publishable but private until its npm scope exists, with the subpaths `/spine`, `/sound` and `/ways`). Neither is **library API**: import what fits, copy the rest.
 
@@ -33,8 +35,8 @@ Read [ADR 007. Scope](./docs/adr/007-scope.md) for the full list. The short vers
 | Paytable math | Regulated money math | Server |
 | Multiplier / RTP math | Same | Server |
 | RNG / outcome selection | `setResult(grid)` is the inbound interface | Server, or `CheatEngine` in `packages/cheats` |
-| Audio | Every exit path emits events; wire audio to those | Consumer audio layer |
-| Bonus state machines (FS, Hold & Win) | The library provides the primitives; the state machine is game code | Consumer code; see `ScatterFsDemo.tsx` for a primitive shape |
+| Audio playback and sounds | The library maps events to cues (`attachReelSounds`, `attachBoardSounds`) and plays nothing itself | Consumer audio engine, behind the cue port |
+| Bonus state machines (free spins, pick games) | The library provides the primitives (and the Hold & Win board); the state machine is game code | Consumer code; the `hold-and-win-base-to-feature` recipe is a primitive shape |
 | UI / HUD | The library is a `PIXI.Container`. You place it. | Consumer UI |
 | Accessibility | Canvas has no ARIA surface; consumer's DOM UI owns a11y | Consumer DOM |
 | i18n | No user-facing strings in the library | Consumer |
@@ -51,10 +53,12 @@ pixi-reels/
 │   ├── src/
 │   │   ├── core/                  ReelSet, Builder, Reel, Viewport, Motion, StopSequencer
 │   │   ├── spin/                  SpinController, phases (Start/Spin/Anticipation/Stop), spinning modes
-│   │   ├── symbols/               ReelSymbol (abstract) + Sprite / AnimatedSprite / Spine / Headless
+│   │   ├── symbols/               ReelSymbol (abstract) + Sprite / AnimatedSprite / Spine
 │   │   ├── speed/                 SpeedManager, speed profiles
 │   │   ├── frame/                 FrameBuilder, middleware pipeline, RNG
 │   │   ├── spotlight/             SymbolSpotlight (win animations)
+│   │   ├── board/                 BoardGrid, HoldAndWinBoard / Builder / State
+│   │   ├── audio/                 attachReelSounds, attachBoardSounds, CuePlayer, zvukPort
 │   │   ├── events/                typed EventEmitter, event type definitions
 │   │   ├── utils/                 Disposable, TickerRef
 │   │   ├── testing/               FakeTicker, HeadlessSymbol, createTestReelSet, harness
@@ -63,7 +67,7 @@ pixi-reels/
 │   │   └── index.ts               the only public barrel
 │   └── tests/                     vitest (unit + integration)
 ├── apps/site/                     Astro + shadcn docs site
-│   ├── src/recipes/               ~230 live runnable demos, each a real module (the /recipes route)
+│   ├── src/recipes/               ~240 live runnable demos, each a real module (shown on /mechanics/)
 │   ├── src/lib/recipeModule.ts    runs a recipe module from source; the one table of imports it may use
 │   └── public/                    prototype atlas + spine sets
 ├── packages/kit/                  @pixi-reels/kit: symbol classes, asset kits, tapToSpin, readout, the RecipeContext contract; /spine, /sound, /ways subpaths
@@ -86,14 +90,14 @@ Break any of these and the build, the tests, or real consumers break. They are e
 
 - **No default exports.** Always named. Tree-shaking depends on this.
 - **`.js` extensions in imports.** Even from `.ts`. Node ESM resolution requires it.
-- **Only `src/index.ts` is a barrel.** Subdirectories do not re-export. The Spine subpath barrel (`src/spine/index.ts`) is the single exception.
+- **Only `src/index.ts` is a barrel.** Subdirectories do not re-export. The subpath barrels (`src/spine/index.ts`, `src/testing/index.ts`, `src/debug/index.ts`) are the only exceptions.
 - **`Disposable` on anything that allocates.** `destroy()` + `isDestroyed`. Wired into `ReelSet.destroy()`'s cascade.
 - **`TickerRef`, never `ticker.add()` directly.** The wrapper tracks callbacks and auto-removes on destroy.
 - **Events use colon namespacing**: `spin:start`, `spin:reelLanded`, `speed:changed`. Never camelCase, never dot-separated.
-- **Per-survivor fall distance in cascades.** `tumbleToGrid` must not move a cell whose computed fall distance is zero. Enforced by `tests/integration/cascadeLoop.test.ts`. See [ADR 010](./docs/adr/010-cascade-physics.md).
+- **Per-survivor fall distance in cascades.** `computeDropOffsets` (`src/cascade/tumbleAlgorithm.ts`) must not move a cell whose computed fall distance is zero. Enforced by `tests/unit/tumbleAlgorithm.test.ts`. See [ADR 010](./docs/adr/010-cascade-physics.md).
 - **`CheatEngine` applies `_held` on every output.** Sticky-wild persistence is a feature of the engine, not of individual cheats. [ADR 009](./docs/adr/009-cheats-live-outside-lib.md).
-- **`pixi-reels` main barrel stays small.** Size baseline lives in `ci/size-baseline.json`; the build-check workflow reports deltas.
-- **ASCII punctuation.** No emoji, no smart quotes, no drift from autocorrect. The `scripts/check-no-fancy-unicode.mjs` guard runs in CI + as pre-commit on staged files.
+- **`pixi-reels` main barrel stays small.** Size baseline lives in `ci/size-baseline.json`; the build-check workflow fails on more than 10% growth.
+- **ASCII punctuation.** No smart quotes, no drift from autocorrect. The `scripts/check-no-fancy-unicode.mjs` guard runs in CI + as pre-commit on staged files.
 
 ---
 
@@ -185,7 +189,7 @@ class SpinManager { /* ... */ }     // wrong; you already have ReelSet
 2. Implement `onActivate`, `onDeactivate`, `playWin`, `stopAnimation`, `resize`.
 3. `resize()` **must** store dimensions and reposition every child. Called on every pool acquisition.
 4. Export from `src/index.ts`.
-5. Write a test in `tests/unit/symbols/MySymbol.test.ts` using `createTestReelSet`.
+5. Write a test in `tests/unit/MySymbol.test.ts` using `createTestReelSet`.
 
 ### Add a new spin phase
 
@@ -225,10 +229,10 @@ class SpinManager { /* ... */ }     // wrong; you already have ReelSet
 Run these. All must pass.
 
 ```bash
-pnpm check:lint                          # fancy-unicode guard
+pnpm check:lint                          # lint guards (fancy-unicode, v1 keys, recipes, API surface)
 pnpm --filter pixi-reels typecheck       # tsc --noEmit
-pnpm --filter pixi-reels test            # 96+ vitest
-pnpm --filter @pixi-reels/site build     # 46+ static pages
+pnpm --filter pixi-reels test            # vitest, 180+ test files
+pnpm --filter @pixi-reels/site build     # the docs site, every recipe page
 ```
 
 If your change affects a publishable package, add a changeset:
@@ -268,7 +272,7 @@ The visual half is `pixi-reels/debug` (needs the optional peer `pixi-silk`): `de
 ## 10. When in doubt
 
 1. Read the relevant ADR. Index at [`docs/adr/README.md`](./docs/adr/README.md). **ADR 007 (Scope) is mandatory reading.**
-2. Check the site at [pixi-reels.schmooky.dev](https://pixi-reels.schmooky.dev). `/architecture/` has visual explainers, `/recipes/` has single-idea how-tos.
+2. Check the site at [pixi-reels.schmooky.dev](https://pixi-reels.schmooky.dev). `/architecture/` has visual explainers, `/mechanics/` has the live recipes (old `/recipes/` URLs redirect there).
 3. Write a test that reproduces what you're trying to do. If you can't, you probably don't understand the problem yet.
 4. Ask before speculating. Describe what you'd do and why, and wait for a go. Silent guesses are the source of every bad PR.
 
@@ -386,12 +390,12 @@ of "let me poke it in the browser".
 **4. Read the code, not your intuition.** A memory of what a function did
 last week is not the same as the code today. Before you change a file,
 read it. Before you claim an API exists, `grep` for it. The system is
-small enough (~10 kLoC) that re-reading is always cheaper than guessing
+small enough (~30 kLoC) that re-reading is always cheaper than guessing
 wrong.
 
 **5. Keep the primitives tiny; let the caller compose.** The library
-intentionally refuses to ship paytables, audio, or bonus state machines
-([ADR 007](./docs/adr/007-scope.md)). Resist the urge to add a "helper"
+intentionally refuses to ship paytables, win math, audio playback, or free-spin
+state machines ([ADR 007](./docs/adr/007-scope.md)). Resist the urge to add a "helper"
 that couples two primitives. Two primitives plus three lines of glue
 in the consumer is better than one opinionated API that the next user
 has to fight.

@@ -8,15 +8,16 @@ Thanks for your interest in pixi-reels. This file covers the mechanics of contri
 git clone https://github.com/schmooky/pixi-reels.git
 cd pixi-reels
 pnpm install
-pnpm --filter pixi-reels test     # vitest + typecheck
+pnpm --filter pixi-reels test     # vitest
+pnpm --filter pixi-reels typecheck  # tsc --noEmit
 pnpm site:dev                     # docs site at http://localhost:4321
 ```
 
-Node 20+ is required. The repo uses pnpm workspaces.
+Node 22.12+ is required (`.nvmrc` pins 22). The repo uses pnpm workspaces.
 
 ## Workflow
 
-1. **Branch from `main`.** Name it something human like `fix/stop-phase-slicing` or `feat/expanding-wilds`. Long-lived preview branches use `v*` (e.g. `v0.2`) and publish [snapshot releases](./README.md#snapshot-releases) automatically.
+1. **Branch from `main`.** Name it something human like `fix/stop-phase-slicing` or `feat/expanding-wilds`. Every push to a branch other than `main` publishes a [snapshot release](./.changeset/README.md#snapshot-releases) under a per-branch dist-tag.
 
 2. **Make focused changes.** One logical change per PR. If you notice a second bug while fixing the first, open a second PR.
 
@@ -36,7 +37,7 @@ Node 20+ is required. The repo uses pnpm workspaces.
 
 - **Small, readable diffs.** Don't sneak in refactors that weren't asked for. If a refactor is needed for a fix, do it in a separate commit in the same PR with a clear message.
 - **Comments explain "why", not "what".** The code already says what it does; comments should capture the non-obvious reason a line exists.
-- **No emoji in source, commit messages, changelog entries, or UI strings.** The fancy-Unicode lint guard enforces this. Use ASCII punctuation.
+- **ASCII punctuation in source, commit messages, changelog entries and UI strings.** The fancy-Unicode lint guard rejects smart quotes and other autocorrect drift.
 - **No default exports.** Always named. Tree-shaking and auto-imports both depend on this.
 - **`.js` extensions in imports.** Even from `.ts` sources — this is required by Node ESM resolution of the published build.
 
@@ -54,13 +55,13 @@ If you are adding a new action, resolve its major-version tag to a SHA with `git
 
 ## Releases
 
-Every published package is versioned and shipped by [changesets](https://github.com/changesets/changesets) on merge to `main`. The full flow (and the snapshot release workflow for `v*` branches) is documented in the [Releases section of the README](./README.md#releases).
+Every published package is versioned and shipped by [changesets](https://github.com/changesets/changesets) on merge to `main`. The full flow, including snapshot releases from every non-`main` branch push and a nightly, is documented in [`.changeset/README.md`](./.changeset/README.md) and [`AGENTS.md`](./AGENTS.md) section 12.
 
 TL;DR:
 
 - Your PR should include a `.changeset/*.md` file if it ships user-visible changes in a publishable package.
 - After merge, a `chore: version packages` PR opens automatically. Merging that PR publishes the affected packages to npm.
-- Branch previews publish to npm under a per-branch dist-tag (e.g. `pixi-reels@v0-2`) so reviewers can install work-in-progress versions without waiting for a merge.
+- Branch previews publish to npm under a per-branch dist-tag (e.g. `pixi-reels@feat-my-branch`) so reviewers can install work-in-progress versions without waiting for a merge. A nightly snapshot lands under `nightly`.
 
 ## Reporting bugs and proposing features
 
