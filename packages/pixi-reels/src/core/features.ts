@@ -22,7 +22,7 @@ import type { ColumnTarget } from '../frame/ColumnTarget.js';
 import type { PhaseFactory } from '../spin/phases/PhaseFactory.js';
 import type { TumbleConfig } from '../cascade/TumbleConfig.js';
 import type { Cell } from '../cascade/tumbleAlgorithm.js';
-import type { SymbolPosition } from '../config/types.js';
+import type { MultiWaysConfig, SymbolPosition } from '../config/types.js';
 import type { ReelAxis } from './ReelAxis.js';
 import type { ReelCurve, ReelCurveInput } from './ReelCurve.js';
 import type { ReelWarp } from './ReelWarp.js';
@@ -66,6 +66,9 @@ export interface FeatureMethods {
   nudge(set: ReelSet, reel: number, options: NudgeOptions): Promise<{ symbols: string[] }>;
   nudgeReel(reel: Reel, options: NudgeOptions, onPrepared?: () => void): Promise<{ symbols: string[] }>;
 
+  // multiways
+  setShape(set: ReelSet, cellsPerReel: number[]): void;
+
   // swap, promote
   swapSymbols(set: ReelSet, swaps: ReadonlyArray<SymbolSwap>, opts?: SwapSymbolsOptions): Promise<void>;
   promote(set: ReelSet, positions: SymbolPosition[]): () => void;
@@ -98,6 +101,10 @@ export interface FeatureBuildContext {
   readonly phaseFactory: PhaseFactory;
   /** The `.tumble(...)` config, `undefined` when the builder never called it. */
   readonly tumble: TumbleConfig | undefined;
+  /** The `.multiways(...)` config, `undefined` when the builder never called it. */
+  readonly multiways: MultiWaysConfig | undefined;
+  /** `.pinMigrationDuration()` and `.pinMigrationEase()`, for the AdjustPhase. */
+  readonly adjust: { duration: number | ((reelIndex: number) => number); ease: string };
 }
 
 /**

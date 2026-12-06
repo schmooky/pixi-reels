@@ -646,7 +646,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * cached frames (pins were applied at their pre-migration cells; a later
    * setShape would migrate them but the frames are already built).
    */
-  private _resultSetForCurrentSpin = false;
+  /** @internal */ _resultSetForCurrentSpin = false;
 
   /** Set at construction by the builder when `.multiways(...)` was called. */
   /** @internal */ _isMultiWaysSlot: boolean;
@@ -1593,7 +1593,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     });
   }
 
-  private _assertNoNudgeInFlight(method: string): void {
+  /** @internal */
+  _assertNoNudgeInFlight(method: string): void {
     if (this._nudgesInFlight > 0) {
       throw new Error(
         `ReelSet.${method}: cannot be called while nudge() is in flight. ` +
@@ -2093,59 +2094,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    *  - any entry falls outside `[multiways.minCells, multiways.maxCells]`
    */
   setShape(cellsPerReel: number[]): void {
-    this._assertNoNudgeInFlight('setShape');
-    if (!this._isMultiWaysSlot) {
-      throw new Error('setShape(): slot was not built with .multiways(...). call ReelSetBuilder.multiways() first.');
-    }
-    if (this._resultSetForCurrentSpin) {
-      throw new Error(
-        'setShape(): must be called BEFORE setResult() in the current spin. ' +
-        'Calling setShape after setResult corrupts the cached frames (pins were ' +
-        'overlaid at their pre-migration cells). Reorder: spin() → setShape() → setResult().',
-      );
-    }
-    if (cellsPerReel.length !== this._reels.length) {
-      throw new Error(
-        `setShape(): cellsPerReel length ${cellsPerReel.length} must equal reelCount ${this._reels.length}.`,
-      );
-    }
-    for (let i = 0; i < cellsPerReel.length; i++) {
-      const r = cellsPerReel[i];
-      if (r < this._multiwaysMinCells || r > this._multiwaysMaxCells) {
-        throw new Error(
-          `setShape(): cellsPerReel[${i}] = ${r} out of range [${this._multiwaysMinCells}, ${this._multiwaysMaxCells}].`,
-        );
-      }
-    }
-    // Fast-path: if the requested shape matches the current shape per-reel,
-    // there's nothing to do. Avoids spurious `shape:changed` events and
-    // pointless migration loops in defensive callers that always invoke
-    // `setShape` per spin even when the shape didn't actually change.
-    let isUnchanged = true;
-    for (let i = 0; i < this._reels.length; i++) {
-      if (this._reels[i].visibleCells !== cellsPerReel[i]) {
-        isUnchanged = false;
-        break;
-      }
-    }
-    if (isUnchanged) {
-      return;
-    }
-
-    this._targetShape = [...cellsPerReel];
-    this._bus.emit('shape:changed', [...cellsPerReel]);
-
-    // Migrate pins to their post-reshape cells EAGERLY. before any
-    // `setResult` overlay or frame build runs. Otherwise a pin at cell=4
-    // on a 7-cell reel is silently dropped when setResult overlays it onto
-    // a 3-cell grid (cell 4 is out of bounds for the new shape).
-    //
-    // AdjustPhase later commits the geometry; the pin map is already at
-    // the post-migration cells by then, so AdjustPhase only refreshes the
-    // overlays.
-    for (let i = 0; i < this._reels.length; i++) {
-      this._migratePinsForReel(i, cellsPerReel[i]);
-    }
+    return this._method('setShape', 'multiways')(this, cellsPerReel);
   }
 
   /** Wired internally by SpinController. Consumers do not call this directly. */
@@ -3004,8 +2953,10 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * cell is computed as `min(originCell, newCells - 1)`. clamped only when
    * the origin no longer fits. Returns the migrated pins so AdjustPhase
    * can build tween descriptors. Mutates the pins map in place.
+   *
+   * @internal
    */
-  private _migratePinsForReel(reelIndex: number, newCells: number): {
+  _migratePinsForReel(reelIndex: number, newCells: number): {
     pin: CellPin;
     fromCell: number;
     toCell: number;

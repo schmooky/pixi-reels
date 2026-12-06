@@ -50,7 +50,6 @@ import {
 import type { TumbleConfig } from '../cascade/TumbleConfig.js';
 import { missingFeature } from './features.js';
 import type { FeatureMethods, ReelSetFeature } from './features.js';
-import { AdjustPhase } from '../spin/phases/AdjustPhase.js';
 import { coordinateBigSymbols } from '../spin/bigSymbolBlocks.js';
 import { noticeInfo, noticeWarnOnce } from '../utils/notify.js';
 
@@ -1203,7 +1202,12 @@ export class ReelSetBuilder<Id extends string = string> {
     // every reel share.
     const methods: Partial<FeatureMethods> = {};
     for (const feature of this._features.values()) {
-      feature.build?.({ phaseFactory: this._phaseFactory, tumble: this._tumble });
+      feature.build?.({
+        phaseFactory: this._phaseFactory,
+        tumble: this._tumble,
+        multiways: this._multiways,
+        adjust: { duration: this._pinMigrationDuration, ease: this._pinMigrationEase },
+      });
       Object.assign(methods, feature.methods);
     }
     if (this._drive) {
@@ -1211,6 +1215,7 @@ export class ReelSetBuilder<Id extends string = string> {
       methods.assertDrive(this._drive);
     }
 
+    if (isMultiWays && !methods.setShape) throw missingFeature('multiways()', 'multiways');
     if ((this._curve !== undefined || this._curvePerReel !== undefined) && !methods.createCurve) {
       throw missingFeature('curve()', 'curve');
     }
@@ -1234,17 +1239,6 @@ export class ReelSetBuilder<Id extends string = string> {
 
     for (const mw of this._middlewares) {
       frameBuilder.use(mw);
-    }
-
-    // MultiWays: wire AdjustPhase. Stay out of non-MultiWays chains entirely
-    // so the default `start → spin → stop` flow is unchanged for them.
-    if (isMultiWays) {
-      const adjustDur = this._pinMigrationDuration;
-      const pinMigrationEase = this._pinMigrationEase;
-      this._phaseFactory.registerFactory('adjust', (reel, speed) => {
-        const ms = typeof adjustDur === 'function' ? adjustDur(reel.reelIndex) : adjustDur;
-        return new AdjustPhase(reel, speed, { durationMs: ms, ease: pinMigrationEase });
-      });
     }
 
     // User phase overrides run LAST, after the tumble / MultiWays defaults
