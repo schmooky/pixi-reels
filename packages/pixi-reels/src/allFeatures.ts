@@ -5,9 +5,11 @@ import { drive } from './drive/feature.js';
 import { grow } from './grow/feature.js';
 import { layout } from './layout/feature.js';
 import { nudge } from './nudge/feature.js';
+import { promote } from './promote/feature.js';
+import { swap } from './swap/feature.js';
 
 /** Every optional feature, in the order `ReelSetBuilder` installs them. */
-export const ALL_FEATURES: readonly ReelSetFeature[] = [cascade, drive, grow, layout, nudge];
+export const ALL_FEATURES: readonly ReelSetFeature[] = [cascade, drive, grow, layout, nudge, promote, swap];
 
 /**
  * The builder `pixi-reels` exports: the core builder with every optional

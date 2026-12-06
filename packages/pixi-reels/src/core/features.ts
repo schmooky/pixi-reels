@@ -1,5 +1,7 @@
 import type {
   DestroySymbolsOptions,
+  SwapSymbolsOptions,
+  SymbolSwap,
   RefillOptions,
   RefillResult,
   ReelSet,
@@ -20,6 +22,7 @@ import type { ColumnTarget } from '../frame/ColumnTarget.js';
 import type { PhaseFactory } from '../spin/phases/PhaseFactory.js';
 import type { TumbleConfig } from '../cascade/TumbleConfig.js';
 import type { Cell } from '../cascade/tumbleAlgorithm.js';
+import type { SymbolPosition } from '../config/types.js';
 import type { ReelDriveConfig, ReelDriveState, ResolvedDriveConfig } from './ReelDrive.js';
 
 /**
@@ -58,6 +61,10 @@ export interface FeatureMethods {
   // nudge
   nudge(set: ReelSet, reel: number, options: NudgeOptions): Promise<{ symbols: string[] }>;
   nudgeReel(reel: Reel, options: NudgeOptions, onPrepared?: () => void): Promise<{ symbols: string[] }>;
+
+  // swap, promote
+  swapSymbols(set: ReelSet, swaps: ReadonlyArray<SymbolSwap>, opts?: SwapSymbolsOptions): Promise<void>;
+  promote(set: ReelSet, positions: SymbolPosition[]): () => void;
 
   // drive
   assertDrive(config: ReelDriveConfig): void;
