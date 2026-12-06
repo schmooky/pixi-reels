@@ -40,7 +40,6 @@ import { ReelClock } from '../utils/ReelClock.js';
 import { DEFAULT_GSAP } from '../utils/gsap.js';
 import { coordinateBigSymbols } from './bigSymbolBlocks.js';
 import { noticeError, noticeWarn, noticeWarnOnce } from '../utils/notify.js';
-import type { CellPin } from '../pins/CellPin.js';
 import type { ColumnTarget } from '../frame/ColumnTarget.js';
 
 
@@ -144,18 +143,6 @@ export interface SpinControllerHooks {
   boardTargets(): ColumnTarget[];
   /** Reel pixel-box height for MultiWays cell-height derivation. */
   multiwaysReelExtent: () => number;
-  /** Reel-scoped pin lookup. Used to build AdjustPhase tween descriptors. */
-  getPinsOnReel(reelIndex: number): CellPin[];
-  /**
-   * Migrate pins on a reel to a new visible-cell count, returning the
-   * resulting moves. Mutates the pin map directly inside ReelSet.
-   */
-  migratePinsForReel(reelIndex: number, newCells: number): {
-    pin: CellPin;
-    fromCell: number;
-    toCell: number;
-    clamped: boolean;
-  }[];
   /**
    * Reposition + resize every pin overlay on the given reel. Called after
    * AdjustPhase commits a MultiWays reshape so overlays move to their new
@@ -510,8 +497,6 @@ export class SpinController implements Disposable {
       clearTargetShape: () => {},
       boardTargets: () => this._reels.map((reel) => reel.getTarget()),
       multiwaysReelExtent: () => 0,
-      getPinsOnReel: () => [],
-      migratePinsForReel: () => [],
       refreshPinOverlaysForReel: () => {},
       buildPinOverlayTweens: () => [],
     };

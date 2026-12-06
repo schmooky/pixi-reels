@@ -54,7 +54,7 @@ function setShape(set: ReelSet<string>, cellsPerReel: number[]): void {
   // the post-migration cells by then, so AdjustPhase only refreshes the
   // overlays.
   for (let i = 0; i < set._reels.length; i++) {
-    set._migratePinsForReel(i, cellsPerReel[i]);
+    set._methods.migratePins?.(set, i, cellsPerReel[i]);
   }
 }
 

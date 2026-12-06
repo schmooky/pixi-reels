@@ -13,7 +13,6 @@ import type {
   SymbolPosition,
   SkipContext,
 } from '../config/types.js';
-import { Z_INDEX_BUDGET } from '../config/types.js';
 import { EventEmitter } from '../events/EventEmitter.js';
 import type { ReelSetEvents, SpinResult, RunCascadeResult as RunCascadeResultBase } from '../events/ReelEvents.js';
 import { Reel, } from './Reel.js';
@@ -36,7 +35,7 @@ import type { ReelSymbol } from '../symbols/ReelSymbol.js';
 import type { FrameBuilder } from '../frame/FrameBuilder.js';
 import type { PhaseFactory } from '../spin/phases/PhaseFactory.js';
 import type { SpinningMode } from '../spin/modes/SpinningMode.js';
-import type { CellPin, CellPinOptions, PinExpireReason, MovePinOptions, CellCoord } from '../pins/CellPin.js';
+import type { CellPin, CellPinOptions, MovePinOptions, CellCoord } from '../pins/CellPin.js';
 import { pinKey } from '../pins/CellPin.js';
 
 import type { FrameMiddleware } from '../frame/FrameBuilder.js';
@@ -45,9 +44,7 @@ import type { RandomSymbolControl } from '../frame/SymbolPool.js';
 import {
   assertBufferCountsInRange,
   assertColumnTargets,
-  clearTargetSlot,
   cloneColumnTarget,
-  setTargetSlot,
 } from '../frame/ColumnTarget.js';
 import { V1_OPTION_KEYS, assertNoV1Keys } from '../config/v1Renames.js';
 import type { Cell } from '../cascade/tumbleAlgorithm.js';
@@ -582,29 +579,6 @@ export interface RunCascadeOptions {
  * Teardown cascades: one `reelSet.destroy()` disposes every child.
  */
 export class ReelSet<Id extends string = string> extends Container implements Disposable {
-  /**
-   * zIndex applied to pin overlays so they render above the reel strip.
-   *
-   * **The library's z-index budget**, for reference if you author symbols
-   * that need to layer above defaults:
-   *
-   * | Layer | zIndex | Source |
-   * |---|---|---|
-   * | 1×1 symbol, default | `0 * 100 + arrayIndex` (~0–10) | `symbolData.zIndex ?? 0` |
-   * | 1×1 symbol, elevated (`zIndex: 1` on `symbolData`) | `1 * 100 + arrayIndex` (~100) | `symbolData.zIndex` |
-   * | Big-symbol anchor, default registration | `5 * 100 + arrayIndex` (~500) | recipe convention |
-   * | Pin overlay (sticky/expanding wild during spin) | `10000` | `Z_INDEX_BUDGET.pinOverlay` |
-   *
-   * The 100× multiplier on `symbolData.zIndex` leaves room for per-cell
-   * stacking inside a layer (bottom cells render in front of top cells on
-   * the same layer). The 10000 ceiling on pin overlays is set very high
-   * so a consumer who sets `symbolData.zIndex: 50` (= 5000) still sits
-   * below pins. If you need to stack ABOVE pin overlays. e.g. a win-
-   * presenter symbol promotion. re-parent the symbol to
-   * `viewport.spotlightContainer`, which is its own DisplayObject layer
-   * above pin overlays.
-   */
-  private static readonly PIN_OVERLAY_Z_INDEX = Z_INDEX_BUDGET.pinOverlay;
 
   // Not `_events`: that is the PixiJS Container's own listener store, and
   // `super.destroy()` resets it, so a `finally` that unsubscribed from a
@@ -616,8 +590,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
   /** @internal */ _spinController: SpinController;
   private _speedManager: SpeedManager;
   /** @internal */ _spotlight: SymbolSpotlight;
-  private _symbolFactory: SymbolFactory;
-  private _frameBuilder: FrameBuilder;
+  /** @internal */ _symbolFactory: SymbolFactory;
+  /** @internal */ _frameBuilder: FrameBuilder;
   private _frameAPI: FrameAPI;
   /** @internal */ _isDestroyed = false;
   /** @internal */ _pins = new Map<string, CellPin>();
@@ -629,8 +603,10 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * spin:start, destroyed on spin:allLanded. The pin is co-stored so
    * _destroyPinOverlay always has it available even after the pin is
    * removed from `_pins` (e.g. during unpin()).
+   *
+   * @internal
    */
-  private _pinOverlays = new Map<string, { pin: CellPin; overlay: ReelSymbol }>();
+  _pinOverlays = new Map<string, { pin: CellPin; overlay: ReelSymbol }>();
 
   /**
    * MultiWays: target cell counts for the next AdjustPhase. Recorded by
@@ -695,7 +671,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
   /** @internal */ readonly _clock: ReelClock;
 
   /** The installed features' methods, which the feature stubs below call. */
-  private readonly _methods: Partial<FeatureMethods>;
+  /** @internal */ readonly _methods: Partial<FeatureMethods>;
 
   constructor(params: ReelSetParams) {
     super();
@@ -753,11 +729,10 @@ export class ReelSet<Id extends string = string> extends Container implements Di
         clearTargetShape: () => this.clearTargetShape(),
         boardTargets: () => this.getTargets(),
         multiwaysReelExtent: () => this._multiwaysReelExtent,
-        getPinsOnReel: (reelIndex) => this._pinsOnReel(reelIndex),
-        migratePinsForReel: (reelIndex, newCells) => this._migratePinsForReel(reelIndex, newCells),
-        refreshPinOverlaysForReel: (reelIndex) => this.refreshPinOverlaysForReel(reelIndex),
+        // A set holds pins only when the pins feature is installed.
+        refreshPinOverlaysForReel: (reelIndex) => this._methods.refreshPinOverlaysForReel?.(this, reelIndex),
         buildPinOverlayTweens: (reelIndex, targetCellMain) =>
-          this._buildPinOverlayTweens(reelIndex, targetCellMain),
+          this._methods.pinOverlayTweens?.(this, reelIndex, targetCellMain) ?? [],
       },
       this._clock,
     );
@@ -2611,48 +2586,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * for (let r = 0; r < 3; r++) reelSet.pin(2, r, 'wild', { turns: 'eval' })
    */
   pin(reel: number, cell: number, symbolId: Id, options?: CellPinOptions): CellPin {
-    this._assertNoNudgeInFlight('pin');
-    if (reel < 0 || reel >= this._reels.length) {
-      throw new Error(`pin(): reel ${reel} out of range [0, ${this._reels.length})`);
-    }
-    const target = this._reels[reel];
-    if (cell < 0 || cell >= target.visibleCells) {
-      throw new Error(`pin(): cell ${cell} out of range [0, ${target.visibleCells})`);
-    }
-    // At rest the pin goes on the board now, so a big symbol that cannot fit
-    // throws before the pin is recorded.
-    if (!this._spinController.isSpinning) this._assertCellsFit([{ reel, cell, id: symbolId }]);
-
-    const pin: CellPin = {
-      reel,
-      cell,
-      originCell: options?.originCell ?? cell,
-      migration: options?.migration ?? 'origin',
-      symbolId,
-      turns: options?.turns ?? 'permanent',
-      payload: options?.payload,
-    };
-
-    const key = pinKey(reel, cell);
-    // If we're replacing an existing pin, drop its overlay so a fresh one
-    // with the new symbolId can be created.
-    if (this._pins.has(key)) {
-      this._destroyPinOverlay(key);
-    }
-    this._pins.set(key, pin);
-
-    if (!this._spinController.isSpinning) {
-      // Reel is idle: apply the pin visually on the reel itself so
-      // `getVisibleSymbols()` matches what `pins` reports.
-      this._applyPinVisually(reel, cell, symbolId);
-    } else {
-      // Mid-spin: create an overlay so the pinned symbol is visible
-      // immediately even while the reel scrolls.
-      this._ensurePinOverlay(pin);
-    }
-
-    this._bus.emit('pin:placed', pin);
-    return pin;
+    return this._method('pin', 'pins')(this, reel, cell, symbolId, options);
   }
 
   /**
@@ -2660,12 +2594,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * no-op. Fires `pin:expired` with reason `'explicit'`.
    */
   unpin(reel: number, cell: number): void {
-    const key = pinKey(reel, cell);
-    const pin = this._pins.get(key);
-    if (!pin) return;
-    this._pins.delete(key);
-    this._destroyPinOverlay(key);
-    this._bus.emit('pin:expired', pin, 'explicit');
+    return this._method('unpin', 'pins')(this, reel, cell);
   }
 
   /**
@@ -2718,146 +2647,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     to: CellCoord,
     opts?: MovePinOptions,
   ): Promise<void> {
-    if (this._spinController.isSpinning) {
-      throw new Error('movePin(): cannot move pin while spinning');
-    }
-
-    const fromKey = pinKey(from.reel, from.cell);
-    const pin = this._pins.get(fromKey);
-    if (!pin) {
-      throw new Error(
-        `movePin(): no pin at (${from.reel}, ${from.cell})`,
-      );
-    }
-
-    // Validate `to` bounds (same rules as pin()).
-    if (to.reel < 0 || to.reel >= this._reels.length) {
-      throw new Error(
-        `movePin(): to reel ${to.reel} out of range [0, ${this._reels.length})`,
-      );
-    }
-    const toReel = this._reels[to.reel];
-    if (to.cell < 0 || to.cell >= toReel.visibleCells) {
-      throw new Error(
-        `movePin(): to cell ${to.cell} out of range [0, ${toReel.visibleCells})`,
-      );
-    }
-
-    // No-op self-move: still fire the event so callers can treat it uniformly.
-    if (from.reel === to.reel && from.cell === to.cell) {
-      this._bus.emit('pin:moved', pin, { reel: from.reel, cell: from.cell });
-      return;
-    }
-
-    const toKey = pinKey(to.reel, to.cell);
-    if (this._pins.has(toKey)) {
-      throw new Error(
-        `movePin(): a pin already exists at (${to.reel}, ${to.cell})`,
-      );
-    }
-
-    // Update pin state first (atomic). The map now reflects the new position
-    // immediately. any subsequent spin sees the pin at `to`.
-    this._pins.delete(fromKey);
-    const movedPin: CellPin = { ...pin, reel: to.reel, cell: to.cell, originCell: to.cell };
-    this._pins.set(toKey, movedPin);
-
-    // An overlay at the old cell (from a prior spin-interrupted state)
-    // is no longer accurate. drop it; the flight symbol takes over.
-    this._destroyPinOverlay(fromKey);
-
-    // Gather viewport-local coordinates for both cells. The flight symbol
-    // will be parented to `viewport.unmaskedContainer`, whose local space
-    // matches `maskedContainer` (both sit at (0,0) inside viewport). so
-    // `reel.container.x + symbol.view.x/y` gives us the right offset.
-    const fromReel = this._reels[from.reel];
-    // Viewport-space cell position from the single source of truth
-    // (`_pinOverlayCellMain`), so the flight symbol - parented to
-    // unmaskedContainer, i.e. viewport space - lands on the right cell for any
-    // nonzero container offset and regardless of the source cell's mask state.
-    // Reading `getSymbolAt(cell).view` directly would mis-place it: that is
-    // reel-local for masked symbols but container-baked for unmasked ones.
-    //
-    // Both ends go through the axis. `_pinOverlayCellMain` returns a TRAVEL-axis
-    // coordinate, which is `x` on a horizontal set, so assigning it to `.y`
-    // (and the reel's main offset to `.x`) sent the flight diagonally to a
-    // meaningless spot. Silent: both are numbers.
-    const fromPoint = fromReel.axis.toScreen(
-      fromReel.axis.getCross(fromReel.container),
-      this._pinOverlayCellMain(fromReel, from.cell, fromReel.motion.slotPitch),
-    );
-    const toPoint = toReel.axis.toScreen(
-      toReel.axis.getCross(toReel.container),
-      this._pinOverlayCellMain(toReel, to.cell, toReel.motion.slotPitch),
-    );
-
-    // Backfill the vacated cell with a filler. Takes effect immediately.
-    // the vacated cell visually swaps to the backfill while the flight
-    // symbol is still in motion.
-    const backfill =
-      opts?.backfill ?? this._frameBuilder.randomProvider.next('spinning', from.reel);
-    this._placeCellsAtRest([{ reel: from.reel, cell: from.cell, id: backfill }]);
-
-    // Spawn the flight symbol on the unmasked container so it renders above
-    // the reels and can cross column boundaries.
-    const flight = this._symbolFactory.acquire(pin.symbolId);
-    flight.resize(fromReel.symbolWidth, fromReel.symbolHeight);
-    flight.view.x = fromPoint.x;
-    flight.view.y = fromPoint.y;
-    this._viewport.unmaskedContainer.addChild(flight.view);
-
-    // onFlightCreated hook. fires after the flight symbol is in place but
-    // before the tween begins. This is where consumers switch a Spine
-    // symbol onto a `run` animation for the flight duration.
-    //
-    // A throw from the hook MUST NOT abort the move: the pin map is
-    // already updated and the tween needs to run for the flight symbol
-    // to reach its destination. leaking a flight symbol on the unmasked
-    // container is worse than a noisy console.error. Log so the bug is
-    // diagnosable instead of silently eaten.
-    try {
-      opts?.onFlightCreated?.(flight);
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      noticeError('pin-hook-threw', 'movePin onFlightCreated hook threw. continuing the flight to avoid leaking the flight symbol:', err);
-    }
-
-    const duration = (opts?.duration ?? 400) / 1000;
-    const easing = opts?.easing ?? 'power2.inOut';
-    await new Promise<void>((resolve) => {
-      this._reels[0].gsap.to(flight.view, {
-        x: toPoint.x,
-        y: toPoint.y,
-        duration,
-        ease: easing,
-        onComplete: () => resolve(),
-      });
-    });
-
-    // onFlightCompleted hook. fires before releasing the flight symbol,
-    // so consumers can return a Spine to `idle` or play a landing animation.
-    //
-    // A throw from the hook MUST NOT prevent the rest of the cleanup
-    // (apply the pin at destination, release the flight symbol to the
-    // pool). otherwise we leak a flight symbol AND leave the pin map
-    // out of sync with the reels. Log so the bug is diagnosable.
-    try {
-      opts?.onFlightCompleted?.(flight);
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      noticeError('pin-hook-threw', 'movePin onFlightCompleted hook threw. continuing cleanup:', err);
-    }
-
-    // Apply the pin visually at the destination cell.
-    this._placeCellsAtRest([{ reel: to.reel, cell: to.cell, id: pin.symbolId }]);
-
-    this._viewport.unmaskedContainer.removeChild(flight.view);
-    this._symbolFactory.release(flight);
-
-    this._bus.emit('pin:moved', movedPin, {
-      reel: from.reel,
-      cell: from.cell,
-    });
+    return this._method('movePin', 'pins')(this, from, to, opts);
   }
 
   // ─── Frame pipeline (strip generation) ────────────────────
@@ -2939,182 +2729,6 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     return grid.map(cloneColumnTarget);
   }
 
-  /** Pins on a given reel, in cell order. Used by AdjustPhase migration. */
-  private _pinsOnReel(reelIndex: number): CellPin[] {
-    const result: CellPin[] = [];
-    for (const pin of this._pins.values()) {
-      if (pin.reel === reelIndex) result.push(pin);
-    }
-    return result;
-  }
-
-  /**
-   * MultiWays: relocate pins on a reel for a new visible-cell count. The new
-   * cell is computed as `min(originCell, newCells - 1)`. clamped only when
-   * the origin no longer fits. Returns the migrated pins so AdjustPhase
-   * can build tween descriptors. Mutates the pins map in place.
-   *
-   * @internal
-   */
-  _migratePinsForReel(reelIndex: number, newCells: number): {
-    pin: CellPin;
-    fromCell: number;
-    toCell: number;
-    clamped: boolean;
-  }[] {
-    const migrations: {
-      pin: CellPin;
-      fromCell: number;
-      toCell: number;
-      clamped: boolean;
-    }[] = [];
-
-    // Process top-to-bottom so collision resolution is deterministic: the
-    // first (topmost) pin to claim a clamped cell keeps it.
-    const reelPins = this._pinsOnReel(reelIndex).sort((a, b) => a.cell - b.cell);
-
-    // Rows that will be occupied after migration. Seed with pins that stay put
-    // (a mover clamped onto one of these collides and is expired).
-    const occupied = new Set<number>();
-    const movers: {
-      pin: CellPin;
-      fromCell: number;
-      target: number;
-      clamped: boolean;
-      nextOriginCell: number;
-    }[] = [];
-
-    for (const pin of reelPins) {
-      const fromCell = pin.cell;
-
-      // Compute target cell based on migration policy.
-      //   'origin'  → clamp to min(originCell, newCells - 1). Restores on grow.
-      //   'frozen'  → stay at current cell if it fits, else clamp to last
-      //              visible cell AND update originCell so future grows
-      //              don't restore. "Lock at current position" semantics.
-      let target: number;
-      let clamped: boolean;
-      let nextOriginCell = pin.originCell;
-      if (pin.migration === 'frozen') {
-        if (fromCell < newCells) {
-          target = fromCell;
-          clamped = false;
-        } else {
-          target = newCells - 1;
-          clamped = true;
-          nextOriginCell = target; // freeze the new cell as the new "origin"
-        }
-      } else {
-        // 'origin' (default)
-        target = Math.min(pin.originCell, newCells - 1);
-        clamped = target !== pin.originCell;
-      }
-
-      if (target === fromCell && nextOriginCell === pin.originCell) {
-        occupied.add(fromCell); // stays put; claims its cell
-        continue;
-      }
-      movers.push({ pin, fromCell, target, clamped, nextOriginCell });
-    }
-
-    for (const { pin, fromCell, target, clamped, nextOriginCell } of movers) {
-      const fromKey = pinKey(pin.reel, fromCell);
-
-      if (occupied.has(target)) {
-        // Target cell already taken (by a stayer or an earlier mover). Expire
-        // this pin deterministically instead of overwriting the other pin in
-        // `_pins` and orphaning its overlay.
-        this._pins.delete(fromKey);
-        this._destroyPinOverlay(fromKey);
-        this._bus.emit('pin:expired', pin, 'collision');
-        continue;
-      }
-      occupied.add(target);
-
-      const toKey = pinKey(pin.reel, target);
-      this._pins.delete(fromKey);
-      const moved: CellPin = { ...pin, cell: target, originCell: nextOriginCell };
-      this._pins.set(toKey, moved);
-
-      // Keep overlay map keyed by the new cell.
-      const overlayEntry = this._pinOverlays.get(fromKey);
-      if (overlayEntry) {
-        this._pinOverlays.delete(fromKey);
-        this._pinOverlays.set(toKey, { pin: moved, overlay: overlayEntry.overlay });
-      }
-
-      migrations.push({ pin: moved, fromCell, toCell: target, clamped });
-      this._bus.emit('pin:migrated', moved, {
-        fromCell,
-        toCell: target,
-        clamped,
-        reelIndex,
-      });
-    }
-    return migrations;
-  }
-
-  /**
-   * The MAIN-axis (travel-axis) coordinate of a pin overlay sitting on cell
-   * `cell` of `reel`, given the cell pitch `slotPitch`. This is `y` on a
-   * vertical set and `x` on a horizontal one -- callers must route it through
-   * `axis.setMain` / `axis.toScreen`, never assign it to `.y` directly.
-   * Single source of truth for overlay placement;
-   * `axis.getMain(getSymbolAt(cell).view)` equals `cell * slotPitch` for a snapped reel
-   * (ReelMotion lays symbols at that pitch), so all overlay sites agree.
-   */
-  private _pinOverlayCellMain(reel: Reel, cell: number, slotPitch: number): number {
-    return reel.axis.getMain(reel.container) + cell * slotPitch;
-  }
-
-  /**
-   * Apply a pin to the idle reel's visible display immediately. Used when
-   * `pin()` is called while no spin is in flight. the grid updates right
-   * away so `getVisibleSymbols()` reflects the pin.
-   */
-  private _applyPinVisually(reel: number, cell: number, symbolId: string): void {
-    if (this._reels[reel].getVisibleSymbols()[cell] === symbolId) return; // already there
-    this._placeCellsAtRest([{ reel, cell, id: symbolId }]);
-  }
-
-  /**
-   * Put single cells on the board at rest (`pin()`, `movePin()`). The reels
-   * they touch are replayed through the big-symbol coordinator, so a block
-   * that shares a reel with an edited cell stays one block. A cell inside a
-   * block takes the block's place: the block goes, and the rest of its cells
-   * refill at random, so the cell shows its new symbol right away.
-   */
-  private _placeCellsAtRest(edits: readonly { reel: number; cell: number; id: string }[]): void {
-    this._assertCellsFit(edits);
-    const targets = this.getTargets();
-    const touched = new Set<number>();
-    for (const { reel, cell } of edits) {
-      touched.add(reel);
-      const { anchor, size } = this.getSymbolFootprint(reel, cell);
-      if (size.reels === 1 && size.cells === 1) continue;
-      for (let dx = 0; dx < size.reels; dx++) {
-        const target = targets[anchor.reel + dx];
-        if (!target) continue;
-        touched.add(anchor.reel + dx);
-        for (let dy = 0; dy < size.cells; dy++) clearTargetSlot(target, anchor.cell + dy);
-      }
-    }
-    for (const { reel, cell, id } of edits) {
-      setTargetSlot(targets[reel], cell, id);
-      // The cell's payload belonged to the symbol it had.
-      if (targets[reel].data) targets[reel].data[cell] = undefined;
-    }
-    const board = this._spinController.coordinateBoard(targets, (r) => this._reels[r].visibleCells, 'rest');
-    for (const r of touched) this._reels[r].placeSymbols(board[r]);
-  }
-
-  /** A big symbol placed on the board at rest has to fit, as in a landing. */
-  private _assertCellsFit(edits: readonly { reel: number; cell: number; id: string }[]): void {
-    const placed = this._reels.map((reel) => ({ visible: new Array<string>(reel.visibleCells) }));
-    for (const { reel, cell, id } of edits) setTargetSlot(placed[reel], cell, id);
-    this._spinController.coordinateBoard(placed, (r) => this._reels[r].visibleCells, 'land');
-  }
-
   /**
    * Fires on `spin:allLanded`. Destroys visual pin overlays (the actual reel
    * cells now show the pinned symbols via setResult overlay), then
@@ -3131,21 +2745,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     const refill = this._refilling;
     this._refilling = false;
     if (this._pins.size === 0 || this._expanding || refill) return;
-
-    const expired: CellPin[] = [];
-    for (const pin of this._pins.values()) {
-      if (typeof pin.turns === 'number') {
-        // turns is readonly on the public interface; the engine owns the
-        // mutation here. cast to the mutable internal representation.
-        (pin as { turns: number }).turns -= 1;
-        if (pin.turns <= 0) expired.push(pin);
-      }
-    }
-
-    for (const pin of expired) {
-      this._pins.delete(pinKey(pin.reel, pin.cell));
-      this._bus.emit('pin:expired', pin, 'turns' as PinExpireReason);
-    }
+    this._methods.pinsLanded?.(this);
   }
 
   /**
@@ -3158,56 +2758,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     // allowed again until setResult() flips this back.
     this._resultSetForCurrentSpin = false;
 
-    // 'eval' pins last until the next ROUND; an expansion step or a cascade
-    // refill continues one.
-    if (this._pins.size > 0 && !this._expanding && !this._refilling) {
-      const expired: CellPin[] = [];
-      for (const pin of this._pins.values()) {
-        if (pin.turns === 'eval') expired.push(pin);
-      }
-
-      for (const pin of expired) {
-        this._pins.delete(pinKey(pin.reel, pin.cell));
-        this._bus.emit('pin:expired', pin, 'eval' as PinExpireReason);
-      }
-    }
-
-    // Create overlays for all remaining pins. The overlay is what the player
-    // sees during the spin motion phase. the underlying reel cell scrolls
-    // normally but is visually covered.
-    for (const pin of this._pins.values()) {
-      this._ensurePinOverlay(pin);
-    }
-  }
-
-  /**
-   * Create an overlay ReelSymbol for a pin in the viewport's unmasked
-   * container. No-op if one already exists at that cell. Fires
-   * `pin:overlayCreated` after the overlay is positioned and added to the
-   * display list. that's the hook consumers use to drive animation state
-   * (e.g. setting a Spine track).
-   */
-  private _ensurePinOverlay(pin: CellPin): void {
-    const key = pinKey(pin.reel, pin.cell);
-    if (this._pinOverlays.has(key)) return;
-
-    const reel = this._reels[pin.reel];
-    const overlay = this._symbolFactory.acquire(pin.symbolId);
-    overlay.resize(reel.symbolWidth, reel.symbolHeight);
-    // Viewport.unmaskedContainer sits at (0,0) inside the viewport. same
-    // local space as maskedContainer. The reel's cross coordinate lives on
-    // its container; the symbol view's main coordinate is reel-local, and
-    // jagged layouts add the reel's mainOffset so overlays line up with the
-    // actual cell.
-    reel.axis.setCross(overlay.view, reel.axis.getCross(reel.container));
-    reel.axis.setMain(
-      overlay.view,
-      this._pinOverlayCellMain(reel, pin.cell, reel.motion.slotPitch),
-    );
-    overlay.view.zIndex = ReelSet.PIN_OVERLAY_Z_INDEX;
-    this._viewport.unmaskedContainer.addChild(overlay.view);
-    this._pinOverlays.set(key, { pin, overlay });
-    this._bus.emit('pin:overlayCreated', pin, overlay);
+    if (this._pins.size > 0) this._methods.pinsSpinStart?.(this);
   }
 
   /**
@@ -3223,50 +2774,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * No-op for reels with no active pin overlays.
    */
   refreshPinOverlaysForReel(reelIndex: number): void {
-    const reel = this._reels[reelIndex];
-    for (const [, entry] of this._pinOverlays) {
-      if (entry.pin.reel !== reelIndex) continue;
-      const { pin, overlay } = entry;
-      overlay.resize(reel.symbolWidth, reel.symbolHeight);
-      reel.axis.setCross(overlay.view, reel.axis.getCross(reel.container));
-      reel.axis.setMain(
-        overlay.view,
-        this._pinOverlayCellMain(reel, pin.cell, reel.motion.slotPitch),
-      );
-    }
-  }
-
-  /**
-   * Internal: build AdjustPhase pin-overlay tween descriptors for a reel.
-   * Captures the overlays' CURRENT on-screen main coordinate + size as the tween's
-   * `from` state, then computes the post-reshape `to` state from the
-   * pin's already-migrated cell + the upcoming cell height. Called BEFORE
-   * AdjustPhase commits the reshape, so the snapshot reflects what the
-   * player actually sees.
-   */
-  private _buildPinOverlayTweens(
-    reelIndex: number,
-    targetCellMain: number,
-  ): import('../spin/phases/AdjustPhase.js').PinOverlayTween[] {
-    const reel = this._reels[reelIndex];
-    const out: import('../spin/phases/AdjustPhase.js').PinOverlayTween[] = [];
-    // The reel's OWN main gap, not symbolGap.y: under horizontal the strip
-    // is spaced by the X gap (ADR 016 section 6.6).
-    const newSlot = targetCellMain + reel.mainGap;
-    for (const [, entry] of this._pinOverlays) {
-      if (entry.pin.reel !== reelIndex) continue;
-      const { pin, overlay } = entry;
-      out.push({
-        symbol: overlay,
-        cellCross: reel.cellCross,
-        oldCellMain: reel.cellMain,
-        newCellMain: targetCellMain,
-        fromMain: reel.axis.getMain(overlay.view),
-        toMain: this._pinOverlayCellMain(reel, pin.cell, newSlot),
-        cross: reel.axis.getCross(reel.container),
-      });
-    }
-    return out;
+    return this._method('refreshPinOverlaysForReel', 'pins')(this, reelIndex);
   }
 
   /**
@@ -3275,7 +2783,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * consumers can stop animations / remove listeners on a still-valid
    * instance.
    */
-  private _destroyPinOverlay(key: string): void {
+  /** @internal */
+  _destroyPinOverlay(key: string): void {
     const entry = this._pinOverlays.get(key);
     if (!entry) return;
     const { pin, overlay } = entry;
@@ -3285,8 +2794,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     this._pinOverlays.delete(key);
   }
 
-  /** Destroy every active pin overlay. Called on spin land and on destroy. */
-  private _destroyAllPinOverlays(): void {
+  /** @internal Destroy every active pin overlay. Called on spin land and on destroy. */
+  _destroyAllPinOverlays(): void {
     const keys = [...this._pinOverlays.keys()];
     for (const key of keys) this._destroyPinOverlay(key);
   }

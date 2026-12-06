@@ -27,6 +27,8 @@ import type { ReelAxis } from './ReelAxis.js';
 import type { ReelCurve, ReelCurveInput } from './ReelCurve.js';
 import type { ReelWarp } from './ReelWarp.js';
 import type { PerspectiveFactory } from '../symbols/PerspectiveCell.js';
+import type { CellCoord, CellPin, CellPinOptions, MovePinOptions } from '../pins/CellPin.js';
+import type { PinOverlayTween } from '../spin/phases/AdjustPhase.js';
 import type { ReelDriveConfig, ReelDriveState, ResolvedDriveConfig } from './ReelDrive.js';
 
 /**
@@ -68,6 +70,20 @@ export interface FeatureMethods {
 
   // multiways
   setShape(set: ReelSet, cellsPerReel: number[]): void;
+
+  // pins
+  pin(set: ReelSet, reel: number, cell: number, symbolId: string, options?: CellPinOptions): CellPin;
+  unpin(set: ReelSet, reel: number, cell: number): void;
+  movePin(set: ReelSet, from: CellCoord, to: CellCoord, opts?: MovePinOptions): Promise<void>;
+  refreshPinOverlaysForReel(set: ReelSet, reelIndex: number): void;
+  migratePins(
+    set: ReelSet,
+    reelIndex: number,
+    newCells: number,
+  ): { pin: CellPin; fromCell: number; toCell: number; clamped: boolean }[];
+  pinOverlayTweens(set: ReelSet, reelIndex: number, targetCellMain: number): PinOverlayTween[];
+  pinsSpinStart(set: ReelSet): void;
+  pinsLanded(set: ReelSet): void;
 
   // swap, promote
   swapSymbols(set: ReelSet, swaps: ReadonlyArray<SymbolSwap>, opts?: SwapSymbolsOptions): Promise<void>;
