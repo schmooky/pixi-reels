@@ -23,7 +23,7 @@ import { DEFAULTS } from '../config/defaults.js';
 import { SpeedPresets } from '../config/SpeedPresets.js';
 import { ReelSet, DEFAULT_SPIN_TIMEOUT_MS, type ReelSetParams, type ReelFactory } from './ReelSet.js';
 import { Reel, type ReelConfig } from './Reel.js';
-import { assertDriveConfig, type ReelDriveConfig } from './ReelDrive.js';
+import type { ReelDriveConfig } from './ReelDrive.js';
 import { reelAxis, type Orientation, type Direction } from './ReelAxis.js';
 import type { ReelCurveConfig, ReelCurveInput, CurveFocus, CurveMode } from './ReelCurve.js';
 import { CURVE_FOCUS_WEIGHT } from './ReelCurve.js';
@@ -47,11 +47,9 @@ import {
   assertNoV1Value,
   renamedMessage,
 } from '../config/v1Renames.js';
-import type { TumbleConfig, ResolvedTumbleConfig } from '../cascade/TumbleConfig.js';
-import { resolveTumbleConfig } from '../cascade/TumbleConfig.js';
-import { CascadeFallPhase } from '../spin/phases/CascadeFallPhase.js';
-import { CascadePlacePhase } from '../spin/phases/CascadePlacePhase.js';
-import { CascadeDropInPhase } from '../spin/phases/CascadeDropInPhase.js';
+import type { TumbleConfig } from '../cascade/TumbleConfig.js';
+import { missingFeature } from './features.js';
+import type { FeatureMethods, ReelSetFeature } from './features.js';
 import { AdjustPhase } from '../spin/phases/AdjustPhase.js';
 import { coordinateBigSymbols } from '../spin/bigSymbolBlocks.js';
 import { noticeInfo, noticeWarnOnce } from '../utils/notify.js';
@@ -108,7 +106,10 @@ export class ReelSetBuilder<Id extends string = string> {
   private _middlewares: FrameMiddleware[] = [];
   private _initialFrame?: ColumnTarget[];
   private _symbolDataOverrides: Record<string, Partial<SymbolData>> = {};
-  private _tumbleConfig?: ResolvedTumbleConfig;
+  /** The `.tumble(...)` config, `{}` for a bare `.tumble()`. The cascade feature resolves it. */
+  private _tumble?: TumbleConfig;
+  /** Installed features by name, in `use()` order. */
+  private _features = new Map<string, ReelSetFeature>();
   private _defaultSpinMode: 'standard' | 'cascade' = 'standard';
   /** Per-reel static cell counts (jagged shapes like 3-5-5-5-3). */
   private _visibleCellsPerReel?: number[];
@@ -531,6 +532,8 @@ export class ReelSetBuilder<Id extends string = string> {
    * 80, so an absolute bound tuned for Normal makes SuperTurbo take 53 frames
    * to reach speed instead of 20, i.e. a turbo that starts SLOWER than normal.
    *
+   * `motionModel('drive')` needs the `drive` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * builder.motionModel('drive', { accelFrames: 20, decelFrames: 34, jerkFrames: 260 })
    *
@@ -557,8 +560,9 @@ export class ReelSetBuilder<Id extends string = string> {
     // Validate the SHAPE now rather than at first tick, so a bad number names
     // the builder call that produced it instead of surfacing as a motionless
     // reel. The relative form's actual bounds are resolved per spin, against
-    // whichever profile is active.
-    assertDriveConfig(config);
+    // whichever profile is active. Without the drive feature installed yet,
+    // build() checks it (or names the missing feature).
+    this._features.get('drive')?.methods?.assertDrive?.(config);
     this._drive = config;
     return this;
   }
@@ -892,6 +896,26 @@ export class ReelSetBuilder<Id extends string = string> {
   }
 
   /**
+   * Install optional features. `ReelSetBuilder` from `pixi-reels` installs
+   * all of them already; one from `pixi-reels/core` installs none, so a game
+   * pays only for the mechanics it uses:
+   *
+   * ```ts
+   * import { ReelSetBuilder } from 'pixi-reels/core';
+   * import { cascade } from 'pixi-reels/cascade';
+   *
+   * new ReelSetBuilder().use(cascade).tumble({ fall, dropIn });
+   * ```
+   *
+   * Installing a feature twice is harmless. A method or builder option whose
+   * feature is missing throws and names the import.
+   */
+  use(...features: ReelSetFeature[]): this {
+    for (const feature of features) this._features.set(feature.name, feature);
+    return this;
+  }
+
+  /**
    * Override default phases.
    *
    * Configurators are DEFERRED to `build()` and run after the built-in
@@ -966,6 +990,8 @@ export class ReelSetBuilder<Id extends string = string> {
    * `registerFactory` and the extra constructor args, which
    * `resolveTumbleConfig(config)` produces.
    *
+   * `.tumble()` needs the `cascade` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * builder.tumble({
    *   fall:   { duration: 300, ease: 'sine.in',    cellStagger: 60 },
@@ -994,7 +1020,7 @@ export class ReelSetBuilder<Id extends string = string> {
     if (handover !== undefined && handover !== 'board' && handover !== 'reel') {
       throw new Error(`tumble({ handover }): expected 'board' or 'reel', got ${String(handover)}.`);
     }
-    this._tumbleConfig = resolveTumbleConfig(config);
+    this._tumble = config ?? {};
     this._defaultSpinMode = 'cascade';
     return this;
   }
@@ -1034,6 +1060,7 @@ export class ReelSetBuilder<Id extends string = string> {
   /** Build the ReelSet. Validates configuration and assembles all internal objects. */
   build(): ReelSet<Id> {
     this._validate();
+    if (this._tumble && !this._features.has('cascade')) throw missingFeature('tumble()', 'cascade');
 
     if (this._directionPerReel && this._directionPerReel.length !== this._reelCount) {
       throw new Error(
@@ -1189,20 +1216,19 @@ export class ReelSetBuilder<Id extends string = string> {
       frameBuilder.use(mw);
     }
 
-    // Wire the three tumble cascade phases under their named keys. These are
-    // DEFAULTS: the deferred `.phases(...)` configurators run after this block
-    // and can replace any of them, from anywhere in the builder chain. The
-    // default spin mode flips to 'cascade' when `.tumble()` ran.
-    if (this._tumbleConfig) {
-      const fall = this._tumbleConfig.fall;
-      const drop = this._tumbleConfig.dropIn;
-      // Gravity stays UNRESOLVED here: `'auto'` has to be read against each
-      // reel's own axis, and `directionPerReel` lets those differ inside one
-      // set. The phases resolve it per reel at run time.
-      const gravity = this._tumbleConfig.gravity;
-      this._phaseFactory.registerFactory('cascade:fall', (reel, speed) => new CascadeFallPhase(reel, speed, fall, gravity));
-      this._phaseFactory.registerFactory('cascade:place', (reel, speed) => new CascadePlacePhase(reel, speed, gravity));
-      this._phaseFactory.registerFactory('cascade:dropIn', (reel, speed) => new CascadeDropInPhase(reel, speed, drop, gravity));
+    // Features register their default phases (the cascade feature wires the
+    // three tumble phases when `.tumble()` ran). The deferred `.phases(...)`
+    // configurators run after this and can replace any of them, from anywhere
+    // in the builder chain. Their methods go into one object the set and
+    // every reel share.
+    const methods: Partial<FeatureMethods> = {};
+    for (const feature of this._features.values()) {
+      feature.build?.({ phaseFactory: this._phaseFactory, tumble: this._tumble });
+      Object.assign(methods, feature.methods);
+    }
+    if (this._drive) {
+      if (!methods.assertDrive) throw missingFeature("motionModel('drive')", 'drive');
+      methods.assertDrive(this._drive);
     }
 
     // MultiWays: wire AdjustPhase. Stay out of non-MultiWays chains entirely
@@ -1414,6 +1440,7 @@ export class ReelSetBuilder<Id extends string = string> {
         reelStacking,
         gsap: gsapInstance,
         clock,
+        methods,
       };
 
       const reel = new Reel(reelConfig, symbolFactory, randomProvider, viewport);
@@ -1509,7 +1536,8 @@ export class ReelSetBuilder<Id extends string = string> {
       spinningMode: this._spinningMode,
       defaultSpinMode: this._defaultSpinMode,
       skipMode: this._skipMode,
-      tumbleHandover: this._tumbleConfig?.handover ?? 'board',
+      tumbleHandover: this._tumble?.handover ?? 'board',
+      methods,
       clock,
       spinTimeout: this._spinTimeout,
     };

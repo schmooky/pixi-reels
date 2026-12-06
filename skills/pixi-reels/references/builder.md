@@ -39,6 +39,31 @@ https://pixi-reels.schmooky.dev/reference/api-builder/
 | `.gsap(instance)` | when the app and engine resolve different gsap copies |
 | `.poolCapacity(n)` | cap symbol pool size on very large grids |
 | `.motionModel('tween' \| 'drive', config?)` | how the strip moves |
+| `.use(...features)` | install optional mechanics on the `pixi-reels/core` builder (below) |
+
+## Smaller bundles: `pixi-reels/core`
+
+`ReelSetBuilder` from `pixi-reels` installs every optional mechanic, so most code never needs
+this. `pixi-reels/core` exports the same things with a builder that installs none; add the ones
+the game calls:
+
+```ts
+import { ReelSetBuilder } from 'pixi-reels/core';
+import { cascade } from 'pixi-reels/cascade';
+
+new ReelSetBuilder().use(cascade).tumble({ fall, dropIn }) // ...
+```
+
+| Entry | Needed for |
+|---|---|
+| `pixi-reels/cascade` | `.tumble()`, cascade spins, `refill`, `destroySymbols`, `runCascade` |
+| `pixi-reels/grow` | `addReels`, `removeReels`, `addRows`, `removeRows`, `setColumn`, `splitSymbol`, `resetColumns`, `expand` |
+| `pixi-reels/layout` | `resize`, `restore` |
+| `pixi-reels/nudge` | `reelSet.nudge`, `reel.nudge` |
+| `pixi-reels/drive` | `.motionModel('drive', config)` |
+
+A missing feature's method throws and names the import; a missing feature's builder option
+throws at `build()`.
 
 ## Speed profiles
 

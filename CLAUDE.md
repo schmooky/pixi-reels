@@ -275,7 +275,8 @@ debugOverlay(reelSet, { layers: 'all', live: true, ticker: app.ticker });
 ### Core engine (`packages/pixi-reels/src/`)
 | Directory | Purpose |
 |-----------|---------|
-| `core/` | ReelSet, ReelSetBuilder, Reel, ReelViewport, ReelMotion, StopSequencer, ReelSetLink (several sets, one round) |
+| `core/` | ReelSet, ReelSetBuilder, Reel, ReelViewport, ReelMotion, StopSequencer, ReelSetLink (several sets, one round); `features.ts` (the `use()` contract) and `index.ts`, the `pixi-reels/core` entry: everything, with a builder that installs no feature |
+| `cascade/`, `grow/`, `layout/`, `nudge/`, `drive/` | Optional features, one `pixi-reels/<name>` entry each ([ADR 025](docs/adr/025-feature-subpaths.md)). `feature.ts` holds the moved method bodies as functions taking the set; `ReelSet` / `Reel` keep typed stubs that call them, and throw naming the import when the feature is missing. `allFeatures.ts` is the root builder, which installs all of them |
 | `config/` | Type definitions, SpeedPresets, default values |
 | `symbols/` | ReelSymbol (abstract), SpriteSymbol, AnimatedSpriteSymbol, SpineSymbol, SymbolRegistry, SymbolFactory |
 | `spin/` | SpinController |

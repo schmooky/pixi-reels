@@ -1,6 +1,34 @@
 {
-  "pixi-reels": {
-    "raw": 125717,
-    "gz": 35406
+  "core": {
+    "raw": 158191,
+    "gz": 46541
+  },
+  "root": {
+    "raw": 202478,
+    "gz": 59945
+  },
+  "core + cascade": {
+    "raw": 175904,
+    "gz": 51347
+  },
+  "core + drive": {
+    "raw": 160543,
+    "gz": 47397
+  },
+  "core + grow": {
+    "raw": 173493,
+    "gz": 51540
+  },
+  "core + layout": {
+    "raw": 164213,
+    "gz": 48724
+  },
+  "core + nudge": {
+    "raw": 163985,
+    "gz": 48450
+  },
+  "everything": {
+    "raw": 266428,
+    "gz": 79205
   }
 }

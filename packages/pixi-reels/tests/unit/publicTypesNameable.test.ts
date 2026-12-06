@@ -5,6 +5,12 @@ import { dirname, join, resolve } from 'node:path';
 
 const SRC = resolve(dirname(fileURLToPath(import.meta.url)), '../../src').replace(/\\/g, '/');
 const INDEX = `${SRC}/index.ts`;
+/**
+ * The other entry whose exports a consumer can name a type from. The root
+ * `ReelSetBuilder` extends the `pixi-reels/core` one, which only that entry
+ * exports under the name.
+ */
+const CORE_INDEX = `${SRC}/core/index.ts`;
 
 /**
  * If a type appears in the signature of something `index.ts` exports on
@@ -66,6 +72,8 @@ function isHidden(node: ts.Node): boolean {
   const name = (node as { name?: ts.Node }).name;
   if (name && ts.isPrivateIdentifier(name)) return true;
   if (name && ts.isIdentifier(name) && name.text.startsWith('_')) return true;
+  // `stripInternal` drops an `@internal` member from the published types.
+  if (ts.getJSDocTags(node).some((tag) => tag.tagName.text === 'internal')) return true;
   return false;
 }
 
@@ -110,7 +118,10 @@ describe('public type surface', () => {
     s.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(s) : s;
 
   const exported = checker.getExportsOfModule(indexSymbol).map(resolveAlias);
-  const exportedSymbols = new Set(exported);
+  const coreFile = program.getSourceFile(CORE_INDEX);
+  const coreSymbol = coreFile && checker.getSymbolAtLocation(coreFile);
+  if (!coreSymbol) throw new Error(`publicTypesNameable: ${CORE_INDEX} is not a module in the program`);
+  const exportedSymbols = new Set([...exported, ...checker.getExportsOfModule(coreSymbol).map(resolveAlias)]);
 
   // `export type RunCascadeResult = RunCascadeResultBase` re-publishes a type
   // under a second symbol. The name IS writable by a consumer, so match on the

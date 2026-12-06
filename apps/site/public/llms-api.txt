@@ -215,6 +215,7 @@
 - [ReelLandingContext](https://pixi-reels.schmooky.dev/api/interfaces/index.ReelLandingContext/)
 - [ReelMaskRect](https://pixi-reels.schmooky.dev/api/interfaces/index.ReelMaskRect/)
 - [ReelSetEvents](https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSetEvents/)
+- [ReelSetFeature](https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSetFeature/)
 - [ReelSetLinkOptions](https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSetLinkOptions/)
 - [ReelSoundsHandle](https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSoundsHandle/)
 - [RefillOptions](https://pixi-reels.schmooky.dev/api/interfaces/index.RefillOptions/)

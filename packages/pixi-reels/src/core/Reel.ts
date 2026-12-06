@@ -25,14 +25,9 @@ import { StandardMode } from '../spin/modes/StandardMode.js';
 import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
 import { ReelClock } from '../utils/ReelClock.js';
 import { noticeError } from '../utils/notify.js';
-import {
-  isRelativeDriveConfig,
-  resolveDriveConfig,
-  stepDrive,
-  type ReelDriveConfig,
-  type ReelDriveState,
-  type ResolvedDriveConfig,
-} from './ReelDrive.js';
+import { missingFeature, requireMethod } from './features.js';
+import type { FeatureMethods } from './features.js';
+import type { ReelDriveConfig, ReelDriveState, ResolvedDriveConfig } from './ReelDrive.js';
 
 /**
  * Upper bound (ms) on a single `update()` delta. Matches Pixi's default
@@ -133,8 +128,11 @@ export interface NudgeOptions {
  * Internal placeholder for OCCUPIED cells inside a big-symbol block. Has
  * no animation, no rendering. its view is invisible. Not registered in
  * `SymbolFactory`; allocated directly by `Reel` and disposed with it.
+ * Exported for the nudge feature, which has to step over it.
+ *
+ * @internal
  */
-class OccupiedStub extends ReelSymbol {
+export class OccupiedStub extends ReelSymbol {
   protected onActivate(): void { this.view.alpha = 0; this.view.visible = false; }
   protected onDeactivate(): void {}
   async playWin(): Promise<void> {}
@@ -193,6 +191,12 @@ export interface ReelConfig {
    * without one gets a clock of its own.
    */
   clock?: ReelClock;
+  /**
+   * The installed features' methods, shared with the set. See `ReelSetBuilder.use()`.
+   *
+   * @internal
+   */
+  methods?: Partial<FeatureMethods>;
   /**
    * Render order of cells within the reel. Default `'ascending'`. the cell
    * at the larger main coordinate draws in front.
@@ -282,6 +286,8 @@ export class Reel implements Disposable {
    * for the life of the session.
    */
   private readonly _driveState: ReelDriveState = { speed: 0, accel: 0 };
+  /** The drive feature's integrator, set with the drive. */
+  private _stepDrive: FeatureMethods['stepDrive'] | null = null;
   /** Full spin speed of the active profile, px/frame. Set by the controller. */
   private _referenceSpeed = 0;
 
@@ -305,7 +311,7 @@ export class Reel implements Disposable {
    * field. Consumers drive landing through `setResult()` / `slamStop()`.
    */
   public readonly stopSequencer: StopSequencer;
-  private readonly _axis: ReelAxis;
+  /** @internal */ readonly _axis: ReelAxis;
   /** Cylinder curvature, or `undefined` when this reel is flat. */
   private _curve?: ReelCurve;
   /** Reel-local cross coordinate the curve converges on. `null` = own centre. */
@@ -328,22 +334,24 @@ export class Reel implements Disposable {
   private _cellCross: number;
 
   private _symbolFactory: SymbolFactory;
-  private _randomProvider: RandomSymbolProvider;
+  /** @internal */ _randomProvider: RandomSymbolProvider;
   private _viewport: ReelViewport;
-  private _symbolsData: Record<string, SymbolData>;
-  private _visibleCells: number;
-  private _bufferStart: number;
+  /** @internal */ _symbolsData: Record<string, SymbolData>;
+  /** @internal */ _visibleCells: number;
+  /** @internal */ _bufferStart: number;
   private _mainOffset: number;
-  private readonly _gsap: Gsap;
-  private readonly _clock: ReelClock;
+  /** @internal */ readonly _gsap: Gsap;
+  /** @internal */ readonly _clock: ReelClock;
+  /** The installed features' methods, which `nudge()` calls. */
+  private readonly _methods: Partial<FeatureMethods>;
   private _cellStacking: Stacking;
   private _reelStacking: Stacking;
   private _extent: number;
   private _spinCellSize: number;
   private _symbolGapY: number;
   private _symbolGapX: number;
-  private _isDestroyed = false;
-  private _isStopping = false;
+  /** @internal */ _isDestroyed = false;
+  /** @internal */ _isStopping = false;
 
   /**
    * True between `notifySpinStart()` and `notifySpinEnd()`. While set,
@@ -373,7 +381,7 @@ export class Reel implements Disposable {
    * goes back to the pool when its animation ends, or on `destroy()`.
    */
   private readonly _flights = new Set<{ symbols: ReelSymbol[]; animation: gsap.core.Animation }>();
-  private _isNudging = false;
+  /** @internal */ _isNudging = false;
   /**
    * Symbol-id queue consulted by `_onSymbolWrapped` during a nudge. Each
    * wrap pulls one id from the front; when empty (or `null`), the wrap
@@ -381,7 +389,7 @@ export class Reel implements Disposable {
    *
    * Populated by `nudge()` and cleared once the tween completes.
    */
-  private _nudgeQueue: string[] | null = null;
+  /** @internal */ _nudgeQueue: string[] | null = null;
   /**
    * The rest of a tall block the random feed is streaming in, one id per
    * coming wrap. A `'strip'` draw that returns a tall block is placed as
@@ -404,14 +412,14 @@ export class Reel implements Disposable {
    * and `skipNudge()` can `kill()` it cleanly; cleared in `onComplete` and
    * on cancellation. `null` between nudges.
    */
-  private _nudgeTween: ReturnType<Gsap['to']> | null = null;
+  /** @internal */ _nudgeTween: ReturnType<Gsap['to']> | null = null;
   /**
    * Rejection function for the in-flight nudge's promise. Called by
    * `destroy()` and `signal.abort()` so consumers `await`-ing the nudge
    * see a deterministic error instead of a hung promise. Cleared on
    * `onComplete`. `null` between nudges.
    */
-  private _nudgeReject: ((err: Error) => void) | null = null;
+  /** @internal */ _nudgeReject: ((err: Error) => void) | null = null;
   /**
    * Internal stub instances reused for OCCUPIED cells inside a big-symbol
    * block. Allocated on demand (one per concurrent OCCUPIED cell on this
@@ -428,7 +436,7 @@ export class Reel implements Disposable {
    * normal cell, or `{ anchorCell }` for a cell occupied by another cell's
    * anchor.
    */
-  private _occupancy: Array<{ anchorCell: number } | null> = [];
+  /** @internal */ _occupancy: Array<{ anchorCell: number } | null> = [];
   /**
    * Optional resolver for cross-reel OCCUPIED cells. Set by `ReelSet` so
    * `getVisibleSymbols()` returns the anchor's id even when the anchor
@@ -455,6 +463,7 @@ export class Reel implements Disposable {
     this._mainOffset = config.mainOffset ?? 0;
     this._gsap = config.gsap ?? DEFAULT_GSAP;
     this._clock = config.clock ?? new ReelClock(this._gsap);
+    this._methods = config.methods ?? {};
     this._cellStacking = config.cellStacking ?? 'ascending';
     this._reelStacking = config.reelStacking ?? 'ascending';
     this._symbolGapY = config.symbolGapY;
@@ -795,10 +804,11 @@ export class Reel implements Disposable {
     // parked (at rest, no target, no residual acceleration) has nothing to
     // integrate, and stepping it anyway is pure per-frame work for every reel
     // in every idle set.
-    if (this._drive && !(this.speed === 0 && this._targetSpeed === 0 && this._driveState.accel === 0)) {
+    const step = this._stepDrive;
+    if (this._drive && step && !(this.speed === 0 && this._targetSpeed === 0 && this._driveState.accel === 0)) {
       const state = this._driveState;
       state.speed = this.speed;
-      stepDrive(state, this._targetSpeed, this._drive, dt);
+      step(state, this._targetSpeed, this._drive, dt);
       this.speed = state.speed;
     }
 
@@ -838,6 +848,8 @@ export class Reel implements Disposable {
    * @internal
    */
   installDrive(config: ReelDriveConfig): void {
+    if (!this._methods.stepDrive) throw missingFeature("motionModel('drive')", 'drive');
+    this._stepDrive = this._methods.stepDrive;
     this._driveConfig = config;
     this._resolveDrive();
   }
@@ -854,12 +866,11 @@ export class Reel implements Disposable {
   private _resolveDrive(): void {
     const config = this._driveConfig;
     if (!config) return;
-    if (isRelativeDriveConfig(config) && this._referenceSpeed <= 0) {
-      // No profile yet. `hasDrive` still reports true, so phases keep taking
-      // the drive path; the bounds land the moment a spin sets a reference.
-      return;
-    }
-    this._drive = resolveDriveConfig(config, this._referenceSpeed);
+    const resolve = requireMethod(this._methods, 'resolveDrive', 'drive', 'reel');
+    // `null`: no profile yet. `hasDrive` still reports true, so phases keep
+    // taking the drive path; the bounds land the moment a spin sets a reference.
+    const resolved = resolve(config, this._referenceSpeed);
+    if (resolved) this._drive = resolved;
   }
 
   /** True when this reel integrates toward a target instead of being tweened. */
@@ -1449,6 +1460,8 @@ export class Reel implements Disposable {
    * Rejects with an `AbortError` if `options.signal` aborts mid-tween or
    * if the reel is destroyed before the tween completes.
    *
+   * Needs the `nudge` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @param onPrepared Internal hook fired once pre-placement + grid snap
    *   are done but before the tween starts. `ReelSet.nudge` uses this to
    *   emit `nudge:start` after the strip has been mutated, so listeners
@@ -1458,316 +1471,7 @@ export class Reel implements Disposable {
     options: NudgeOptions,
     onPrepared?: () => void,
   ): Promise<{ symbols: string[] }> {
-    if (this._isDestroyed) {
-      throw new Error('nudge: reel has been destroyed.');
-    }
-    if (this.speed !== 0 || this._isStopping || this._isNudging) {
-      throw new Error(
-        `nudge: cannot nudge a reel in motion (speed=${this.speed}, isStopping=${this._isStopping}, isNudging=${this._isNudging}). ` +
-        `Wait for the spin or previous nudge to land first.`,
-      );
-    }
-    const { distance, direction, incoming, signal } = options;
-    if (!Number.isInteger(distance) || distance < 1) {
-      throw new Error(`nudge: distance must be a positive integer, got ${distance}.`);
-    }
-    const total = this.symbols.length;
-    if (distance >= total) {
-      throw new Error(
-        `nudge: distance ${distance} must be strictly less than total strip capacity ` +
-        `(bufferStart + visibleCells + bufferEnd = ${total}). At distance = total the strip ` +
-        `rotates fully and pre-placed buffer entries would be silently dropped.`,
-      );
-    }
-    if (direction !== 'forward' && direction !== 'reverse') {
-      throw new Error(
-        `nudge: direction must be 'forward' or 'reverse', got ${String(direction)}.`,
-      );
-    }
-    if (!Array.isArray(incoming) || incoming.length !== distance) {
-      throw new Error(
-        `nudge: incoming must be an array of exactly ${distance} symbol id(s), got length ${incoming?.length}.`,
-      );
-    }
-    // `direction` is relative to the reel's own travel, so a signed travel
-    // request is all `motion.advance` needs. it applies the polarity itself.
-    const travelSign = direction === 'forward' ? 1 : -1;
-    // Which array end new symbols arrive at. `advance` rotates toward the
-    // array start when `polarity * delta > 0`, so a reverse-polarity reel
-    // nudging 'forward' feeds from the opposite edge to a forward one.
-    const wrapsIntoStart = travelSign * this._axis.polarity > 0;
-    for (const id of incoming) {
-      if (!Object.prototype.hasOwnProperty.call(this._symbolsData, id)) {
-        throw new Error(`nudge: incoming symbol '${id}' is not registered. Register it via builder.symbols(...).`);
-      }
-      const meta = this._symbolsData[id];
-      if (meta?.size && (meta.size.reels > 1 || meta.size.cells > 1)) {
-        throw new Error(
-          `nudge: incoming symbol '${id}' is a big symbol (${meta.size.reels}x${meta.size.cells}). ` +
-          `Big symbols are not supported as incoming items (they need an anchor + OCCUPIED ` +
-          `coordinator). Pre-existing big symbols on the strip CAN be nudged through.`,
-        );
-      }
-    }
-
-    // Scan the ENTIRE strip (not just visible) for big-symbol anchors.
-    // A block survives the rotation iff none of its cells crosses the wrap
-    // boundary during the `distance` advance ticks:
-    //   - down: anchor + h - 1 + distance < total
-    //     (the block's bottommost cell stays on the strip; it may land
-    //     in bufferEnd. rendered half-clipped by the mask, which is
-    //     fine: `_finalizeFrame` sizes anchors that extend past visible
-    //     in either direction.)
-    //   - up:   anchor - distance >= 0
-    //     (the anchor stays on the strip; it may land in bufferStart.
-    //     rendered correctly because `_finalizeFrame` scans bufferStart
-    //     anchors too and sizes them to the full block.)
-    //
-    // Cross-reel blocks (w > 1) can never be nudged on a single reel.
-    // the other-reel cells stay put and the block splits visually + logically.
-    for (let i = 0; i < total; i++) {
-      const sym = this.symbols[i];
-      if (sym instanceof OccupiedStub) continue;
-      const meta = this._symbolsData[sym.symbolId];
-      if (!meta?.size) continue;
-      const { reels: w, cells: h } = meta.size;
-      if (w === 1 && h === 1) continue;
-      if (w > 1) {
-        throw new Error(
-          `nudge: reel ${this.reelIndex} carries cross-reel big symbol '${sym.symbolId}' ` +
-          `(${w}x${h}) at strip[${i}]. Cross-reel blocks can't be nudged from a single ` +
-          `reel. the other-reel cells would stay put and split the block.`,
-        );
-      }
-      if (h > 1) {
-        const survives = wrapsIntoStart
-          ? i + h - 1 + distance < total
-          : i - distance >= 0;
-        if (!survives) {
-          const failureDetail = wrapsIntoStart
-            ? `anchor + h - 1 + distance < total (${i} + ${h} - 1 + ${distance} = ${i + h - 1 + distance} vs ${total})`
-            : `anchor - distance >= 0 (${i} - ${distance} = ${i - distance})`;
-          throw new Error(
-            `nudge: block '${sym.symbolId}' (${w}x${h}) at strip[${i}] wouldn't survive a ` +
-            `distance=${distance} ${direction} nudge. the wrap boundary would split the ` +
-            `anchor from its stubs. Block survival: ${failureDetail}.`,
-          );
-        }
-      }
-    }
-    // Cross-reel stubs (cells with OCCUPIED sentinel whose anchor lives on
-    // another reel) appear with `symbolId === OCCUPIED_SENTINEL` and no
-    // entry in our local `_occupancy` map.
-    for (let cell = 0; cell < this._visibleCells; cell++) {
-      const sym = this.symbols[this._bufferStart + cell];
-      if (sym.symbolId === OCCUPIED_SENTINEL && !this._occupancy[cell]) {
-        throw new Error(
-          `nudge: visible cell ${cell} is a non-anchor cell of a cross-reel big symbol. ` +
-          `Cross-reel blocks can't be nudged from a single reel.`,
-        );
-      }
-    }
-
-    // Abort signal check. bail before any mutation if already aborted.
-    if (signal?.aborted) {
-      const err = new Error('nudge: aborted before start.');
-      err.name = 'AbortError';
-      throw err;
-    }
-
-    // Optional pre-tween delay. useful for staggered Promise.all calls.
-    // Validation already passed, so consumers can rely on synchronous
-    // error throws for invalid input.
-    const startDelay = options.startDelay ?? 0;
-    if (startDelay > 0) {
-      await this._clock.wait(startDelay, signal);
-      if (signal?.aborted) {
-        const err = new Error('nudge: aborted during startDelay.');
-        err.name = 'AbortError';
-        throw err;
-      }
-      // Re-check destroy / motion after the async gap.
-      if (this._isDestroyed) {
-        const err = new Error('nudge: reel destroyed during startDelay.');
-        err.name = 'AbortError';
-        throw err;
-      }
-    }
-
-    const duration = options.duration ?? 200 * distance;
-    const ease = options.ease ?? 'power2.out';
-    const slotH = this.motion.slotPitch;
-    const bufferStart = this._bufferStart;
-    const bufferEnd = this.bufferEnd;
-
-    // Pre-place incoming into the appropriate buffer; build the wrap queue
-    // for the rest. Random fillers use `next(true)` so buffer-excluded
-    // symbols don't leak into off-screen slots (matching placeSymbols).
-    //
-    // **Big-symbol awareness**: if a buffer slot we're about to write to
-    // currently holds an `OccupiedStub` (a non-anchor cell of a surviving
-    // block), we MUST NOT overwrite it. that would split the block from
-    // its anchor. The corresponding `incoming` slot is silently dropped
-    // for that position; the block "wins" the visible cell it survives
-    // into. Same for slots that hold a same-reel big-symbol anchor.
-    const isProtectedSlot = (stripIdx: number): boolean => {
-      const sym = this.symbols[stripIdx];
-      if (sym instanceof OccupiedStub) return true;
-      const meta = this._symbolsData[sym.symbolId];
-      return !!(meta?.size && (meta.size.reels > 1 || meta.size.cells > 1));
-    };
-    if (wrapsIntoStart) {
-      const bufferSet = Math.min(distance, bufferStart);
-      for (let i = 0; i < bufferSet; i++) {
-        const stripIdx = bufferStart - bufferSet + i;
-        const incIdx = distance - bufferSet + i;
-        if (isProtectedSlot(stripIdx)) continue;
-        this._replaceSymbol(stripIdx, incoming[incIdx]);
-      }
-      const queue: string[] = [];
-      const wrapsToVisible = distance - bufferStart;
-      for (let k = 1; k <= distance; k++) {
-        if (k <= wrapsToVisible) {
-          queue.push(incoming[wrapsToVisible - k]);
-        } else {
-          // These wraps enter at the buffer-start end, so that side's pools apply.
-          queue.push(this._randomProvider.next('bufferStart', this.reelIndex));
-        }
-      }
-      this._nudgeQueue = queue;
-    } else {
-      const bufferSet = Math.min(distance, bufferEnd);
-      for (let i = 0; i < bufferSet; i++) {
-        const stripIdx = bufferStart + this._visibleCells + i;
-        if (isProtectedSlot(stripIdx)) continue;
-        this._replaceSymbol(stripIdx, incoming[i]);
-      }
-      const queue: string[] = [];
-      const wrapsToVisible = distance - bufferEnd;
-      for (let k = 1; k <= distance; k++) {
-        if (k <= wrapsToVisible) {
-          queue.push(incoming[bufferEnd + k - 1]);
-        } else {
-          // Mirror of the branch above: these enter at the buffer-end side.
-          queue.push(this._randomProvider.next('bufferEnd', this.reelIndex));
-        }
-      }
-      this._nudgeQueue = queue;
-    }
-
-    // Re-snap so pre-set symbols sit on the grid before the tween begins.
-    this.motion.snapToGrid();
-    this._syncUnmaskedViewOffsets();
-    this.refreshZIndex();
-
-    this._isNudging = true;
-    this.events.emit('phase:enter', 'nudge');
-    // Hook fires AFTER pre-placement so listeners see the about-to-tween
-    // state (ReelSet uses this to emit `nudge:start` at the right time).
-    onPrepared?.();
-
-    const totalDelta = travelSign * distance * slotH;
-    // Cap per-tick displacement at < half a slot so ReelMotion fires exactly
-    // one wrap per `advance` call (mirrors SpinningMode.computeDelta).
-    const stepLimit = slotH * 0.45;
-
-    // Finalize closure. runs at natural completion AND on skip / abort.
-    // Captured here so `skipNudge()` can jump straight to the landed state
-    // without re-deriving anything from the half-tweened strip.
-    const finalize = () => {
-      // Drain any remaining queue entries by completing the remaining
-      // displacement in one shot. Each pending wrap fires its callback
-      // and pulls from `_nudgeQueue` exactly as if the tween had run.
-      const remainingQueue = this._nudgeQueue?.length ?? 0;
-      if (remainingQueue > 0) {
-        // Complete the remaining wraps. The strip's cumulative position
-        // after k of D wraps is k * slotH worth of displacement (in the
-        // tween's direction). We're at some intermediate position; just
-        // drive to the final position one step at a time so each wrap fires.
-        const stepsLeft = remainingQueue;
-        const stepDir = travelSign * stepLimit;
-        // ceil(slotH / stepLimit) substeps per wrap = ceil(1/0.45) = 3
-        // per remaining wrap. Conservative. actual wraps fire when the
-        // tail symbol crosses the boundary.
-        for (let i = 0; i < stepsLeft * 3 && (this._nudgeQueue?.length ?? 0) > 0; i++) {
-          this.motion.advance(stepDir);
-        }
-      }
-      this.snapToGrid();
-      this._isNudging = false;
-      this._nudgeQueue = null;
-      this._nudgeTween = null;
-      this._nudgeReject = null;
-      this.events.emit('phase:exit', 'nudge');
-    };
-
-    try {
-      await new Promise<void>((resolve, reject) => {
-        this._nudgeReject = reject;
-
-        const onAbort = () => {
-          if (this._nudgeTween) {
-            this._nudgeTween.kill();
-            this._nudgeTween = null;
-          }
-          finalize();
-          const err = new Error('nudge: aborted.');
-          err.name = 'AbortError';
-          reject(err);
-        };
-
-        if (signal) {
-          signal.addEventListener('abort', onAbort, { once: true });
-        }
-
-        const state = { p: 0 };
-        let lastDisplaced = 0;
-        this._nudgeTween = this._gsap.to(state, {
-          p: 1,
-          duration: duration / 1000,
-          ease,
-          onUpdate: () => {
-            // Clamp `state.p * totalDelta` to the intended trajectory so
-            // overshooting eases (back.out(N), elastic.out, ...) can't fire
-            // a spurious wrap past the landing position. The eased curve
-            // is still computed by GSAP; we just don't ride the overshoot
-            // into the wrap mechanism.
-            const eased = state.p * totalDelta;
-            const target = totalDelta > 0
-              ? Math.min(eased, totalDelta)
-              : Math.max(eased, totalDelta);
-            let remaining = target - lastDisplaced;
-            while (Math.abs(remaining) > stepLimit) {
-              const step = remaining > 0 ? stepLimit : -stepLimit;
-              this.motion.advance(step);
-              remaining -= step;
-            }
-            if (remaining !== 0) {
-              this.motion.advance(remaining);
-            }
-            // `advance()` re-derives every main coordinate from the array
-            // index, so it OVERWRITES the reel offset baked into any lifted
-            // view. A nudge runs while the reel is at rest, which is exactly
-            // when lifted views exist, so the fixup belongs on every tick
-            // here - not just after an absolute snap.
-            this._syncUnmaskedViewOffsets();
-            lastDisplaced = target;
-          },
-          onComplete: () => {
-            if (signal) signal.removeEventListener('abort', onAbort);
-            finalize();
-            resolve();
-          },
-        });
-      });
-    } catch (err) {
-      // Re-throw so the caller's await sees it; finalize already ran in
-      // the abort path. Don't re-finalize on caught errors.
-      throw err;
-    }
-
-    const symbols = this.getVisibleSymbols();
-    return { symbols };
+    return requireMethod(this._methods, 'nudgeReel', 'nudge', 'reel')(this, options, onPrepared);
   }
 
   /**
@@ -2364,7 +2068,7 @@ export class Reel implements Disposable {
    * view back down before the strip moves. A nudge is the case that matters,
    * because it runs at rest with views still lifted.
    */
-  private _syncUnmaskedViewOffsets(): void {
+  /** @internal */ _syncUnmaskedViewOffsets(): void {
     const mainOff = this._axis.getMain(this.container);
     const crossOff = this._axis.getCross(this.container);
     if (mainOff === 0 && crossOff === 0) return;
@@ -2527,7 +2231,7 @@ export class Reel implements Disposable {
     return { width: this.symbolWidth, height: this.symbolHeight };
   }
 
-  private _replaceSymbol(index: number, newSymbolId: string): void {
+  /** @internal */ _replaceSymbol(index: number, newSymbolId: string): void {
     const oldSymbol = this.symbols[index];
     const isOldStub = oldSymbol instanceof OccupiedStub;
     // The old symbol's `view.parent` is unsafe as a destination because

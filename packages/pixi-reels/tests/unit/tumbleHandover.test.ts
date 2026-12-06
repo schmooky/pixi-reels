@@ -7,7 +7,7 @@
  */
 import gsap from 'gsap';
 import { describe, expect, it } from 'vitest';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { createTestReelSet } from '../../src/testing/index.js';
 import type { TumbleConfig } from '../../src/cascade/TumbleConfig.js';
 

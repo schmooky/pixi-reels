@@ -1,6 +1,6 @@
 # ADR 025: Optional mechanics live on subpaths of the one package
 
-## Status: Proposed
+## Status: Accepted (5.2: cascade, grow, layout, nudge, drive)
 
 ## Context
 
@@ -61,8 +61,9 @@ const reelSet = new ReelSetBuilder().use(cascade).tumble({ fall, dropIn }).build
 await reelSet.runCascade({ detectWinners, nextGrid }); // same method as today
 ```
 
-- **Entries.** `pixi-reels/core` plus `/cascade`, `/grow`, `/nudge`, `/curve`,
-  `/pins`, `/multiways`, `/pools`, `/skip`, `/drive` and `/layout`. Each
+- **Entries.** `pixi-reels/core` plus one entry per feature. 5.2 ships
+  `/cascade`, `/grow`, `/layout`, `/nudge` and `/drive`; `/curve`, `/pins`,
+  `/multiways`, `/pools` and `/skip` are planned (see Implementation). Each
   feature entry exports one feature object.
 - **What stays in core.** The standard spin (start, spin, basic tease, stop),
   slam and boost, the tween motion model, a plain weighted draw, speed,
@@ -83,12 +84,83 @@ await reelSet.runCascade({ detectWinners, nextGrid }); // same method as today
 - **Size check.** It bundles real consumers with esbuild: core-minimal,
   everything, and core plus each feature, each with a budget.
 
+## Implementation (5.2)
+
+Five features moved. Measured by `scripts/size-check.mjs` on the built
+`dist/` (esbuild, minified; `pixi.js`, `gsap`, `pixi-marrow`, `pixi-silk`
+external):
+
+| Consumer | Minified | Gzipped |
+|---|---|---|
+| `pixi-reels`: `ReelSetBuilder` + `SpriteSymbol` | 197.7 KB | 58.5 KB |
+| `pixi-reels/core`: the same | 154.5 KB | 45.5 KB |
+| core + `cascade` | 171.8 KB | 50.1 KB |
+| core + `grow` | 169.4 KB | 50.3 KB |
+| core + `layout` | 160.4 KB | 47.6 KB |
+| core + `nudge` | 160.1 KB | 47.3 KB |
+| core + `drive` | 156.8 KB | 46.3 KB |
+| everything `pixi-reels` exports | 260.2 KB | 77.4 KB |
+
+A line slot on the core is 22% smaller than on the root, gzipped. Features
+overlap (`layout` reuses the column geometry `grow` owns), so the sum of the
+rows is more than everything together.
+
+How it is built:
+
+- `ReelSetFeature` is `{ name, methods?, build? }`; `methods` and `build`
+  are `@internal`. `builder.use()` keys features by name, so installing one
+  twice is harmless. `build()` merges every feature's methods into one object
+  that the set and each reel share, and runs each `build(ctx)` (the cascade
+  feature registers the tumble phases there) before the game's own
+  `.phases(...)`, so a game can still replace a feature's phase.
+- A moved method's body is a module function taking the set (or the reel) as
+  its first argument. The class keeps the public signature and JSDoc; the
+  body is one line through `requireMethod`, which throws `missingFeature`:
+  "`reelSet.addReels() needs the 'grow' feature, which this reel set was
+  built without. Add it with import { grow } from 'pixi-reels/grow' and
+  .use(grow) on the builder, or build with ReelSetBuilder from 'pixi-reels',
+  which installs every feature.`" Async methods stay async, so a missing
+  feature rejects rather than throwing synchronously.
+- Fields and helpers a feature reads moved from `private` to `@internal`.
+  `stripInternal` keeps them out of the published `.d.ts`.
+- `.tumble()` without `cascade` and `motionModel('drive')` without `drive`
+  throw at `build()`. `motionModel('drive')` still checks its config at the
+  call when `drive` is already installed, as it always does on the root
+  builder.
+- `src/allFeatures.ts` is the root `ReelSetBuilder`: the core builder with
+  every feature installed in its constructor. `src/core/index.ts` is
+  `export * from '../index.js'` with the core builder exported over it, so
+  the two entries share every other export, `ReelSet` included.
+- The size check bundles the consumers in the table above, each against a
+  baseline with a 5% budget. The API-surface check and the type probes cover
+  the new entries.
+
+What stayed in core, and why:
+
+- `swapSymbols` and `promote` (about 2.5 KB). They were on the `nudge` row,
+  but they are not nudges: an error saying `swapSymbols()` needs the `nudge`
+  feature would read as a bug.
+- Curve and perspective. `ReelCurve` and `ReelWarp` could move, but
+  `SpriteSymbol` and `AnimatedSpriteSymbol` build a `PerspectiveCell` in
+  their constructors, and symbols do not see the set's features. Moving it
+  needs a lazy, feature-provided projection first.
+- Pins, MultiWays and the skip extras. They act inside landing, reshape and
+  the skip walk, which is where a seam-by-seam move is most likely to change
+  behaviour. Each needs its own seams and its own PR.
+- Layered random pools. The layers are part of how `RandomSymbolProvider`
+  compiles its draw table, and `builder.randomSymbols()` and
+  `reelSet.randomSymbols` read them. Splitting them means a plain core
+  provider and a layered one installed by the feature.
+- Big symbols and unmask, as planned.
+
 ## Consequences
 
-- A line slot on `pixi-reels/core` comes to about 118 KB minified (estimated).
-  Imports from `pixi-reels` do not change, so this ships as a minor.
-- Each feature is a separate refactor of the three largest classes, and ships
-  as its own PR. The order is:
+- A line slot on `pixi-reels/core` was estimated at about 118 KB minified
+  with every low and medium row moved; with the five moved in 5.2 it is
+  154.5 KB (45.5 KB gzipped). Imports from `pixi-reels` do not change, so
+  this ships as a minor.
+- Each feature is a separate refactor of the three largest classes. The
+  plan was one PR each; 5.2 moved the first five in one PR. The order is:
   1. cascade (the largest, and the most separate)
   2. growth
   3. nudge

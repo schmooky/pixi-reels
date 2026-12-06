@@ -64,6 +64,8 @@ pixi-reels/
 │   │   ├── testing/               FakeTicker, HeadlessSymbol, createTestReelSet, harness
 │   │   ├── spine/                 SpineReelSymbol (Bonbon vocabulary) -> subpath export
 │   │   ├── debug/                 debugSnapshot, debugGrid, enableDebug; the pixi-reels/debug subpath (debugOverlay, DebugPlaque, SpinMetrics)
+│   │   ├── cascade/ grow/ layout/ nudge/ drive/   optional features, one pixi-reels/<name> subpath each (ADR 025)
+│   │   ├── allFeatures.ts         the root ReelSetBuilder: the pixi-reels/core builder with every feature installed
 │   │   └── index.ts               the only public barrel
 │   └── tests/                     vitest (unit + integration)
 ├── apps/site/                     Astro + shadcn docs site
@@ -90,7 +92,7 @@ Break any of these and the build, the tests, or real consumers break. They are e
 
 - **No default exports.** Always named. Tree-shaking depends on this.
 - **`.js` extensions in imports.** Even from `.ts`. Node ESM resolution requires it.
-- **Only `src/index.ts` is a barrel.** Subdirectories do not re-export. The subpath barrels (`src/spine/index.ts`, `src/testing/index.ts`, `src/debug/index.ts`) are the only exceptions.
+- **Only `src/index.ts` is a barrel.** Subdirectories do not re-export. The subpath barrels (`src/spine/index.ts`, `src/testing/index.ts`, `src/debug/index.ts`, `src/core/index.ts` and one `index.ts` per feature directory) are the only exceptions.
 - **`Disposable` on anything that allocates.** `destroy()` + `isDestroyed`. Wired into `ReelSet.destroy()`'s cascade.
 - **`TickerRef`, never `ticker.add()` directly.** The wrapper tracks callbacks and auto-removes on destroy.
 - **Events use colon namespacing**: `spin:start`, `spin:reelLanded`, `speed:changed`. Never camelCase, never dot-separated.

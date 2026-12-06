@@ -5599,6 +5599,7 @@ Pass your symbol ids as a type argument to check them at compile time: `new Reel
 | `.gsap(instance)` | The package's own `gsap` import. Use this when your app and the engine resolve to different `gsap` instances (symlinked workspaces, npm link, a misconfigured `dedupe`). Bound per set at `build()`; pass the same instance to `driveGsapWithTicker(ticker, instance)`. |
 | `.initialFrame(ColumnTarget[])` | Random per `weights()`. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd?, data? }`. |
 | `.rng(fn)` | `Math.random`. The source for every symbol the engine picks itself: the strip you watch scroll, and any buffer padding. Must return a number in `[0, 1)`. A server-authoritative outcome does not make that visible sequence reproducible. Pass a seeded, audited PRNG if you need to replay a spin from its seed. |
+| `.use(...features)` | Every feature on the `pixi-reels` builder, none on the `pixi-reels/core` one. Installs optional mechanics. See [Smaller bundles](#smaller-bundles-pixi-reelscore) below. |
 | `.poolCapacity(n)` | The whole strip (visible plus buffer) per symbol id, so a grid that briefly shows one symbol everywhere still recycles. Lower it to cap memory on very large grids. Raise it for unusually heavy simultaneous swaps. |
 
 #### .build()
@@ -5623,6 +5624,33 @@ const reelSet = new ReelSetBuilder()
   .ticker(app.ticker)
   .build();
 ```
+
+#### Smaller bundles: pixi-reels/core
+
+`ReelSetBuilder` from `pixi-reels` installs every optional mechanic. A game that does not use them can build from `pixi-reels/core` instead and install only the ones it calls, with `.use()`:
+
+```ts
+import { ReelSetBuilder, SpriteSymbol } from 'pixi-reels/core';
+import { cascade } from 'pixi-reels/cascade';
+
+const reelSet = new ReelSetBuilder()
+  .use(cascade)
+  .tumble({ fall, dropIn })
+  // ...the same calls as above
+  .build();
+```
+
+| Entry | Installs |
+|---|---|
+| `pixi-reels/cascade` | `.tumble()`, `spin({ mode: 'cascade' })`, `refill()`, `destroySymbols()`, `runCascade()` |
+| `pixi-reels/grow` | `addReels()`, `removeReels()`, `addRows()`, `removeRows()`, `setColumn()`, `splitSymbol()`, `resetColumns()`, `expand()` |
+| `pixi-reels/layout` | `resize()`, `restore()` |
+| `pixi-reels/nudge` | `reelSet.nudge()`, `reel.nudge()` |
+| `pixi-reels/drive` | `.motionModel('drive', config)` |
+
+Everything else, `pixi-reels/core` exports exactly as `pixi-reels` does, and both build the same `ReelSet` class. A method whose feature is missing still exists and is typed; calling it throws an error that names the import to add. A builder option whose feature is missing (`.tumble()` without `cascade`) throws at `build()`.
+
+A line slot built from `pixi-reels/core` comes to about 45 KB gzipped against 58 KB from `pixi-reels` (minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
 
 #### Tumble
 
@@ -8532,7 +8560,7 @@ The whole slot board as one object.
 
 ### ReelSetBuilder
 URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelSetBuilder/
-The configurator you call before every reel set.
+The builder pixi-reels exports: the core builder with every optional feature installed, so nothing a 5.x game calls is missing. Build from pixi-reels/core and…
 
 ### ReelSetLink
 URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelSetLink/
@@ -9261,6 +9289,10 @@ Bounding rectangle for one reel. what MaskStrategy builds the clip geometry from
 ### ReelSetEvents
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSetEvents/
 Events emitted by a ReelSet.
+
+### ReelSetFeature
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSetFeature/
+An optional mechanic. Install it with ReelSetBuilder.use():
 
 ### ReelSetLinkOptions
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSetLinkOptions/

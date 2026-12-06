@@ -1,6 +1,7 @@
 // Core
 export { ReelSet } from './core/ReelSet.js';
-export { ReelSetBuilder } from './core/ReelSetBuilder.js';
+export { ReelSetBuilder } from './allFeatures.js';
+export type { ReelSetFeature } from './core/features.js';
 export { ReelSetLink } from './core/ReelSetLink.js';
 export type { ReelSetLinkOptions } from './core/ReelSetLink.js';
 export { Reel } from './core/Reel.js';

@@ -9,7 +9,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { gsap as defaultGsap } from 'gsap';
 import type { Ticker } from 'pixi.js';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { DEFAULT_GSAP } from '../../src/utils/gsap.js';
 import { createTestReelSet } from '../../src/testing/index.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';

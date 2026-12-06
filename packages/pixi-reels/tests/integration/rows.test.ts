@@ -10,7 +10,7 @@ import { describe, it, expect, afterEach } from 'vitest';
 import type { Ticker } from 'pixi.js';
 import { createTestReelSet, captureEvents } from '../../src/testing/index.js';
 import type { TestReelSetOptions } from '../../src/testing/testHarness.js';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 import type { SpeedProfile } from '../../src/config/types.js';

@@ -26,6 +26,36 @@
       "types": "./dist/debug/index.d.ts",
       "import": "./dist/debug.js",
       "require": "./dist/debug.cjs"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core.js",
+      "require": "./dist/core.cjs"
+    },
+    "./cascade": {
+      "types": "./dist/cascade/index.d.ts",
+      "import": "./dist/cascade.js",
+      "require": "./dist/cascade.cjs"
+    },
+    "./drive": {
+      "types": "./dist/drive/index.d.ts",
+      "import": "./dist/drive.js",
+      "require": "./dist/drive.cjs"
+    },
+    "./grow": {
+      "types": "./dist/grow/index.d.ts",
+      "import": "./dist/grow.js",
+      "require": "./dist/grow.cjs"
+    },
+    "./layout": {
+      "types": "./dist/layout/index.d.ts",
+      "import": "./dist/layout.js",
+      "require": "./dist/layout.cjs"
+    },
+    "./nudge": {
+      "types": "./dist/nudge/index.d.ts",
+      "import": "./dist/nudge.js",
+      "require": "./dist/nudge.cjs"
     }
   },
   "typesVersions": {
@@ -38,6 +68,24 @@
       ],
       "debug": [
         "./dist/debug/index.d.ts"
+      ],
+      "core": [
+        "./dist/core/index.d.ts"
+      ],
+      "cascade": [
+        "./dist/cascade/index.d.ts"
+      ],
+      "drive": [
+        "./dist/drive/index.d.ts"
+      ],
+      "grow": [
+        "./dist/grow/index.d.ts"
+      ],
+      "layout": [
+        "./dist/layout/index.d.ts"
+      ],
+      "nudge": [
+        "./dist/nudge/index.d.ts"
       ]
     }
   },

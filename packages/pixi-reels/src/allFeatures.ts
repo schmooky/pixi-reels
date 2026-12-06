@@ -1,0 +1,23 @@
+import { ReelSetBuilder as CoreReelSetBuilder } from './core/ReelSetBuilder.js';
+import type { ReelSetFeature } from './core/features.js';
+import { cascade } from './cascade/feature.js';
+import { drive } from './drive/feature.js';
+import { grow } from './grow/feature.js';
+import { layout } from './layout/feature.js';
+import { nudge } from './nudge/feature.js';
+
+/** Every optional feature, in the order `ReelSetBuilder` installs them. */
+export const ALL_FEATURES: readonly ReelSetFeature[] = [cascade, drive, grow, layout, nudge];
+
+/**
+ * The builder `pixi-reels` exports: the core builder with every optional
+ * feature installed, so nothing a 5.x game calls is missing. Build from
+ * `pixi-reels/core` and `.use()` the features you need for a smaller bundle
+ * (ADR 025).
+ */
+export class ReelSetBuilder<Id extends string = string> extends CoreReelSetBuilder<Id> {
+  constructor() {
+    super();
+    this.use(...ALL_FEATURES);
+  }
+}

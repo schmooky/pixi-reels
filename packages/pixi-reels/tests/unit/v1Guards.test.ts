@@ -6,7 +6,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 
 const GUIDE = /2\.0 migration guide lists every rename .*migrating-to-2-0\/#renaming-by-hand/;
 

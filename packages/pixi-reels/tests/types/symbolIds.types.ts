@@ -3,7 +3,7 @@
  * the set's result grids, pins and weights take only those ids. Nothing runs;
  * see profileCompat.types.ts for how the claims are checked.
  */
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import type { ReelSet } from '../../src/core/ReelSet.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 
