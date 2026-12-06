@@ -147,7 +147,11 @@ Good pixi-reels code:
 - **Features on `pixi-reels/core`.** `ReelSetBuilder` from `pixi-reels` installs every optional
   mechanic. From `pixi-reels/core` it installs none: an error saying a call "needs the 'grow'
   feature" means `import { grow } from 'pixi-reels/grow'` and `.use(grow)`, nothing else.
-  Features: `cascade`, `grow`, `layout`, `nudge`, `drive`.
+  Features: `skip`, `pins`, `cascade`, `multiways`, `grow`, `layout`, `nudge`, `drive`, `curve`,
+  `swap`, `promote`.
+- **Production errors are codes.** A production bundle resolves the package's quiet build: an
+  error reads `pixi-reels E1a2b3c [values]`. Reproduce on the development build for the full
+  text, or look the code up in `pixi-reels/messages.json`.
 - **Spine** is on `pixi-reels/spine`, drawn by `pixi-marrow`. Call `registerMarrowAssets()`
   before the first Spine asset loads. There is no `spine.state`: use `spine.play(name, { track, loop })`.
 

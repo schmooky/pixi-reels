@@ -103,13 +103,19 @@ export abstract class ReelSymbol implements Disposable {
   }
 
   /**
-   * @internal. Builds the perspective mesh a texture symbol draws through on
-   * a curved reel. Bound by `SymbolFactory` when the set has the `curve`
-   * feature; `null` otherwise, and then no quad ever arrives.
+   * Builds the perspective mesh a texture symbol draws through on a curved
+   * reel. Bound by `SymbolFactory` when the set has the `curve` feature;
+   * `null` otherwise, and then no quad ever arrives.
+   *
+   * @internal
    */
   _perspectiveFactory: PerspectiveFactory | null = null;
 
-  /** @internal. Called by `SymbolFactory` when the set has the `curve` feature. */
+  /**
+   * Called by `SymbolFactory` when the set has the `curve` feature.
+   *
+   * @internal
+   */
   bindPerspective(factory: PerspectiveFactory): void {
     this._perspectiveFactory = factory;
   }

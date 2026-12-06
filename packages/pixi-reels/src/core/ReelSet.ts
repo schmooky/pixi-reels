@@ -950,6 +950,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    *
    * Only valid at rest - `setSymbolAt` throws mid-motion.
    *
+   * Needs the `swap` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * // Mystery reveal: the reel peels away, then one symbol arrives late.
    * await reelSet.swapSymbols(
@@ -1085,6 +1087,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * For a pitch ramp that tracks the actual slow-down rather than just its
    * start and end, sample `reelSet.reels[i].speedNormalized` from your ticker.
    *
+   * `protect` needs the `skip` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * // Classic "2 scatters showing" sweep across the last three reels:
    * reelSet.setResult(grid);
@@ -1193,6 +1197,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * says to. Changing the layout after reels have begun landing throws: a reel
    * that already passed the barrier cannot un-pass it, so the new layout would
    * apply to some reels and not others, silently.
+   *
+   * Needs the `skip` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    *
    * @example
    * // Reels 1-2 land together; 3-4 tease, one press each; 5 outlasts them all.
@@ -2068,6 +2074,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    *  - this slot was not built with `.multiways(...)`
    *  - `cellsPerReel.length !== reelCount`
    *  - any entry falls outside `[multiways.minCells, multiways.maxCells]`
+   *
+   * Needs the `multiways` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   setShape(cellsPerReel: number[]): void {
     return this._method('setShape', 'multiways')(this, cellsPerReel);
@@ -2361,6 +2369,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * For the board-level equivalent - promote a whole cell, surviving swaps -
    * see `BoardGrid.lift`.
    *
+   * Needs the `promote` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * ```ts
    * const drop = reelSet.promote([{ reelIndex: 2, cellIndex: 1 }]);
@@ -2388,6 +2398,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * instead of rebuilding the set on every guess. Pass `0` to flatten. Reels
    * `addReels()` adds later take this curve too (a per-reel one's last entry
    * past its end).
+   *
+   * Needs the `curve` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    *
    * @param curve one value for every reel, or one entry per reel (length must
    *   equal the reel count).
@@ -2576,6 +2588,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * only shares the reel stays whole. A big symbol pinned at rest has to
    * fit, as in a landing.
    *
+   * Needs the `pins` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * // Sticky wild for 3 spins
    * reelSet.pin(2, 1, 'wild', { turns: 3 })
@@ -2593,6 +2607,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
   /**
    * Remove a pin at `(reel, cell)`. If no pin exists at that cell, this is a
    * no-op. Fires `pin:expired` with reason `'explicit'`.
+   *
+   * Needs the `pins` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   unpin(reel: number, cell: number): void {
     return this._method('unpin', 'pins')(this, reel, cell);
@@ -2627,6 +2643,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    *  - Only callable at rest (throws if `isSpinning === true`).
    *  - `to` must be within the grid; no pin may already exist there.
    *  - Calling with `from === to` is a no-op that still fires `pin:moved`.
+   *
+   * Needs the `pins` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    *
    * @example
    * // Walking wild. move the pinned wild one column left each spin
@@ -2773,6 +2791,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * mid-spin layout swap that bypasses `AdjustPhase`.
    *
    * No-op for reels with no active pin overlays.
+   *
+   * Needs the `pins` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   refreshPinOverlaysForReel(reelIndex: number): void {
     return this._method('refreshPinOverlaysForReel', 'pins')(this, reelIndex);

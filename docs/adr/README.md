@@ -29,6 +29,7 @@ ADRs for pixi-reels. Each one captures a decision that shapes how the code is wr
 | [023](./023-growing-reel-sets.md) | A reel set grows by building real reels, and an expansion is one round | Accepted, shipped in 4.0.0 |
 | [024](./024-spine-runtime-pixi-marrow.md) | Spine symbols are drawn by pixi-marrow | Accepted, shipped in 5.0.0 |
 | [025](./025-feature-subpaths.md) | Optional mechanics live on subpaths of the one package | Accepted |
+| [026](./026-production-build.md) | A production build with short error codes | Accepted |
 
 ## Writing a new ADR
 

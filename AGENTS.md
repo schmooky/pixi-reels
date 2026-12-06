@@ -64,7 +64,7 @@ pixi-reels/
 │   │   ├── testing/               FakeTicker, HeadlessSymbol, createTestReelSet, harness
 │   │   ├── spine/                 SpineReelSymbol (Bonbon vocabulary) -> subpath export
 │   │   ├── debug/                 debugSnapshot, debugGrid, enableDebug; the pixi-reels/debug subpath (debugOverlay, DebugPlaque, SpinMetrics)
-│   │   ├── cascade/ grow/ layout/ nudge/ drive/   optional features, one pixi-reels/<name> subpath each (ADR 025)
+│   │   ├── skip/ pins/ cascade/ multiways/ grow/ layout/ nudge/ drive/ curve/ swap/ promote/   optional features, one pixi-reels/<name> subpath each (ADR 025)
 │   │   ├── allFeatures.ts         the root ReelSetBuilder: the pixi-reels/core builder with every feature installed
 │   │   └── index.ts               the only public barrel
 │   └── tests/                     vitest (unit + integration)

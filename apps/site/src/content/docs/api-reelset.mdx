@@ -9,7 +9,7 @@ description: The PIXI.Container that runs the reels. Build it with ReelSetBuilde
 
 Every method on this page is synchronous unless its return type is `Promise`. Most errors throw synchronously at the call site, in the same stack frame you wrote. The exceptions are cancellation: `spin()` rejects on its watchdog or `SpinOptions.signal`, and `nudge()` rejects with an `AbortError`.
 
-Some methods belong to an optional feature: `refill`, `destroySymbols` and `runCascade` to `cascade`; `addReels`, `removeReels`, `addRows`, `removeRows`, `setColumn`, `splitSymbol`, `resetColumns` and `expand` to `grow`; `resize` and `restore` to `layout`; `nudge` to `nudge`. A set built with `ReelSetBuilder` from `pixi-reels` has them all. On one built from `pixi-reels/core` without the feature, the method throws (or rejects) and names the import to add. See [Smaller bundles](/reference/api-builder/#smaller-bundles-pixi-reelscore).
+Some methods belong to an optional feature: `refill`, `destroySymbols` and `runCascade` to `cascade`; `addReels`, `removeReels`, `addRows`, `removeRows`, `setColumn`, `splitSymbol`, `resetColumns` and `expand` to `grow`; `resize` and `restore` to `layout`; `nudge` to `nudge`; `pin`, `unpin`, `movePin` and `refreshPinOverlaysForReel` to `pins`; `setReelGroups` to `skip` (with `'quicken'` presses and tease protection); `setShape` to `multiways`; `setCurve` to `curve`; `swapSymbols` to `swap`; `promote` to `promote`. A set built with `ReelSetBuilder` from `pixi-reels` has them all. On one built from `pixi-reels/core` without the feature, the method throws (or rejects) and names the import to add. See [Smaller bundles](/reference/api-builder/#smaller-bundles-pixi-reelscore).
 
 ## Spin
 

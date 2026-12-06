@@ -101,10 +101,34 @@ const reelSet = new ReelSetBuilder()
 | `pixi-reels/layout` | `resize()`, `restore()` |
 | `pixi-reels/nudge` | `reelSet.nudge()`, `reel.nudge()` |
 | `pixi-reels/drive` | `.motionModel('drive', config)` |
+| `pixi-reels/skip` | `setReelGroups()`, the `'quicken'` skip mode, `setAnticipation(reels, { protect })` |
+| `pixi-reels/pins` | `pin()`, `unpin()`, `movePin()`, `refreshPinOverlaysForReel()`. Reading `pins` and `getPin()` needs nothing |
+| `pixi-reels/multiways` | `.multiways()`, `reelSet.setShape()` |
+| `pixi-reels/curve` | `.curve()`, `.curvePerReel()`, `reelSet.setCurve()`; `.curveMode()`, `.curveBleed()` and `.curveFocus()` tune it |
+| `pixi-reels/swap` | `swapSymbols()` |
+| `pixi-reels/promote` | `promote()` |
+
+Most games want `skip`: a plain skip press, `skipSpin()` and `slamStop()` work without it, but reel groups, quicken presses and tease protection are what make a skip button feel right. Install it unless you have decided against all three.
 
 Everything else, `pixi-reels/core` exports exactly as `pixi-reels` does, and both build the same `ReelSet` class. A method whose feature is missing still exists and is typed; calling it throws an error that names the import to add. A builder option whose feature is missing (`.tumble()` without `cascade`) throws at `build()`.
 
-A line slot built from `pixi-reels/core` comes to about 45 KB gzipped against 58 KB from `pixi-reels` (minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
+A line slot built from `pixi-reels/core` comes to about 35 KB gzipped against 53 KB from `pixi-reels` (the production build below, minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
+
+## Development and production builds
+
+The package ships two builds of the same code. Bundlers choose between them with the `production` export condition, so most games need no setting:
+
+- **Development**, the default. Every error explains what went wrong and what to do, every console notice reads as advice, and a v1 method or option name throws with its v2 spelling.
+- **Production**, picked by Vite and webpack in a production build. The behaviour is the same, and every check still runs, but an error reads `pixi-reels E1a2b3c [values]`: a code for the message, then the values it was filled with. A console notice keeps its code and drops its text, and the v1 rename guards are gone. This takes about 4 KB gzipped off a line slot.
+
+To read a production error, run the same thing on the development build, or look the code up in `pixi-reels/messages.json`, which maps every code to its message template (`{0}`, `{1}` are the values in order):
+
+```ts
+import messages from 'pixi-reels/messages.json';
+messages['Eab9430']; // "{0} needs the '{1}' feature, which this reel set was built without. ..."
+```
+
+esbuild and Rollup do not set the condition themselves. Add it to get the production build: `conditions: ['production']` for esbuild, `exportConditions: ['production']` in `@rollup/plugin-node-resolve`.
 
 ## Tumble
 

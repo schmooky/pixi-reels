@@ -3,7 +3,9 @@
 Synchronous unless the return type is a Promise. Errors throw at the call site.
 On a set built from `pixi-reels/core`, a method whose feature was not `.use()`d throws and names
 it: `cascade` (refill, destroySymbols, runCascade), `grow` (addReels, removeReels, addRows,
-removeRows, setColumn, splitSymbol, resetColumns, expand), `layout` (resize, restore), `nudge`.
+removeRows, setColumn, splitSymbol, resetColumns, expand), `layout` (resize, restore), `nudge`,
+`pins` (pin, unpin, movePin, refreshPinOverlaysForReel), `skip` (setReelGroups, quicken presses,
+tease protection), `multiways` (setShape), `curve` (setCurve), `swap` (swapSymbols), `promote`.
 Full reference: https://pixi-reels.schmooky.dev/reference/api-reelset/
 
 ## The round

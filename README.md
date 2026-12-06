@@ -422,11 +422,16 @@ debugOverlay(reelSet, { layers: 'all', live: true, ticker: app.ticker });
 | `pixi-reels/testing` | `createTestReelSet`, `FakeTicker`, `HeadlessSymbol`, `spinAndLand`, `expectGrid`, `captureEvents` |
 | `pixi-reels/debug` | `debugOverlay`, `DebugPlaque`, `SpinMetrics`, `WinLines` (peer: pixi-silk) |
 | `pixi-reels/core` | Everything in `pixi-reels`, with a `ReelSetBuilder` that installs no optional feature |
-| `pixi-reels/cascade`, `/grow`, `/layout`, `/nudge`, `/drive` | One feature each, installed with `builder.use()` on the core builder |
+| `pixi-reels/skip`, `/pins`, `/cascade`, `/multiways`, `/grow`, `/layout`, `/nudge`, `/drive`, `/curve`, `/swap`, `/promote` | One feature each, installed with `builder.use()` on the core builder |
 
 `ReelSetBuilder` from `pixi-reels` installs every feature, so nothing above is needed to use
 them. A game that skips some can build from `pixi-reels/core` and install only what it calls:
-a line slot comes to about 45 KB gzipped that way instead of 58 KB.
+a line slot comes to about 35 KB gzipped that way instead of 53 KB. Most games want `skip`
+(reel groups, quicken presses, tease protection).
+
+Production bundles get a quieter build of the same code through the `production` export
+condition: errors become short codes (`pixi-reels/messages.json` has the full text) and the
+v1 rename guards drop out. Development keeps every message.
 
 ```ts
 import { ReelSetBuilder } from 'pixi-reels/core';

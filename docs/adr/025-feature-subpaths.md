@@ -1,6 +1,6 @@
 # ADR 025: Optional mechanics live on subpaths of the one package
 
-## Status: Accepted (5.2: cascade, grow, layout, nudge, drive)
+## Status: Accepted (5.2: cascade, grow, layout, nudge, drive, swap, promote, curve, multiways, pins, skip)
 
 ## Context
 
@@ -135,18 +135,48 @@ How it is built:
   baseline with a 5% budget. The API-surface check and the type probes cover
   the new entries.
 
+Then six more, in the same PR:
+
+- `swap` and `promote`: `swapSymbols()` and `promote()`, each its own entry,
+  since neither is a nudge.
+- `curve`: `ReelCurve`, `ReelWarp` and `PerspectiveCell`. The perspective
+  mesh reaches `SpriteSymbol` and `AnimatedSpriteSymbol` as a factory the
+  `SymbolFactory` binds at create (like the gsap and clock bindings), and the
+  symbol builds it the first time a cell quad arrives, so neither class
+  imports it. `.curve()` / `.curvePerReel()` without the feature throw at
+  `build()`.
+- `multiways`: `setShape()`, and the `AdjustPhase`, which the feature
+  registers from `build()` (it gets `.multiways()` and the pin-migration
+  tuning through the build context). The reshape orchestration in
+  `SpinController` stays: it runs only on a MultiWays set and is shared by
+  the skip path and `addReels()`.
+- `pins`: `pin()`, `unpin()`, `movePin()`, `refreshPinOverlaysForReel()`,
+  the spin overlays, turn and `'eval'` expiry, and pin migration. The pin
+  map and the reads (`pins`, `getPin()`, the overlay of pins onto a result)
+  stay in the core. The landing, spin-start and MultiWays seams call the
+  feature only when the set holds pins, and a set holds pins only through
+  it.
+- `skip`: `setReelGroups()`, the `'quicken'` press and tease protection.
+  `SpinController` gets the installed methods from `ReelSet`. A plain press,
+  `skipSpin()`, `requestSkip()` and `slamStop()` stay in the core.
+  `skipMode('quicken')` throws at `build()`, a `'quicken'` press and
+  `setAnticipation(reels, { protect })` throw at the call. Board cells
+  install `skip`, since a board's `'quicken'` press needs it. Most games
+  want this one; it is a feature so a game that has decided against all
+  three can drop it.
+
+Measured on the production build (ADR 026):
+
+| Consumer | Minified | Gzipped |
+|---|---|---|
+| `pixi-reels`: `ReelSetBuilder` + `SpriteSymbol` | 181.5 KB | 52.5 KB |
+| `pixi-reels/core`: the same | 124.7 KB | 35.3 KB |
+| everything `pixi-reels` exports | 241.2 KB | 70.4 KB |
+
+The size check also measures the core plus each feature.
+
 What stayed in core, and why:
 
-- `swapSymbols` and `promote` (about 2.5 KB). They were on the `nudge` row,
-  but they are not nudges: an error saying `swapSymbols()` needs the `nudge`
-  feature would read as a bug.
-- Curve and perspective. `ReelCurve` and `ReelWarp` could move, but
-  `SpriteSymbol` and `AnimatedSpriteSymbol` build a `PerspectiveCell` in
-  their constructors, and symbols do not see the set's features. Moving it
-  needs a lazy, feature-provided projection first.
-- Pins, MultiWays and the skip extras. They act inside landing, reshape and
-  the skip walk, which is where a seam-by-seam move is most likely to change
-  behaviour. Each needs its own seams and its own PR.
 - Layered random pools. The layers are part of how `RandomSymbolProvider`
   compiles its draw table, and `builder.randomSymbols()` and
   `reelSet.randomSymbols` read them. Splitting them means a plain core
@@ -156,11 +186,12 @@ What stayed in core, and why:
 ## Consequences
 
 - A line slot on `pixi-reels/core` was estimated at about 118 KB minified
-  with every low and medium row moved; with the five moved in 5.2 it is
-  154.5 KB (45.5 KB gzipped). Imports from `pixi-reels` do not change, so
+  with every low and medium row moved; with the eleven moved in 5.2 it is
+  136.8 KB on the development build (39.6 KB gzipped) and 124.7 KB on the
+  production build (35.3 KB). Imports from `pixi-reels` do not change, so
   this ships as a minor.
 - Each feature is a separate refactor of the three largest classes. The
-  plan was one PR each; 5.2 moved the first five in one PR. The order is:
+  plan was one PR each; 5.2 moved eleven in one PR. The order was:
   1. cascade (the largest, and the most separate)
   2. growth
   3. nudge
@@ -170,24 +201,15 @@ What stayed in core, and why:
 - Features touch each other: pins migrate on a MultiWays reshape and ride
   cascade survivors. A feature uses another's seam when that feature is
   installed, and never imports it.
-- The v1 rename guards (about 1.1 KB) date from two majors ago. They become
-  dev-only, or go in the next major.
+- The v1 rename guards (about 1.1 KB) date from two majors ago. They are
+  development-only since ADR 026.
 - The core entry gets its own API-surface and type-probe checks.
 
 ## Related: production error messages
 
-Long message strings make up 13% of the minified bundle. Replacing them with
-codes would take the minimal bundle from 57.1 KB to 48.5 KB gzipped (an upper
-bound). That is more than any single subpath saves. The idea:
-
-- development builds keep the full text
-- production builds (`NODE_ENV=production`) throw `pixi-reels E123` with a
-  docs link
-- the checks still run either way, so the engine still fails loud
-
-This is its own decision, with its own ADR, and it can land before any
-feature moves. Combined with the subpaths, the estimate is about 33-35 KB
-gzipped for a line slot.
+[ADR 026](./026-production-build.md): the package ships a production build
+with short error codes, which takes the core line slot from 39.6 KB to
+35.3 KB gzipped, close to the 33-35 KB estimated here.
 
 ## Alternatives considered
 

@@ -16,6 +16,8 @@ tags:
 Curvature is presentation only. It never changes what lands where,
 `getVisibleGrid()`, or any event payload.
 
+On a set built from `pixi-reels/core`, `.curve()`, `.curvePerReel()` and `setCurve()` need the `curve` feature: `import { curve } from 'pixi-reels/curve'` and `.use(curve)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it. A flat game that fakes depth with a gradient mask never pays for the drum.
+
 <a id="two-ways-to-draw-it"></a>
 
 ## Two drawing modes

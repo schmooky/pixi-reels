@@ -61,9 +61,19 @@ new ReelSetBuilder().use(cascade).tumble({ fall, dropIn }) // ...
 | `pixi-reels/layout` | `resize`, `restore` |
 | `pixi-reels/nudge` | `reelSet.nudge`, `reel.nudge` |
 | `pixi-reels/drive` | `.motionModel('drive', config)` |
+| `pixi-reels/skip` | `setReelGroups`, `'quicken'` presses and `skipMode('quicken')`, `setAnticipation(reels, { protect })` |
+| `pixi-reels/pins` | `pin`, `unpin`, `movePin`, `refreshPinOverlaysForReel` (reading `pins` / `getPin` needs nothing) |
+| `pixi-reels/multiways` | `.multiways()`, `setShape` |
+| `pixi-reels/curve` | `.curve()`, `.curvePerReel()`, `setCurve` |
+| `pixi-reels/swap` | `swapSymbols` |
+| `pixi-reels/promote` | `promote` |
 
 A missing feature's method throws and names the import; a missing feature's builder option
-throws at `build()`.
+throws at `build()`. Most games want `skip`.
+
+The package has a development build (default: full messages, v1 rename guards) and a
+production build (the `production` export condition: errors as `pixi-reels E1a2b3c [values]`,
+notices without text, no rename guards). Codes map to messages in `pixi-reels/messages.json`.
 
 ## Speed profiles
 

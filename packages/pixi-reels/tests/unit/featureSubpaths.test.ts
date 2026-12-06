@@ -12,10 +12,16 @@ import type { Ticker } from 'pixi.js';
 import * as root from '../../src/index.js';
 import * as core from '../../src/core/index.js';
 import { cascade } from '../../src/cascade/index.js';
+import { curve } from '../../src/curve/index.js';
 import { drive } from '../../src/drive/index.js';
 import { grow } from '../../src/grow/index.js';
 import { layout } from '../../src/layout/index.js';
+import { multiways } from '../../src/multiways/index.js';
 import { nudge } from '../../src/nudge/index.js';
+import { pins } from '../../src/pins/index.js';
+import { promote } from '../../src/promote/index.js';
+import { skip } from '../../src/skip/index.js';
+import { swap } from '../../src/swap/index.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import type { ReelSetFeature } from '../../src/core/features.js';
@@ -69,6 +75,28 @@ describe('pixi-reels/core without features', () => {
     await expect(reelSet.nudge(0, step)).rejects.toThrow(needs('nudge'));
     await expect(reelSet.reels[0].nudge(step)).rejects.toThrow(needs('nudge'));
 
+    await expect(reelSet.swapSymbols([])).rejects.toThrow(needs('swap'));
+    expect(() => reelSet.promote([])).toThrow(needs('promote'));
+    expect(() => reelSet.setCurve(0.3)).toThrow(needs('curve'));
+    expect(() => reelSet.setShape([3, 3, 3])).toThrow(needs('multiways'));
+
+    expect(() => reelSet.pin(0, 0, 'a')).toThrow(needs('pins'));
+    expect(() => reelSet.unpin(0, 0)).toThrow(needs('pins'));
+    await expect(reelSet.movePin({ reel: 0, cell: 0 }, { reel: 1, cell: 0 })).rejects.toThrow(needs('pins'));
+    expect(() => reelSet.refreshPinOverlaysForReel(0)).toThrow(needs('pins'));
+
+    expect(() => reelSet.setReelGroups([[0], [1, 2]])).toThrow(needs('skip'));
+    expect(() => reelSet.setAnticipation([2], { protect: 'once' })).toThrow(needs('skip'));
+    const round = reelSet.spin();
+    reelSet.setResult([grid[0], grid[0], grid[0]]);
+    expect(() => reelSet.requestSkip({ mode: 'quicken' })).toThrow(needs('skip'));
+    reelSet.slamStop();
+    await round;
+
+    // Reading pins needs nothing.
+    expect(reelSet.pins.size).toBe(0);
+    expect(reelSet.getPin(0, 0)).toBeUndefined();
+
     reelSet.destroy();
   });
 
@@ -87,6 +115,28 @@ describe('pixi-reels/core without features', () => {
     expect(() => coreBuilder().motionModel('drive', { accelFrames: 20 }).build()).toThrow(
       /^motionModel\('drive'\) needs the 'drive' feature/,
     );
+    expect(() => coreBuilder().curve(0.3).build()).toThrow(/^curve\(\) needs the 'curve' feature/);
+    expect(() => coreBuilder().curvePerReel([0, 0.3, 0]).build()).toThrow(/^curve\(\) needs the 'curve' feature/);
+    expect(() => coreBuilder().skipMode('quicken').build()).toThrow(/^skipMode\('quicken'\) needs the 'skip' feature/);
+    expect(() =>
+      new core.ReelSetBuilder()
+        .reels(3)
+        .multiways({ minCells: 2, maxCells: 4, reelExtent: 400 })
+        .symbolSize(120, 100)
+        .ticker(new FakeTicker() as unknown as Ticker)
+        .symbols((r) => r.register('a', HeadlessSymbol, {}))
+        .build(),
+    ).toThrow(/^multiways\(\) needs the 'multiways' feature/);
+  });
+
+  it('a plain skip press and a slam default need no feature', async () => {
+    const reelSet = coreBuilder().skipMode('slam').build();
+    const round = reelSet.spin();
+    reelSet.setResult([0, 1, 2].map(() => ({ visible: ['a', 'b', 'c'] })));
+    reelSet.skipSpin();
+    const result = await round;
+    expect(result.wasSkipped).toBe(true);
+    reelSet.destroy();
   });
 });
 
@@ -121,7 +171,7 @@ describe('builder.use()', () => {
 
 describe('entries', () => {
   it('each feature entry exports one feature named after its subpath', () => {
-    const features = { cascade, drive, grow, layout, nudge };
+    const features = { cascade, curve, drive, grow, layout, multiways, nudge, pins, promote, skip, swap };
     for (const [name, feature] of Object.entries(features)) expect(feature.name).toBe(name);
   });
 

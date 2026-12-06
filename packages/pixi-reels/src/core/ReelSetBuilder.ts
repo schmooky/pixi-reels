@@ -326,6 +326,8 @@ export class ReelSetBuilder<Id extends string = string> {
    * there is no render texture or shader, and a flat set (the default) pays
    * nothing at all.
    *
+   * Needs the `curve` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @param curve `0` = flat, `1` = a hard barrel. Pass
    *   {@link ReelCurveConfig} to also tune `depth`, the cross-axis narrowing
    *   that keeps it reading as a drum rather than a squeezed flat strip.
@@ -346,6 +348,8 @@ export class ReelSetBuilder<Id extends string = string> {
    * Use it when the reels are not all the same size, or for the common trick
    * of bending the middle reels harder than the outer ones so the board reads
    * as one wide drum rather than five identical ones.
+   *
+   * Needs the `curve` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    *
    * @example
    * builder.curvePerReel([0.2, 0.35, 0.5, 0.35, 0.2]);
@@ -392,6 +396,8 @@ export class ReelSetBuilder<Id extends string = string> {
    *
    * `'warp'` requires {@link ReelSetBuilder.renderer}.
    *
+   * Needs the `curve` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * builder.curve(0.5).curveMode('warp').renderer(app.renderer);
    */
@@ -430,6 +436,8 @@ export class ReelSetBuilder<Id extends string = string> {
    *
    * The built-in masks move their two outer edges out by the same amount, so
    * the overhang of the outermost reels draws too.
+   *
+   * Needs the `curve` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    *
    * @example
    * builder.curve(0.45).curveMode('warp').curveBleed(40).renderer(app.renderer);
@@ -573,6 +581,8 @@ export class ReelSetBuilder<Id extends string = string> {
    *
    * Mutually exclusive with big-symbol registration (`SymbolData.size`).
    * Mutually exclusive with cascade mode in v1.
+   *
+   * Needs the `multiways` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   multiways(config: MultiWaysConfig): this {
     assertNoV1Keys(config, V1_OPTION_KEYS['multiways()'], 'multiways()');
@@ -937,6 +947,8 @@ export class ReelSetBuilder<Id extends string = string> {
    * `'slam'` places them (the default), `'quicken'` asks each for its landing
    * sooner. See `SkipMode`. `requestSkip({ mode })` and `skipSpin({ mode })`
    * override it per press; `slamStop()` is always a slam.
+   *
+   * `'quicken'` needs the `skip` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   skipMode(mode: SkipMode): this {
     this._skipMode = mode;

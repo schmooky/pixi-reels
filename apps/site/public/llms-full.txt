@@ -523,6 +523,8 @@ reelSet.setResult(serverGrid);          // serverGrid[i].visible.length === shap
 await promise;
 ```
 
+On a set built from `pixi-reels/core`, `.multiways()` and `setShape()` need the `multiways` feature: `import { multiways } from 'pixi-reels/multiways'` and `.use(multiways)` on the builder, or `build()` throws. `ReelSetBuilder` from `pixi-reels` already has it.
+
 #### Call order
 
 1. `spin()`: the reels scroll at the previous shape's cell size.
@@ -3204,6 +3206,8 @@ Tags: curve, curvature, perspective, projection, cylinder, drum, 3d
 Curvature is presentation only. It never changes what lands where,
 `getVisibleGrid()`, or any event payload.
 
+On a set built from `pixi-reels/core`, `.curve()`, `.curvePerReel()` and `setCurve()` need the `curve` feature: `import { curve } from 'pixi-reels/curve'` and `.use(curve)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it. A flat game that fakes depth with a gradient mask never pays for the drum.
+
 #### Two drawing modes
 
 ```ts
@@ -3460,6 +3464,12 @@ path, so the win presenter needs no second code path.
 `skipStage` tells you where the round is: 0 before any press, 2 after the
 press that ended it, and 1 while a protected tease is still running (see
 below). Drive the button's look from it.
+
+On a set built from `pixi-reels/core`, the three calls work as they are. Reel
+groups (`setReelGroups()`), `'quicken'` presses and tease protection
+(`setAnticipation(reels, { protect })`) need the `skip` feature:
+`import { skip } from 'pixi-reels/skip'` and `.use(skip)` on the builder.
+Most games want it. `ReelSetBuilder` from `pixi-reels` already has it.
 
 #### Skip granularity
 
@@ -4304,6 +4314,8 @@ await reelSet.movePin({ reel, cell }, { reel: reel - 1, cell }, { duration: 600 
 // Release it.
 reelSet.unpin(reel, cell);
 ```
+
+On a set built from `pixi-reels/core`, `pin()`, `unpin()` and `movePin()` need the `pins` feature: `import { pins } from 'pixi-reels/pins'` and `.use(pins)` on the builder. Reading `reelSet.pins` and `getPin()` works without it. `ReelSetBuilder` from `pixi-reels` already has it.
 
 #### What a pin guarantees
 
@@ -5658,10 +5670,34 @@ const reelSet = new ReelSetBuilder()
 | `pixi-reels/layout` | `resize()`, `restore()` |
 | `pixi-reels/nudge` | `reelSet.nudge()`, `reel.nudge()` |
 | `pixi-reels/drive` | `.motionModel('drive', config)` |
+| `pixi-reels/skip` | `setReelGroups()`, the `'quicken'` skip mode, `setAnticipation(reels, { protect })` |
+| `pixi-reels/pins` | `pin()`, `unpin()`, `movePin()`, `refreshPinOverlaysForReel()`. Reading `pins` and `getPin()` needs nothing |
+| `pixi-reels/multiways` | `.multiways()`, `reelSet.setShape()` |
+| `pixi-reels/curve` | `.curve()`, `.curvePerReel()`, `reelSet.setCurve()`; `.curveMode()`, `.curveBleed()` and `.curveFocus()` tune it |
+| `pixi-reels/swap` | `swapSymbols()` |
+| `pixi-reels/promote` | `promote()` |
+
+Most games want `skip`: a plain skip press, `skipSpin()` and `slamStop()` work without it, but reel groups, quicken presses and tease protection are what make a skip button feel right. Install it unless you have decided against all three.
 
 Everything else, `pixi-reels/core` exports exactly as `pixi-reels` does, and both build the same `ReelSet` class. A method whose feature is missing still exists and is typed; calling it throws an error that names the import to add. A builder option whose feature is missing (`.tumble()` without `cascade`) throws at `build()`.
 
-A line slot built from `pixi-reels/core` comes to about 45 KB gzipped against 58 KB from `pixi-reels` (minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
+A line slot built from `pixi-reels/core` comes to about 35 KB gzipped against 53 KB from `pixi-reels` (the production build below, minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
+
+#### Development and production builds
+
+The package ships two builds of the same code. Bundlers choose between them with the `production` export condition, so most games need no setting:
+
+- **Development**, the default. Every error explains what went wrong and what to do, every console notice reads as advice, and a v1 method or option name throws with its v2 spelling.
+- **Production**, picked by Vite and webpack in a production build. The behaviour is the same, and every check still runs, but an error reads `pixi-reels E1a2b3c [values]`: a code for the message, then the values it was filled with. A console notice keeps its code and drops its text, and the v1 rename guards are gone. This takes about 4 KB gzipped off a line slot.
+
+To read a production error, run the same thing on the development build, or look the code up in `pixi-reels/messages.json`, which maps every code to its message template (`{0}`, `{1}` are the values in order):
+
+```ts
+import messages from 'pixi-reels/messages.json';
+messages['Eab9430']; // "{0} needs the '{1}' feature, which this reel set was built without. ..."
+```
+
+esbuild and Rollup do not set the condition themselves. Add it to get the production build: `conditions: ['production']` for esbuild, `exportConditions: ['production']` in `@rollup/plugin-node-resolve`.
 
 #### Tumble
 
@@ -6589,7 +6625,7 @@ The PIXI.Container that runs the reels. Build it with ReelSetBuilder, then call 
 
 Every method on this page is synchronous unless its return type is `Promise`. Most errors throw synchronously at the call site, in the same stack frame you wrote. The exceptions are cancellation: `spin()` rejects on its watchdog or `SpinOptions.signal`, and `nudge()` rejects with an `AbortError`.
 
-Some methods belong to an optional feature: `refill`, `destroySymbols` and `runCascade` to `cascade`; `addReels`, `removeReels`, `addRows`, `removeRows`, `setColumn`, `splitSymbol`, `resetColumns` and `expand` to `grow`; `resize` and `restore` to `layout`; `nudge` to `nudge`. A set built with `ReelSetBuilder` from `pixi-reels` has them all. On one built from `pixi-reels/core` without the feature, the method throws (or rejects) and names the import to add. See [Smaller bundles](/reference/api-builder/#smaller-bundles-pixi-reelscore).
+Some methods belong to an optional feature: `refill`, `destroySymbols` and `runCascade` to `cascade`; `addReels`, `removeReels`, `addRows`, `removeRows`, `setColumn`, `splitSymbol`, `resetColumns` and `expand` to `grow`; `resize` and `restore` to `layout`; `nudge` to `nudge`; `pin`, `unpin`, `movePin` and `refreshPinOverlaysForReel` to `pins`; `setReelGroups` to `skip` (with `'quicken'` presses and tease protection); `setShape` to `multiways`; `setCurve` to `curve`; `swapSymbols` to `swap`; `promote` to `promote`. A set built with `ReelSetBuilder` from `pixi-reels` has them all. On one built from `pixi-reels/core` without the feature, the method throws (or rejects) and names the import to add. See [Smaller bundles](/reference/api-builder/#smaller-bundles-pixi-reelscore).
 
 #### Spin
 
@@ -7015,7 +7051,7 @@ Two groups of terms are mixed here: slot vocabulary, which every slot uses whate
 
 **`ReelSet`**. The top-level object, the whole slot board: a PixiJS container that holds the reels, the spin controller, the speed manager and the spotlight. You build one with `new ReelSetBuilder()...build()` and `addChild` it to your stage.
 
-**`pixi-reels/core` / feature**. `pixi-reels/core` is the main entry with a builder that installs no optional mechanic. A feature is one of those mechanics (`cascade`, `grow`, `layout`, `nudge`, `drive`), exported from its own subpath and installed with `builder.use()`. `ReelSetBuilder` from `pixi-reels` installs every feature, so only a game trimming its bundle meets them.
+**`pixi-reels/core` / feature**. `pixi-reels/core` is the main entry with a builder that installs no optional mechanic. A feature is one of those mechanics (`skip`, `pins`, `cascade`, `multiways`, `grow`, `layout`, `nudge`, `drive`, `curve`, `swap`, `promote`), exported from its own subpath and installed with `builder.use()`. `ReelSetBuilder` from `pixi-reels` installs every feature, so only a game trimming its bundle meets them.
 
 **`ReelSetBuilder`**. A fluent builder (chainable methods) that turns a pile of config into a `ReelSet`. It checks every required call at `.build()` time, so you cannot forget to wire a piece.
 
@@ -8540,6 +8576,10 @@ Generic object pool for reusing expensive-to-create objects.
 ### PathMaskStrategy
 URL: https://pixi-reels.schmooky.dev/api/classes/index.PathMaskStrategy/
 Any mask you can draw, without the class.
+
+### PerspectiveCell
+URL: https://pixi-reels.schmooky.dev/api/classes/index.PerspectiveCell/
+The PerspectiveCell class in the pixi-reels API.
 
 ### PhaseCardSymbol
 URL: https://pixi-reels.schmooky.dev/api/classes/index.PhaseCardSymbol/

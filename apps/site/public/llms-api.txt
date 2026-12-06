@@ -24,6 +24,7 @@
 - [ImmediateMode](https://pixi-reels.schmooky.dev/api/classes/index.ImmediateMode/)
 - [ObjectPool](https://pixi-reels.schmooky.dev/api/classes/index.ObjectPool/)
 - [PathMaskStrategy](https://pixi-reels.schmooky.dev/api/classes/index.PathMaskStrategy/)
+- [PerspectiveCell](https://pixi-reels.schmooky.dev/api/classes/index.PerspectiveCell/)
 - [PhaseCardSymbol](https://pixi-reels.schmooky.dev/api/classes/index.PhaseCardSymbol/)
 - [PhaseFactory](https://pixi-reels.schmooky.dev/api/classes/index.PhaseFactory/)
 - [RectMaskStrategy](https://pixi-reels.schmooky.dev/api/classes/index.RectMaskStrategy/)

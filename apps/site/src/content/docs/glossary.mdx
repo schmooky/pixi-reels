@@ -69,7 +69,7 @@ Two groups of terms are mixed here: slot vocabulary, which every slot uses whate
 
 **`ReelSet`**. The top-level object, the whole slot board: a PixiJS container that holds the reels, the spin controller, the speed manager and the spotlight. You build one with `new ReelSetBuilder()...build()` and `addChild` it to your stage.
 
-**`pixi-reels/core` / feature**. `pixi-reels/core` is the main entry with a builder that installs no optional mechanic. A feature is one of those mechanics (`cascade`, `grow`, `layout`, `nudge`, `drive`), exported from its own subpath and installed with `builder.use()`. `ReelSetBuilder` from `pixi-reels` installs every feature, so only a game trimming its bundle meets them.
+**`pixi-reels/core` / feature**. `pixi-reels/core` is the main entry with a builder that installs no optional mechanic. A feature is one of those mechanics (`skip`, `pins`, `cascade`, `multiways`, `grow`, `layout`, `nudge`, `drive`, `curve`, `swap`, `promote`), exported from its own subpath and installed with `builder.use()`. `ReelSetBuilder` from `pixi-reels` installs every feature, so only a game trimming its bundle meets them.
 
 **`ReelSetBuilder`**. A fluent builder (chainable methods) that turns a pile of config into a `ReelSet`. It checks every required call at `.build()` time, so you cannot forget to wire a piece.
 

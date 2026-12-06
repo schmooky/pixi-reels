@@ -137,13 +137,18 @@ import Callout from '../../components/arch/Callout.astro';
   <p>
     Optional mechanics attach the same way. <code>pixi-reels/core</code> exports
     everything the main entry does, with a builder that installs no feature;
-    <code>pixi-reels/cascade</code>, <code>/grow</code>, <code>/layout</code>,
-    <code>/nudge</code> and <code>/drive</code> each export one feature for
+    <code>pixi-reels/skip</code>, <code>/pins</code>, <code>/cascade</code>,
+    <code>/multiways</code>, <code>/grow</code>, <code>/layout</code>,
+    <code>/nudge</code>, <code>/drive</code>, <code>/curve</code>,
+    <code>/swap</code> and <code>/promote</code> each export one feature for
     <code>builder.use()</code>. The <code>ReelSet</code> keeps every method
     with its types either way: without its feature, a method throws and names
-    the import to add. The main entry's builder installs all five, so the
+    the import to add. The main entry's builder installs all of them, so the
     split costs nothing to a game that ignores it
     (<a href="https://github.com/schmooky/pixi-reels/blob/main/docs/adr/025-feature-subpaths.md">ADR 025</a>).
+    A production bundle also gets a build of the same code with short error
+    codes in place of the messages
+    (<a href="https://github.com/schmooky/pixi-reels/blob/main/docs/adr/026-production-build.md">ADR 026</a>).
   </p>
 
   <Diagram height={300} caption="Two subpaths attach from outside and never ship unless imported. Testing swaps the ticker and the art; debug only reads.">
@@ -209,7 +214,7 @@ import Callout from '../../components/arch/Callout.astro';
         <li><code>cascade/</code>, <code>board/</code>, <code>pins/</code> tumble physics, boards and Hold &amp; Win, sticky cells</li>
         <li><code>events/</code>, <code>utils/</code> the typed emitter, the ticker wrapper, gsap plumbing, notices</li>
         <li><code>debug/</code>, <code>testing/</code> the two tool subpaths</li>
-        <li><code>cascade/</code>, <code>grow/</code>, <code>layout/</code>, <code>nudge/</code>, <code>drive/</code> optional features, one subpath each, installed with <code>builder.use()</code>; <code>allFeatures.ts</code> is the builder that installs them all</li>
+        <li><code>skip/</code>, <code>pins/</code>, <code>cascade/</code>, <code>multiways/</code>, <code>grow/</code>, <code>layout/</code>, <code>nudge/</code>, <code>drive/</code>, <code>curve/</code>, <code>swap/</code>, <code>promote/</code> optional features, one subpath each, installed with <code>builder.use()</code>; <code>allFeatures.ts</code> is the builder that installs them all</li>
       </ul>
     </div>
     <div class="rounded-lg border border-border bg-card p-4">
