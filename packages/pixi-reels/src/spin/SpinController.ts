@@ -18,7 +18,7 @@ import type {
 } from '../config/types.js';
 import type { SpeedManager } from '../speed/SpeedManager.js';
 import type { FrameBuilder } from '../frame/FrameBuilder.js';
-import type { SpinResult, SkipInfo } from '../events/ReelEvents.js';
+import type { SpinResult, SkipInfo, SpinAbortCause } from '../events/ReelEvents.js';
 import { skipContextOf } from '../events/ReelEvents.js';
 import { EventEmitter } from '../events/EventEmitter.js';
 import type { ReelSetEvents } from '../events/ReelEvents.js';
@@ -36,11 +36,12 @@ import type { SpinningMode } from './modes/SpinningMode.js';
 import { StandardMode } from './modes/StandardMode.js';
 import type { Disposable } from '../utils/Disposable.js';
 import { TickerRef } from '../utils/TickerRef.js';
+import { ReelClock } from '../utils/ReelClock.js';
+import { DEFAULT_GSAP } from '../utils/gsap.js';
 import { coordinateBigSymbols } from './bigSymbolBlocks.js';
 import { noticeError, noticeWarn, noticeWarnOnce } from '../utils/notify.js';
-import type { CellPin } from '../pins/CellPin.js';
 import type { ColumnTarget } from '../frame/ColumnTarget.js';
-import type { Cell } from '../cascade/tumbleAlgorithm.js';
+import { missingFeature, requireMethod, type FeatureMethods } from '../core/features.js';
 
 
 /**
@@ -139,20 +140,10 @@ export interface SpinControllerHooks {
   peekTargetShape(): number[] | null;
   /** Clear pending shape after AdjustPhase runs. */
   clearTargetShape(): void;
+  /** The board as `ColumnTarget[]`, for putting it back when a round is voided. */
+  boardTargets(): ColumnTarget[];
   /** Reel pixel-box height for MultiWays cell-height derivation. */
-  multiwaysReelExtent: number;
-  /** Reel-scoped pin lookup. Used to build AdjustPhase tween descriptors. */
-  getPinsOnReel(reelIndex: number): CellPin[];
-  /**
-   * Migrate pins on a reel to a new visible-cell count, returning the
-   * resulting moves. Mutates the pin map directly inside ReelSet.
-   */
-  migratePinsForReel(reelIndex: number, newCells: number): {
-    pin: CellPin;
-    fromCell: number;
-    toCell: number;
-    clamped: boolean;
-  }[];
+  multiwaysReelExtent: () => number;
   /**
    * Reposition + resize every pin overlay on the given reel. Called after
    * AdjustPhase commits a MultiWays reshape so overlays move to their new
@@ -199,80 +190,83 @@ interface ResolvedSkip {
 /** The context the engine's own slams hand to phases: abort, timeout, error recovery, `slamStop()`. */
 const SLAM_CTX: SkipContext = { mode: 'slam' };
 
-function skipInfo(reels: number[], partial: boolean, ctx: SkipContext): SkipInfo {
+/** @internal What `skip:requested` / `skip:completed` carry. */
+export function skipInfo(reels: number[], partial: boolean, ctx: SkipContext): SkipInfo {
   return { reels, partial, ...skipContextOf(ctx) };
 }
 
 export class SpinController implements Disposable {
-  private _reels: Reel[];
-  private _speedManager: SpeedManager;
-  private _frameBuilder: FrameBuilder;
-  private _phaseFactory: PhaseFactory;
-  private _events: EventEmitter<ReelSetEvents>;
+  /** @internal */ _reels: Reel[];
+  /** @internal */ _speedManager: SpeedManager;
+  /** @internal */ _frameBuilder: FrameBuilder;
+  /** @internal */ _phaseFactory: PhaseFactory;
+  /** @internal */ _events: EventEmitter<ReelSetEvents>;
   private _tickerRef: TickerRef;
   private _spinningMode: SpinningMode;
   private _defaultSpinMode: 'standard' | 'cascade';
-  private _currentSpinMode: 'standard' | 'cascade' = 'standard';
+  /** @internal */ _currentSpinMode: 'standard' | 'cascade' = 'standard';
   private _hooks: SpinControllerHooks;
+  /** @internal The installed features' methods, which `ReelSet` hands over. */
+  _methods: Partial<FeatureMethods> = {};
 
-  private _isSpinning = false;
-  private _spinStartTime = 0;
-  private _resultSymbols: ColumnTarget[] | null = null;
-  private _anticipationReels: number[] = [];
+  /** @internal */ _isSpinning = false;
+  /** @internal */ _spinStartTime = 0;
+  /** @internal */ _resultSymbols: ColumnTarget[] | null = null;
+  /** @internal */ _anticipationReels: number[] = [];
   /**
    * How the START of each anticipation reel's slow-down is spaced. See
    * {@link setAnticipation}. `0` (or a single tease reel) reproduces the
    * legacy behaviour where every anticipation reel begins slowing at once.
    */
-  private _anticipationStagger: AnticipationStagger = 0;
+  /** @internal */ _anticipationStagger: AnticipationStagger = 0;
   /**
    * Progressive slow-down curve applied across the tease sequence, or `null`
    * for the flat default (every anticipation reel drops to the phase default
    * of 30% spin speed). See {@link setAnticipation}. Cleared per spin.
    */
-  private _anticipationSlowdown: AnticipationSlowdown | null = null;
+  /** @internal */ _anticipationSlowdown: AnticipationSlowdown | null = null;
   /**
    * Explicit tease shape from `setAnticipation(reels, { curve })`, replacing
    * the built-in decelerate-then-hold. `null` for the legacy shape. Cleared
    * per spin.
    */
-  private _anticipationCurve: AnticipationCurve | null = null;
+  /** @internal */ _anticipationCurve: AnticipationCurve | null = null;
   /**
    * Travel anchor from `setAnticipation(reels, { cells })`: end the tease after
    * this many symbol pitches rather than after the scripted hold. `null` for a
    * time-anchored tease. Cleared per spin.
    */
-  private _anticipationCells: AnticipationCells | null = null;
+  /** @internal */ _anticipationCells: AnticipationCells | null = null;
   /** Per-reel curve after the function form is resolved. Keyed by reel index. */
-  private readonly _resolvedCurves = new Map<number, AnticipationSegment[]>();
+  /** @internal */ readonly _resolvedCurves = new Map<number, AnticipationSegment[]>();
   /** Per-reel travel target after the function form is resolved. */
-  private readonly _resolvedCells = new Map<number, number>();
+  /** @internal */ readonly _resolvedCells = new Map<number, number>();
   /**
    * Explicit anticipation hold (ms) that OVERRIDES the active speed profile's
    * `anticipationDelay`. Set via `setAnticipation(reels, { duration })`. `null`
    * means "use the profile". A positive value also lets the tease play when the
    * profile's `anticipationDelay` is `0` (Turbo / SuperTurbo). Cleared per spin.
    */
-  private _anticipationDuration: number | null = null;
+  /** @internal */ _anticipationDuration: number | null = null;
   /**
    * Tease-protect mode for this spin, or `null` for none. Set via
    * `setAnticipation(reels, { protect })`; see {@link AnticipationProtect}.
    * Decides whether a `skip()` / `requestSkip()` press is allowed to end a
    * tease or only lands the reels around it. Cleared per spin.
    */
-  private _anticipationProtect: AnticipationProtect = false;
+  /** @internal */ _anticipationProtect: AnticipationProtect = false;
   /**
    * `true` once a protected press has spent `'once'` protection, so the next
    * press slams everything. Never set under `'always'` (which is unspendable).
    * Cleared per spin.
    */
-  private _protectSpent = false;
+  /** @internal */ _protectSpent = false;
   /**
    * Reels that actually entered a tease this spin. populated when
    * `anticipation:reel` fires, drained in `_markLanded` to fire
    * `anticipation:reelEnd` only for reels that teased. Cleared per spin.
    */
-  private _teasingReels = new Set<number>();
+  /** @internal */ _teasingReels = new Set<number>();
   /**
    * Reels that finished an anticipation tease this spin. Read into every
    * later `PhaseCreateContext` for that reel, so a phase picks up its
@@ -286,8 +280,8 @@ export class SpinController implements Disposable {
    * `k` awaits the deferred of the reel at order `k-1` before starting its
    * tease. Rebuilt each `setAnticipation('sequential')`; cleared per spin.
    */
-  private _reelLandedResolvers: Map<number, () => void> = new Map();
-  private _reelLandedPromises: Map<number, Promise<void>> = new Map();
+  /** @internal */ _reelLandedResolvers: Map<number, () => void> = new Map();
+  /** @internal */ _reelLandedPromises: Map<number, Promise<void>> = new Map();
   private _stopDelayOverride: number[] | null = null;
   /**
    * A named drop order (`ReelSet.setDropOrder('ltr' | 'rtl' | 'all')`), kept
@@ -299,17 +293,19 @@ export class SpinController implements Disposable {
    * Per-spin stagger position of each spinning reel, or `null` to stagger by
    * reel index (the default). See `spin()`'s `round.stagger`.
    */
-  private _staggerRank: Map<number, number> | null = null;
+  /** @internal */ _staggerRank: Map<number, number> | null = null;
   /**
    * Reel groups, or `null` when every reel is on its own. See
    * {@link setReelGroups}. Like `_stopDelayOverride` this PERSISTS across
    * spins: a group layout describes the board, not one round.
+   *
+   * @internal
    */
-  private _reelGroups: number[][] | null = null;
-  /** Reel index -> its group's position. Derived from `_reelGroups`. */
-  private _groupOfReel: number[] = [];
-  private _activePhases: Map<number, ReelPhase<any>> = new Map();
-  private _landedReels = new Set<number>();
+  _reelGroups: number[][] | null = null;
+  /** @internal Reel index -> its group's position. Derived from `_reelGroups`. */
+  _groupOfReel: number[] = [];
+  /** @internal */ _activePhases: Map<number, ReelPhase<any>> = new Map();
+  /** @internal */ _landedReels = new Set<number>();
   /**
    * Reels landed by a PARTIAL slam. A full slam aborts every in-flight phase
    * chain by bumping `_spinGeneration`, but a partial one must leave the
@@ -318,25 +314,25 @@ export class SpinController implements Disposable {
    * at its own await boundaries via `_isStale`. Cleared per spin / refill and
    * whenever a full slam takes over.
    */
-  private _slammedReels = new Set<number>();
+  /** @internal */ _slammedReels = new Set<number>();
   /**
    * The `SpeedProfile` instance the in-flight spin captured. `spin()` reads
    * `speedManager.active` once and hands that instance to every phase, so any
    * decision made DURING a round has to consult this rather than the live
    * profile. `null` while idle.
    */
-  private _activeSpinSpeed: SpeedProfile | null = null;
+  /** @internal */ _activeSpinSpeed: SpeedProfile | null = null;
   /**
    * The profile the round STARTED on. A live `setSpeed` moves
    * `_activeSpinSpeed` but never this: what was decided at the start of the
    * round (whether reels tease and for how long, the tumble handover) stays
    * decided, and everything that reads those decisions reads this.
    */
-  private _roundSpeed: SpeedProfile | null = null;
+  /** @internal */ _roundSpeed: SpeedProfile | null = null;
   /** The round is a tumble spin, with a fall: not a refill. */
-  private _roundFalls = false;
+  /** @internal */ _roundFalls = false;
   /** `spin:allStarted` is a once-per-round announcement; this is the latch. */
-  private _allStartedEmitted = false;
+  /** @internal */ _allStartedEmitted = false;
   /**
    * Minimum spin time (ms) override, replacing the active speed profile's
    * `minimumSpinTime` floor. A single number applies to every reel; an array
@@ -350,18 +346,21 @@ export class SpinController implements Disposable {
    * reels skip START / SPIN / STOP and stay on their current symbols.
    * Cleared at the start of every spin.
    */
-  private _heldReels = new Set<number>();
-  private _wasSkipped = false;
+  /** @internal */ _heldReels = new Set<number>();
+  private _lastRoundAborted = false;
+  /** The set's clock. Ticker deltas and every wait of the round run on it. */
+  /** @internal */ readonly _clock: ReelClock;
+  /** @internal */ _wasSkipped = false;
   /** The mode of the last press that freed reels this round, for `SpinResult.skipMode`. */
-  private _skipMode: SkipMode | null = null;
+  /** @internal */ _skipMode: SkipMode | null = null;
   /** The press behind `_skipMode`, for `SpinResult.skipContext`. */
-  private _skipCtx: SkipContext | null = null;
+  /** @internal */ _skipCtx: SkipContext | null = null;
   /**
    * A press that arrived before the result; fired by `setResult()`. A
    * `requestSkip()` queues a bare press; a press carried in from between two
    * steps of one round keeps whether it was a `skip()` (see `carrySkip`).
    */
-  private _skipPending: { req: ResolvedSkip; withSideEffects: boolean } | null = null;
+  /** @internal */ _skipPending: { req: ResolvedSkip; withSideEffects: boolean } | null = null;
   /**
    * A press that arrived between two spins of one round: an `expand()` step
    * landed and the next has not started, so nothing was spinning to hear it.
@@ -388,33 +387,40 @@ export class SpinController implements Disposable {
    * press still places a quickened reel: it is un-landed until its stop
    * settles. Cleared per spin / refill.
    */
-  private _quickenedReels = new Set<number>();
+  /** @internal */ _quickenedReels = new Set<number>();
   /**
    * Per quickened reel, the context of the press that freed it: the profile
    * it finishes on and the game's payload, handed to the stop phase the chain
    * creates later.
    */
-  private _quickenCtx = new Map<number, SkipContext>();
+  /** @internal */ _quickenCtx = new Map<number, SkipContext>();
   /**
    * Quicken presses whose freed reels have not all landed. `skip:completed`
    * fires per press as its last reel lands, the way a slam's fires once its
    * reels are placed.
    */
-  private _quickenBatches: Array<{ pending: Set<number>; reels: number[]; partial: boolean; ctx: SkipContext }> = [];
+  /** @internal */ _quickenBatches: Array<{ pending: Set<number>; reels: number[]; partial: boolean; ctx: SkipContext }> = [];
   private _isDestroyed = false;
-  private _currentSpinResolve: ((result: SpinResult) => void) | null = null;
-  private _currentSpinReject: ((error: Error) => void) | null = null;
+  /** @internal */ _currentSpinResolve: ((result: SpinResult) => void) | null = null;
+  /** @internal */ _currentSpinReject: ((error: Error) => void) | null = null;
   /**
    * Set by `_abortSpin()` so the shared settle point `_finishSpin()` rejects
    * the spin promise (and skips the success events) instead of resolving.
    */
-  private _pendingAbortError: Error | null = null;
+  /** @internal */ _pendingAbortError: Error | null = null;
+  /** What ended the round `_pendingAbortError` belongs to, and whether it was voided. */
+  /** @internal */ _pendingAbort: { cause: SpinAbortCause; voided: boolean } | null = null;
+  /**
+   * The board when the round started. An abort with no result puts it back,
+   * so the reels never come to rest on symbols no server sent.
+   */
+  private _startBoard: ColumnTarget[] | null = null;
   /** Removes the active spin's abort listener and clears its watchdog timer. */
   private _spinWatchdogCleanup: (() => void) | null = null;
   /** The `timeoutMs` timer of the round in flight. `setResult()` clears it. */
-  private _spinTimer: ReturnType<typeof setTimeout> | null = null;
+  private _spinTimer: AbortController | null = null;
   /** Incremented on each new spin. If a callback sees a stale generation, it no-ops. */
-  private _spinGeneration = 0;
+  /** @internal */ _spinGeneration = 0;
   /**
    * Round-aware `skip()` state. Lives across `refill()` calls within a
    * round (one `spin()` + its cascade refills) and resets on the next
@@ -429,7 +435,7 @@ export class SpinController implements Disposable {
    *       speed boost in standard mode or auto-slam-refills in cascade).
    *       Subsequent presses also slam.
    */
-  private _skipStage: 0 | 1 | 2 = 0;
+  /** @internal */ _skipStage: 0 | 1 | 2 = 0;
   /**
    * Speed profile name that was active when the round-start boost fired,
    * captured so the next `spin()` can restore it. `null` between rounds and
@@ -464,7 +470,7 @@ export class SpinController implements Disposable {
    * to end of round"). Cleared on the next `spin()` that starts a round,
    * alongside the rest of the stage state.
    */
-  private _autoSlamRefills = false;
+  /** @internal */ _autoSlamRefills = false;
   /** True while the engine lands a refill at once for an earlier press. See {@link isAutoSlamming}. */
   private _autoSlamming = false;
 
@@ -478,8 +484,10 @@ export class SpinController implements Disposable {
     spinningMode?: SpinningMode,
     defaultSpinMode: 'standard' | 'cascade' = 'standard',
     hooks?: SpinControllerHooks,
+    clock?: ReelClock,
   ) {
     this._reels = reels;
+    this._clock = clock ?? new ReelClock(DEFAULT_GSAP);
     this._speedManager = speedManager;
     this._frameBuilder = frameBuilder;
     this._phaseFactory = phaseFactory;
@@ -493,14 +501,27 @@ export class SpinController implements Disposable {
       symbolsData: {},
       peekTargetShape: () => null,
       clearTargetShape: () => {},
-      multiwaysReelExtent: 0,
-      getPinsOnReel: () => [],
-      migratePinsForReel: () => [],
+      boardTargets: () => this._reels.map((reel) => reel.getTarget()),
+      multiwaysReelExtent: () => 0,
       refreshPinOverlaysForReel: () => {},
       buildPinOverlayTweens: () => [],
     };
 
     this._tickerRef.add((ticker) => this._onTick(ticker));
+  }
+
+  /**
+   * True when the last round ended through its abort signal or `timeoutMs`
+   * watchdog, until the next `spin()`. A result that arrives after that is
+   * late, not misplaced.
+   */
+  get lastRoundAborted(): boolean {
+    return this._lastRoundAborted;
+  }
+
+  /** Whether reel `i` is held (`SpinOptions.holdReels`) in the round in flight. */
+  isHeld(i: number): boolean {
+    return this._heldReels.has(i);
   }
 
   get isSpinning(): boolean {
@@ -583,6 +604,26 @@ export class SpinController implements Disposable {
   }
 
   /**
+   * Begin a new round: restore the speed a skip boosted (unless the game
+   * chose a speed since), and reset the skip stage and cascade auto-slam.
+   * `spin()` calls it unless it continues a round; `ReelSet.expand()` calls
+   * it once before its first step, whose spins all continue the expansion.
+   */
+  startRound(): void {
+    if (this._skipPreviousSpeedName !== null) {
+      const prev = this._skipPreviousSpeedName;
+      this._skipPreviousSpeedName = null;
+      this._skipBoostedToName = null;
+      if (!this._manualSpeedSinceBoost && this._speedManager.activeName !== prev) {
+        this._speedManager.set(prev);
+      }
+    }
+    this._manualSpeedSinceBoost = false;
+    this._skipStage = 0;
+    this._autoSlamRefills = false;
+  }
+
+  /**
    * @param round How this spin relates to the round. `continueRound` keeps
    *   the round's skip state (stage, boosted speed) instead of starting a new
    *   round: `ReelSet.expand()` spins each step this way, so a press in one
@@ -613,19 +654,7 @@ export class SpinController implements Disposable {
     // from "user explicitly chose the boosted name, leave alone". the
     // activeName comparison alone can't tell those apart. A continuation
     // spin is not a boundary: the round's press and boost carry on.
-    if (!round?.continueRound) {
-      if (this._skipPreviousSpeedName !== null) {
-        const prev = this._skipPreviousSpeedName;
-        this._skipPreviousSpeedName = null;
-        this._skipBoostedToName = null;
-        if (!this._manualSpeedSinceBoost && this._speedManager.activeName !== prev) {
-          this._speedManager.set(prev);
-        }
-      }
-      this._manualSpeedSinceBoost = false;
-      this._skipStage = 0;
-      this._autoSlamRefills = false;
-    }
+    if (!round?.continueRound) this.startRound();
 
     this._isSpinning = true;
     this._wasSkipped = false;
@@ -639,6 +668,7 @@ export class SpinController implements Disposable {
     this._quickenCtx.clear();
     this._quickenBatches.length = 0;
     this._pendingAbortError = null;
+    this._pendingAbort = null;
     this._spinStartTime = performance.now();
     this._resultSymbols = null;
     this._anticipationReels = [];
@@ -675,6 +705,9 @@ export class SpinController implements Disposable {
       }
     }
     this._spinGeneration++;
+    this._lastRoundAborted = false;
+    this._pendingAbort = null;
+    this._startBoard = this._hooks.boardTargets();
 
     const generation = this._spinGeneration;
     const speed = this._speedManager.active;
@@ -719,7 +752,7 @@ export class SpinController implements Disposable {
    * Generation-guarded so a late rejection from a stale spin (one that
    * was already replaced by a fresh `spin()` call) is dropped silently.
    */
-  private _runReelTask(
+  /** @internal */ _runReelTask(
     p: Promise<void>,
     kind: 'spin' | 'refill',
     reelIndex: number,
@@ -765,6 +798,9 @@ export class SpinController implements Disposable {
     this._assertRegisteredIds(decorated, 'setResult()', this._heldReels);
     this._disarmSpinTimeout();
     this._resultSymbols = symbols;
+    for (let i = 0; i < this._reels.length; i++) {
+      if (!this._heldReels.has(i)) this._reels[i].setLandingData(symbols[i].data);
+    }
     this._tryBeginStopSequence();
     if (this._skipPending) {
       // Deferred `requestSkip()` is an explicit press. bypass the two-stage
@@ -784,431 +820,6 @@ export class SpinController implements Disposable {
       // groups and a step's protected tease still have their say.
       this._autoSlam(() => this._pressSkip(false, { mode: 'slam', speed: null, payload: undefined }));
     }
-  }
-
-  /**
-   * Tumble cascade: place + drop-in for a refill (Moment B). Skips the
-   * fall and the wait-for-result. the caller already cleared the winning
-   * cells in user code and is now handing us the next grid directly.
-   *
-   * Two refill modes:
-   *
-   *   - `'combined'` (default). survivors and new symbols animate together
-   *     in one drop-in phase. The classic Sweet Bonanza / Sugar Rush feel.
-   *   - `'gravity-then-drop'`. survivors slide down to fill holes FIRST
-   *     (gravity stage), then a global hold, then new symbols drop in from
-   *     above (drop-in stage). The Mummyland Treasures / Reactoonz feel.
-   *     gives space for anticipation visuals between the two beats. Per-reel
-   *     stop delays (`setDropOrder`) apply to the drop-in stage only; the
-   *     gravity stage runs simultaneously across all reels.
-   *
-   * The hold between gravity and drop-in is the **max** of three sources
-   * (Promise.all semantics. whichever finishes LAST gates the drop-in):
-   *
-   *   - `gravityHoldMs` (default `250`). fixed wall-clock pause via setTimeout.
-   *   - `gravityHold: Promise<void>`. caller-supplied promise. Use when you
-   *     already have an in-flight animation/SFX/etc. and want to wait for it
-   *     by handle rather than wrapping in a callback.
-   *   - `onGravityComplete: () => Promise<void> | void`. callback invoked
-   *     at the gravity-end boundary; its returned promise is awaited.
-   *
-   * `gravityHoldMs` and `gravityHold` race in parallel (Promise.all of the
-   * two. both must finish before drop-in starts). `onGravityComplete` runs
-   * AFTER both complete, so it can read final state of whatever they were
-   * waiting on.
-   *
-   * Throws if a spin or refill is already in flight, if `.tumble(...)` was
-   * not configured on the builder, if the grid shape doesn't match the
-   * reel set, or if any winner cell is out of range. All validation runs
-   * BEFORE the spinning state is taken so a thrown error leaves the engine
-   * idle (callers can retry without re-entry errors).
-   */
-  async refill(opts: {
-    winners: ReadonlyArray<Cell>;
-    grid: ColumnTarget[];
-    mode?: 'combined' | 'gravity-then-drop';
-    gravityHoldMs?: number;
-    /**
-     * Promise (or zero-arg factory) gating the drop-in stage. Pass a
-     * factory function. `() => Promise<void>`. to defer creation until
-     * the engine actually reaches the gravity-end boundary; the side
-     * effect of building the promise (e.g. starting a multiplier
-     * animation) then lines up with the gravity-end beat the player sees.
-     * Pass a bare `Promise<void>` if you already have an in-flight
-     * animation handle you just want the engine to wait on.
-     */
-    gravityHold?: Promise<void> | (() => Promise<void>);
-    onGravityComplete?: () => Promise<void> | void;
-  }): Promise<SpinResult> {
-    if (this._isSpinning) {
-      throw new Error('Cannot refill while a spin or refill is in progress.');
-    }
-    if (!this._phaseFactory.has('cascade:place')) {
-      throw new Error('refill() requires .tumble(...) on the builder.');
-    }
-
-    // The cascade grid describes the visible window; buffer entries, if any,
-    // ride along untouched. Check the visible run per column.
-    const normalizedGrid = opts.grid;
-    if (normalizedGrid.length !== this._reels.length) {
-      throw new RangeError(
-        `refill: grid has ${normalizedGrid.length} column(s) but the reel set has ` +
-        `${this._reels.length}.`,
-      );
-    }
-    for (let i = 0; i < normalizedGrid.length; i++) {
-      const expected = this._reels[i].visibleCells;
-      if (normalizedGrid[i].visible.length !== expected) {
-        throw new RangeError(
-          `refill: grid column ${i} has ${normalizedGrid[i].visible.length} cell(s) but ` +
-          `reel ${i} has ${expected} visible cell(s).`,
-        );
-      }
-    }
-    for (const w of opts.winners) {
-      if (!Number.isInteger(w.reel) || w.reel < 0 || w.reel >= this._reels.length) {
-        throw new RangeError(
-          `refill: winner.reel ${w.reel} out of range [0, ${this._reels.length}).`,
-        );
-      }
-      const cells = this._reels[w.reel].visibleCells;
-      if (!Number.isInteger(w.cell) || w.cell < 0 || w.cell >= cells) {
-        throw new RangeError(
-          `refill: winner.cell ${w.cell} out of range [0, ${cells}) for reel ${w.reel}.`,
-        );
-      }
-    }
-    // Here, with the other checks: a block that does not fit throws from the
-    // coordinator, and thrown after the state is taken it left the set
-    // spinning with nothing in flight.
-    const decorated = this._coordinateBigSymbols(normalizedGrid, (i) => this._reels[i].visibleCells);
-    this._assertRegisteredIds(decorated, 'refill(): grid');
-
-    this._isSpinning = true;
-    this._wasSkipped = false;
-    this._skipMode = null;
-    this._skipCtx = null;
-    this._skipPending = null;
-    this._quickenedReels.clear();
-    this._quickenCtx.clear();
-    this._quickenBatches.length = 0;
-    this._pendingAbortError = null;
-    this._spinStartTime = performance.now();
-    this._resultSymbols = null;
-    this._anticipationReels = [];
-    this._anticipationStagger = 0;
-    this._anticipationSlowdown = null;
-    this._anticipationCurve = null;
-    this._anticipationCells = null;
-    this._resolvedCurves.clear();
-    this._resolvedCells.clear();
-    this._anticipationDuration = null;
-    this._anticipationProtect = false;
-    this._protectSpent = false;
-    this._teasingReels.clear();
-    this._reelLandedResolvers.clear();
-    this._reelLandedPromises.clear();
-    this._armReelLandedDeferreds();
-    // _stopDelayOverride preserved across entry. see spin() for rationale.
-    // Cascade recipes set `setDropOrder('all')` right before refill() and
-    // would otherwise see their setting clobbered, falling back to the
-    // default `i * speed.stopDelay` left-to-right stagger.
-    this._landedReels.clear();
-    this._slammedReels.clear();
-    this._allStartedEmitted = false;
-    this._activePhases.clear();
-    this._heldReels = new Set();
-    // A refill drops every reel; a step spin's stagger ranks do not apply.
-    this._staggerRank = null;
-    this._spinGeneration++;
-    this._currentSpinMode = 'cascade';
-    this._roundFalls = false;
-
-    const generation = this._spinGeneration;
-    const speed = this._speedManager.active;
-    this._activeSpinSpeed = speed;
-    this._roundSpeed = speed;
-
-    // Normalize grid + build per-reel frames upfront. No waiting on
-    // `setResult` here. the caller provided everything. Reuses the
-    // already-validated `normalizedGrid` from the entry guards.
-    this._resultSymbols = normalizedGrid;
-    const frames: string[][] = [];
-    for (let i = 0; i < this._reels.length; i++) {
-      const reel = this._reels[i];
-      frames.push(
-        this._frameBuilder.build(i, reel.visibleCells, reel.bufferStart, reel.bufferEnd, decorated[i]),
-      );
-    }
-    this._cachedFrames = frames;
-
-    // Group winners per reel and sort ascending. the gravity algorithm
-    // expects ascending winner cells when it builds nonWinnerCells.
-    const winnersByReel = new Map<number, number[]>();
-    for (const w of opts.winners) {
-      let arr = winnersByReel.get(w.reel);
-      if (!arr) {
-        arr = [];
-        winnersByReel.set(w.reel, arr);
-      }
-      arr.push(w.cell);
-    }
-    for (const arr of winnersByReel.values()) arr.sort((a, b) => a - b);
-
-    this._emitSpinStart();
-
-    const resultPromise = new Promise<SpinResult>((resolve, reject) => {
-      this._currentSpinResolve = resolve;
-      // Refills are driven from an already-known grid, so they carry no
-      // external watchdog; the reject is for `destroy()` mid-refill.
-      this._currentSpinReject = reject;
-    });
-
-    // Auto-slam: skip() set this earlier in the round to mean "fast-forward
-    // the rest of this cascade." Bypass the place + dropIn phase chain and
-    // land instantly. `_slam()` sees no active phases, `_resultSymbols` is
-    // set, and per-reel placement happens synchronously.
-    if (this._autoSlamRefills) {
-      this._autoSlam(() => this._slam());
-      this._skipStage = 2;
-      return resultPromise;
-    }
-
-    const mode = opts.mode ?? 'combined';
-
-    if (mode === 'gravity-then-drop') {
-      // Two-stage orchestration. All reels do place + gravity in parallel
-      // (no per-reel stop delay. gravity is a global "settling" beat,
-      // not a reveal). Once every reel's gravity is done, wait for the
-      // combined hold (Promise.all of `gravityHoldMs` setTimeout +
-      // optional `gravityHold` promise + optional `onGravityComplete`
-      // callback's returned promise), then start the drop-in stage with
-      // the user's per-reel stop delays applied.
-      const gravityHoldMs = opts.gravityHoldMs ?? 250;
-      this._refillTwoStage(
-        speed,
-        generation,
-        winnersByReel,
-        gravityHoldMs,
-        opts.gravityHold,
-        opts.onGravityComplete,
-      ).catch((err: unknown) => {
-        if (generation !== this._spinGeneration) return;
-        // The likely culprits at this layer are a `gravityHold` promise
-        // (or factory) rejection and an `onGravityComplete` callback
-        // throw. Surface BOTH a structured event (so a HUD / error
-        // reporter can react) AND a console.error (so an unhandled
-        // user-code rejection still leaves an obvious diagnostic).
-        // We still slam so the engine returns to a coherent idle state
-        //. without this the refill promise would hang forever.
-        this._events.emit('cascade:gravity:error', { error: err });
-        noticeError(
-          'refill-threw',
-          'two-stage refill threw (likely from a user-supplied ' +
-          'gravityHold/onGravityComplete). slamming to recover:',
-          err,
-        );
-        this._slam();
-      });
-    } else {
-      for (let i = 0; i < this._reels.length; i++) {
-        const winnerCells = winnersByReel.get(i) ?? [];
-        this._runReelTask(this._refillReel(i, speed, generation, winnerCells), 'refill', i, generation);
-      }
-    }
-
-    return resultPromise;
-  }
-
-  private async _refillReel(
-    reelIndex: number,
-    speed: SpeedProfile,
-    generation: number,
-    winnerCells: number[],
-  ): Promise<void> {
-    if (this._isStale(reelIndex, generation)) return;
-
-    const reel = this._reels[reelIndex];
-    const targetFrame = this._frameFor(reelIndex);
-    const stopDelay = this._stopDelayFor(reelIndex, this._liveSpeed(speed));
-
-    const placePhase = this._phaseFactory.create<any>(
-      'cascade:place',
-      reel,
-      this._liveSpeed(speed),
-      this._phaseContext('cascade:place', reelIndex),
-    );
-    this._activePhases.set(reelIndex, placePhase);
-    await placePhase.run({
-      targetFrame,
-      winnerCells,
-      initial: false,
-      delay: stopDelay,
-      events: this._events,
-    } satisfies CascadePlacePhaseConfig);
-    if (this._isStale(reelIndex, generation)) return;
-
-    const dropInPhase = this._phaseFactory.create<any>(
-      'cascade:dropIn',
-      reel,
-      this._liveSpeed(speed),
-      this._phaseContext('cascade:dropIn', reelIndex),
-    );
-    this._activePhases.set(reelIndex, dropInPhase);
-    await dropInPhase.run({
-      winnerCells,
-      initial: false,
-      events: this._events,
-    } satisfies CascadeDropInPhaseConfig);
-    if (this._isStale(reelIndex, generation)) return;
-
-    this._markLanded(reelIndex);
-  }
-
-  /**
-   * Two-stage refill: place + gravity (all reels parallel, no stop delay),
-   * global hold, then drop-in (all reels parallel, with stop delays).
-   * Survivors slide first; new symbols enter after the hold. See `refill`
-   * for the player-facing description.
-   */
-  private async _refillTwoStage(
-    speed: SpeedProfile,
-    generation: number,
-    winnersByReel: Map<number, number[]>,
-    gravityHoldMs: number,
-    gravityHold?: Promise<void> | (() => Promise<void>),
-    onGravityComplete?: () => Promise<void> | void,
-  ): Promise<void> {
-    // Stage 1. place + gravity. Place phase runs with delay = 0 so all
-    // reels swap identities in lockstep; the staggered "reveal" lives in
-    // stage 2.
-    const stage1 = this._reels.map(async (_, i) => {
-      if (this._isStale(i, generation)) return;
-      const reel = this._reels[i];
-      const targetFrame = this._frameFor(i);
-      const winnerCells = winnersByReel.get(i) ?? [];
-
-      const placePhase = this._phaseFactory.create<any>(
-        'cascade:place',
-        reel,
-        this._liveSpeed(speed),
-        this._phaseContext('cascade:place', i),
-      );
-      this._activePhases.set(i, placePhase);
-      await placePhase.run({
-        targetFrame,
-        winnerCells,
-        initial: false,
-        delay: 0,
-        events: this._events,
-      } satisfies CascadePlacePhaseConfig);
-      if (this._isStale(i, generation)) return;
-
-      const gravityPhase = this._phaseFactory.create<any>(
-        'cascade:dropIn',
-        reel,
-        this._liveSpeed(speed),
-        this._phaseContext('cascade:dropIn', i),
-      );
-      this._activePhases.set(i, gravityPhase);
-      await gravityPhase.run({
-        winnerCells,
-        initial: false,
-        role: 'gravity',
-        events: this._events,
-      } satisfies CascadeDropInPhaseConfig);
-    });
-    await Promise.all(stage1);
-    if (generation !== this._spinGeneration) return;
-
-    // Global hold. the beat where the player reads "the wins are gone, the
-    // surviving symbols have settled" and any user-code anticipation
-    // visuals (multiplier bump, mascot react) play. Two sources race in
-    // PARALLEL via Promise.all: a fixed `gravityHoldMs` setTimeout and a
-    // caller-supplied `gravityHold` promise. Whichever finishes last gates
-    // the drop-in. pass both when you want a min-wall-clock floor under
-    // an animation that might be fast. Skip during this window bumps the
-    // generation; the post-await guard bails before the drop-in stage.
-    //
-    // `gravityHold` accepts a factory (`() => Promise<void>`) so that its
-    // side effects (e.g. starting a multiplier-roll animation) fire HERE,
-    // at gravity-end. not back when the refill args were assembled. A
-    // bare Promise is also accepted for callers that already hold an
-    // in-flight handle.
-    const holdPromises: Promise<void>[] = [];
-    if (gravityHoldMs > 0) {
-      holdPromises.push(new Promise<void>((r) => setTimeout(r, gravityHoldMs)));
-    }
-    if (gravityHold) {
-      holdPromises.push(typeof gravityHold === 'function' ? gravityHold() : gravityHold);
-    }
-    if (holdPromises.length > 0) {
-      await Promise.all(holdPromises);
-      if (generation !== this._spinGeneration) return;
-    }
-
-    // Awaitable callback. runs AFTER the parallel hold sources resolve,
-    // so it can read final state of whatever they were waiting on
-    // (e.g. a multiplier display that just finished counting up). Errors
-    // are surfaced so the caller's bug doesn't silently hang the drop-in
-    // stage forever; the catch bumps the generation, which causes the
-    // post-await guard to bail and `_finishSpin` will be triggered by the
-    // slam path if user code calls skip() in response.
-    if (onGravityComplete) {
-      await onGravityComplete();
-      if (generation !== this._spinGeneration) return;
-    }
-
-    // Stage 2. drop-in (new symbols only). Per-reel stop delays apply
-    // here so `setDropOrder('ltr', step)` produces the column-by-column
-    // refill wave. The drop-in phase calls `notifyLanded` when its tween
-    // completes, which marks the reel landed and resolves `refill()`.
-    for (let i = 0; i < this._reels.length; i++) {
-      this._runReelTask(
-        this._refillReelDropInOnly(i, speed, generation, winnersByReel.get(i) ?? []),
-        'refill',
-        i,
-        generation,
-      );
-    }
-  }
-
-  private async _refillReelDropInOnly(
-    reelIndex: number,
-    speed: SpeedProfile,
-    generation: number,
-    winnerCells: number[],
-  ): Promise<void> {
-    if (this._isStale(reelIndex, generation)) return;
-
-    const reel = this._reels[reelIndex];
-    const stopDelay = this._stopDelayFor(reelIndex, this._liveSpeed(speed));
-
-    // setDropOrder produces per-reel start delays; honour them here as a
-    // sleep before kicking off the drop-in phase. Sleeping outside the
-    // phase keeps the phase API simple. it doesn't need its own delay
-    // parameter (Phase delay is a CascadePlacePhase concern).
-    if (stopDelay > 0) {
-      await new Promise<void>((r) => setTimeout(r, stopDelay));
-      if (this._isStale(reelIndex, generation)) return;
-    }
-
-    const dropInPhase = this._phaseFactory.create<any>(
-      'cascade:dropIn',
-      reel,
-      this._liveSpeed(speed),
-      this._phaseContext('cascade:dropIn', reelIndex),
-    );
-    this._activePhases.set(reelIndex, dropInPhase);
-    await dropInPhase.run({
-      winnerCells,
-      initial: false,
-      role: 'new',
-      events: this._events,
-    } satisfies CascadeDropInPhaseConfig);
-    if (this._isStale(reelIndex, generation)) return;
-
-    this._markLanded(reelIndex);
   }
 
   /**
@@ -1266,6 +877,7 @@ export class SpinController implements Disposable {
     // the raw boolean silently produced `'always'` behaviour: protection that
     // could never be spent and a tease no press could ever end.
     const protect = opts.protect ?? false;
+    if (protect && !this._methods.nextSlamGroup) throw missingFeature('setAnticipation(reels, { protect })', 'skip');
     this._anticipationProtect = protect === true ? 'once' : protect;
     this._protectSpent = false;
     this._teasingReels.clear();
@@ -1312,60 +924,7 @@ export class SpinController implements Disposable {
    * reelSet.setAnticipation([2, 3], { stagger: 400, protect: 'stepwise' });
    */
   setReelGroups(groups: number[][] | null): void {
-    // A reel that has already passed the barrier cannot un-pass it, so a layout
-    // changed part-way through a round would only partly apply - and silently,
-    // since the reels still waiting would honour it perfectly. Setting groups
-    // BEFORE `setResult()` is the supported window (see the doc above) and is
-    // where the per-round case lives; this is only the incoherent one.
-    if (this._isSpinning && this._landedReels.size > 0) {
-      throw new Error(
-        'setReelGroups(): the group layout cannot change once reels have started landing ' +
-          `(reel${this._landedReels.size > 1 ? 's' : ''} ${[...this._landedReels]
-            .sort((a, b) => a - b)
-            .join(', ')} already down this round). Set groups before setResult(), which is ` +
-          'where the barrier is read.',
-      );
-    }
-    if (groups === null) {
-      this._reelGroups = null;
-      this._groupOfReel = [];
-      return;
-    }
-    if (!Array.isArray(groups) || groups.length === 0) {
-      throw new Error('setReelGroups(): expected a non-empty array of groups, or null to clear.');
-    }
-    const owner = new Array<number>(this._reels.length).fill(-1);
-    groups.forEach((group, g) => {
-      if (!Array.isArray(group) || group.length === 0) {
-        throw new Error(`setReelGroups(): group ${g} is empty. Every group needs at least one reel.`);
-      }
-      for (const i of group) {
-        if (!Number.isInteger(i) || i < 0 || i >= this._reels.length) {
-          throw new Error(
-            `setReelGroups(): group ${g} names reel ${String(i)}, which is not a reel index ` +
-              `(0..${this._reels.length - 1}).`,
-          );
-        }
-        if (owner[i] !== -1) {
-          throw new Error(
-            `setReelGroups(): reel ${i} appears in group ${owner[i]} and group ${g}. ` +
-              'A reel belongs to exactly one group.',
-          );
-        }
-        owner[i] = g;
-      }
-    });
-    const missing = owner.map((g, i) => (g === -1 ? i : -1)).filter((i) => i !== -1);
-    if (missing.length > 0) {
-      // Silently dropping the unlisted reels into a trailing group would make
-      // the barrier depend on something the caller never wrote down.
-      throw new Error(
-        `setReelGroups(): reel${missing.length > 1 ? 's' : ''} ${missing.join(', ')} ` +
-          'not in any group. List every reel, or pass null to clear.',
-      );
-    }
-    this._reelGroups = groups.map((g) => [...g]);
-    this._groupOfReel = owner;
+    return requireMethod(this._methods, 'setReelGroups', 'skip', 'reelSet')(this, groups);
   }
 
   /** The reel groups in force, or `null`. Copy; mutating it changes nothing. */
@@ -1382,7 +941,7 @@ export class SpinController implements Disposable {
    * anything teases - and because arming them mid-round could hand a waiter a
    * deferred for a reel that has already landed, which never resolves.
    */
-  private _armReelLandedDeferreds(): void {
+  /** @internal */ _armReelLandedDeferreds(): void {
     for (let i = 0; i < this._reels.length; i++) {
       this._reelLandedPromises.set(
         i,
@@ -1391,34 +950,9 @@ export class SpinController implements Disposable {
     }
   }
 
-  /** This reel's group position, or `-1` when no groups are configured. */
-  private _groupIndexOf(reelIndex: number): number {
+  /** @internal This reel's group position, or `-1` when no groups are configured. */
+  _groupIndexOf(reelIndex: number): number {
     return this._reelGroups ? (this._groupOfReel[reelIndex] ?? -1) : -1;
-  }
-
-  /**
-   * Hold a reel at full speed until every earlier group has landed.
-   *
-   * Returns `false` if the round moved on during the wait (a slam, or a new
-   * spin), exactly like `_awaitAnticipationOffset`.
-   */
-  private async _awaitGroupTurn(reelIndex: number, generation: number): Promise<boolean> {
-    const group = this._groupIndexOf(reelIndex);
-    if (group <= 0) return true;
-
-    const waits: Array<Promise<void>> = [];
-    for (let i = 0; i < this._reels.length; i++) {
-      if (this._groupIndexOf(i) >= group) continue;
-      // A reel that already landed, or that is held out of this spin entirely,
-      // is not something to wait for - and its deferred may already be spent.
-      if (this._landedReels.has(i) || this._heldReels.has(i)) continue;
-      const landed = this._reelLandedPromises.get(i);
-      if (landed) waits.push(landed);
-    }
-    if (waits.length === 0) return true;
-
-    await Promise.all(waits);
-    return !this._isStale(reelIndex, generation);
   }
 
   /** Is there a group still waiting for a press after the one just released? */
@@ -1431,29 +965,13 @@ export class SpinController implements Disposable {
   }
 
   /**
-   * The next group a press should land, walking the configured groups in
-   * order. `null` once every reel is down, which makes the press a plain slam.
-   *
-   * Within a group the unprotected reels come down first, so the board reads
-   * before the tease is touched; then `'stepwise'` releases the teasing ones
-   * one press at a time in TEASE order, and `'once'` / `'always'` hold them
-   * (an empty group is a no-op press, by design).
+   * Hold a reel at full speed until every earlier group has landed (the skip
+   * feature). `true` at once without groups. Returns `false` if the round
+   * moved on during the wait (a slam, or a new spin).
    */
-  private _nextReelGroupRelease(
-    teasing: Set<number>,
-    released: (reelIndex: number) => boolean,
-  ): number[] | null {
-    for (const group of this._reelGroups ?? []) {
-      const pending = group.filter((i) => !released(i));
-      if (pending.length === 0) continue;
-
-      const free = pending.filter((i) => !teasing.has(i));
-      if (free.length > 0) return free;
-      if (this._anticipationProtect !== 'stepwise') return [];
-      const next = this._anticipationReels.find((i) => pending.includes(i));
-      return next === undefined ? [] : [next];
-    }
-    return null;
+  private async _awaitGroupTurn(reelIndex: number, generation: number): Promise<boolean> {
+    // Groups exist only through the skip feature's `setReelGroups()`.
+    return this._reelGroups ? this._methods.awaitGroupTurn!(this, reelIndex, generation) : true;
   }
 
   /**
@@ -1545,6 +1063,7 @@ export class SpinController implements Disposable {
   /** Decide the mode and look the profile up; an unknown profile name throws at the call site. */
   private _resolveSkip(options?: SkipOptions): ResolvedSkip {
     const mode = options?.mode ?? this.defaultSkipMode;
+    if (mode === 'quicken' && !this._methods.quicken) throw missingFeature("skip mode 'quicken'", 'skip');
     let speed: SpeedProfile | null = null;
     if (options?.speed !== undefined) {
       const profile = this._speedManager.getProfile(options.speed);
@@ -1651,7 +1170,8 @@ export class SpinController implements Disposable {
       ? (i: number): boolean => this._isReleased(i) || this._quickenedReels.has(i)
       : this._isReleased;
     const free = (targets?: readonly number[]): void => {
-      if (quicken) this._quicken(targets, ctx);
+      // `_resolveSkip` refused a quicken press without the skip feature.
+      if (quicken) this._methods.quicken!(this, targets, ctx);
       else this._slam(targets, ctx);
     };
 
@@ -1705,7 +1225,7 @@ export class SpinController implements Disposable {
     return this._autoSlamming;
   }
 
-  private _autoSlam(land: () => void): void {
+  /** @internal */ _autoSlam(land: () => void): void {
     this._autoSlamming = true;
     try {
       land();
@@ -1715,41 +1235,13 @@ export class SpinController implements Disposable {
   }
 
   /**
-   * The reels the NEXT press should land, or `null` when no tease protection
-   * is in force and the press is a plain full slam.
-   *
-   * Groups come out in the order a player walks through them:
-   *
-   *   1. everything outside the tease. the trigger symbols and any filler
-   *      reel, landed together so the board reads at a glance,
-   *   2. under `'stepwise'`, one tease reel per press after that, in tease
-   *      order, so the tension steps forward instead of ending at once.
-   *
-   * `'once'` and `'always'` stop after group 1: `'once'` spends its
-   * protection there and the next press is a plain full slam, `'always'`
-   * returns an empty group forever (a no-op press, by design).
+   * The reels the NEXT press should land, or `null` for a plain full slam:
+   * always `null` without reel groups and tease protection, which only the
+   * skip feature sets.
    */
-  private _nextSlamGroup(released: (reelIndex: number) => boolean = this._isReleased): number[] | null {
-    const teasing = this._protectedTeaseReels(released);
-    // Configured groups replace the implicit "tease vs everything else" split:
-    // the caller has said what belongs together, so a press walks THAT order.
-    if (this._reelGroups) return this._nextReelGroupRelease(teasing, released);
-    if (teasing.size === 0) return null;
-
-    const rest: number[] = [];
-    for (let i = 0; i < this._reels.length; i++) {
-      if (teasing.has(i) || released(i)) continue;
-      rest.push(i);
-    }
-    if (rest.length > 0) return rest;
-
-    // Nothing left outside the tease. Only `'stepwise'` reaches into it.
-    if (this._anticipationProtect !== 'stepwise') return rest;
-
-    // Tease ORDER, not reel index: `setAnticipation([4, 2, 3])` releases 4
-    // first, matching the order the teases were staged in.
-    const next = this._anticipationReels.find((i) => teasing.has(i));
-    return next === undefined ? rest : [next];
+  private _nextSlamGroup(released: (reelIndex: number) => boolean): number[] | null {
+    if (!this._reelGroups && this._anticipationProtect === false) return null;
+    return this._methods.nextSlamGroup!(this, released);
   }
 
   /** Is any anticipation reel still un-landed, protected or not? */
@@ -1787,98 +1279,14 @@ export class SpinController implements Disposable {
   }
 
   /**
-   * The reels a skip press must NOT land right now, per the active
-   * {@link AnticipationProtect} mode. Empty (no protection in force) when:
-   *
-   *   - no `protect` was passed to `setAnticipation`,
-   *   - `'once'` protection was already spent by an earlier press
-   *     (`'stepwise'` and `'always'` are not spendable),
-   *   - the effective tease hold is `0` ms, so no tease would play anyway
-   *     (Turbo / SuperTurbo without a `duration` override). Protecting a
-   *     tease that never happens would stall the reels for nothing AND
-   *     reintroduce the response-time tell it exists to remove,
-   *   - every anticipation reel has already landed.
-   */
-  private _protectedTeaseReels(released: (reelIndex: number) => boolean): Set<number> {
-    const out = new Set<number>();
-    if (this._anticipationProtect === false) return out;
-    if (this._anticipationProtect === 'once' && this._protectSpent) return out;
-
-    // The profile THIS spin captured, not whatever is active now. `spin()`
-    // hands one `SpeedProfile` instance to every phase for the whole round, so
-    // reading the live one let a mid-spin `setSpeed('turbo')` declare
-    // protection inert while the tease actually on screen was still running on
-    // the old `anticipationDelay` - and the next press would end a tease the
-    // player could see playing.
-    // A live `setSpeed` does not move it either: teases keep the profile the
-    // round started on (`_startReel` decides them from it), so protection must
-    // read the same one.
-    const speed = this._roundSpeed ?? this._speedManager.active;
-    const hold = this._anticipationDuration ?? speed.anticipationDelay;
-    if (hold <= 0) return out;
-
-    for (const i of this._anticipationReels) {
-      if (released(i)) continue;
-      out.add(i);
-    }
-    return out;
-  }
-
-  /**
    * Is this reel out of the release walk's way: landed, or held out of the
    * spin entirely? What a slam press treats as "already down"; a quicken press
    * adds the reels it has already quickened. Bound, so it can be the default.
-   */
-  private readonly _isReleased = (reelIndex: number): boolean =>
-    this._landedReels.has(reelIndex) || this._heldReels.has(reelIndex);
-
-  /**
-   * The quicken path: mark the target reels, hand each active phase the
-   * press, and let the chains carry the rest. Nothing is placed and nothing
-   * is marked landed here; every quickened reel still lands through
-   * `spin:reelLanding` / `spin:reelLanded` when its stop settles, and the
-   * press's `skip:completed` fires as the last of them does.
    *
-   * With no argument it quickens every reel that is neither released nor
-   * already quickened. A press with nothing left to quicken emits nothing.
+   * @internal
    */
-  private _quicken(reels: readonly number[] | undefined, ctx: SkipContext): void {
-    const targets: number[] = [];
-    const candidates = reels ?? this._reels.map((_, i) => i);
-    for (const i of candidates) {
-      if (!Number.isInteger(i) || i < 0 || i >= this._reels.length) continue;
-      if (this._isReleased(i) || this._quickenedReels.has(i)) continue;
-      targets.push(i);
-    }
-    if (targets.length === 0) return;
-
-    // Reels this press left alone: not released, not already on their way.
-    let unfreed = 0;
-    for (let i = 0; i < this._reels.length; i++) {
-      if (!this._isReleased(i) && !this._quickenedReels.has(i)) unfreed++;
-    }
-    const partial = targets.length < unfreed;
-
-    this._wasSkipped = true;
-    this._skipMode = 'quicken';
-    this._skipCtx = skipContextOf(ctx);
-    for (const i of targets) {
-      this._quickenedReels.add(i);
-      this._quickenCtx.set(i, ctx);
-      // `speedNormalized` and profile-relative drive bounds follow the
-      // profile the reel now lands on, as they would after `setSpeed()`.
-      if (ctx.speed) this._reels[i].referenceSpeed = ctx.speed.spinSpeed;
-    }
-    this._quickenBatches.push({ pending: new Set(targets), reels: [...targets], partial, ctx });
-    this._events.emit('skip:requested', skipInfo([...targets], partial, ctx));
-
-    for (const i of targets) {
-      // The active phase advances itself where it can (a tease ends, a stop
-      // delay is cut). A phase that cannot be quickened keeps running, and the
-      // chain applies the rest at its next decision point.
-      this._activePhases.get(i)?.skip(ctx);
-    }
-  }
+  readonly _isReleased = (reelIndex: number): boolean =>
+    this._landedReels.has(reelIndex) || this._heldReels.has(reelIndex);
 
   /**
    * Hard slam-stop. Lands un-landed reels immediately regardless of stage,
@@ -1967,7 +1375,7 @@ export class SpinController implements Disposable {
    *   - the PER-REEL one. this reel was landed by a partial slam, which
    *     must not disturb the reels still running.
    */
-  private _isStale(reelIndex: number, generation: number): boolean {
+  /** @internal */ _isStale(reelIndex: number, generation: number): boolean {
     return generation !== this._spinGeneration || this._slammedReels.has(reelIndex);
   }
 
@@ -1976,7 +1384,7 @@ export class SpinController implements Disposable {
    * reel it is, and whether that reel has already teased or been quickened
    * this spin. See {@link PhaseCreateContext}.
    */
-  private _phaseContext(phase: string, reelIndex: number): PhaseCreateContext {
+  /** @internal */ _phaseContext(phase: string, reelIndex: number): PhaseCreateContext {
     return {
       phase,
       reelIndex,
@@ -2005,7 +1413,7 @@ export class SpinController implements Disposable {
    * cascading rejection handlers each safely invoke `_slam` without
    * triple-emitting `skip:requested`. Returns whether the slam was partial.
    */
-  private _slam(reels?: readonly number[], ctx: SkipContext = SLAM_CTX): boolean {
+  /** @internal */ _slam(reels?: readonly number[], ctx: SkipContext = SLAM_CTX, abort = false): boolean {
     if (!this._isSpinning) return false;
     const resolved = this._resolveSlamTargets(reels);
     // A partial slam with nothing left to land is a no-op, not a skip: it
@@ -2013,7 +1421,7 @@ export class SpinController implements Disposable {
     // keeps its historical behaviour of emitting even when every reel has
     // already landed.)
     if (!resolved) return true;
-    this._slamTargets(resolved.targets, resolved.partial, ctx);
+    this._slamTargets(resolved.targets, resolved.partial, ctx, abort);
     return resolved.partial;
   }
 
@@ -2046,11 +1454,13 @@ export class SpinController implements Disposable {
     return { targets, partial: targets.size < unlanded };
   }
 
-  private _slamTargets(targets: Set<number>, partial: boolean, ctx: SkipContext): void {
-    this._wasSkipped = true;
-    this._skipMode = 'slam';
-    this._skipCtx = skipContextOf(ctx);
-    this._events.emit('skip:requested', skipInfo([...targets], partial, ctx));
+  private _slamTargets(targets: Set<number>, partial: boolean, ctx: SkipContext, abort = false): void {
+    if (!abort) {
+      this._wasSkipped = true;
+      this._skipMode = 'slam';
+      this._skipCtx = skipContextOf(ctx);
+      this._events.emit('skip:requested', skipInfo([...targets], partial, ctx));
+    }
 
     if (partial) {
       // Kill ONLY the target reels' phases and abort ONLY their chains. The
@@ -2076,7 +1486,9 @@ export class SpinController implements Disposable {
     if (this._resultSymbols) {
       // MultiWays skip: apply pending shape and big-symbol coordinator before
       // placement so reels land at the new shape with OCCUPIED sentinels.
-      const pendingShape = this._hooks.peekTargetShape();
+      // A voided round lands at the shape it started with.
+      const startShape = this._pendingAbort?.voided ? this._resultSymbols.map((c) => c.visible.length) : null;
+      const pendingShape = this._hooks.peekTargetShape() ?? startShape;
       const visibleCellsForReel = (i: number): number =>
         pendingShape ? pendingShape[i] : this._reels[i].visibleCells;
       const decorated = this._coordinateBigSymbols(this._resultSymbols, visibleCellsForReel);
@@ -2123,7 +1535,7 @@ export class SpinController implements Disposable {
     // the generation moved above and every other way to finish checks it.
     if (!partial && targets.size === 0 && this._isSpinning) this._finishSpin();
 
-    this._events.emit('skip:completed', skipInfo([...targets], partial, ctx));
+    if (!abort) this._events.emit('skip:completed', skipInfo([...targets], partial, ctx));
 
     if (partial) {
       // Re-open the stop-sequence gate. It requires EVERY non-held,
@@ -2175,7 +1587,7 @@ export class SpinController implements Disposable {
   }
 
   /** The profile the round is on now: the one it started with, unless a live `setSpeed` moved it. */
-  private _liveSpeed(captured: SpeedProfile): SpeedProfile {
+  /** @internal */ _liveSpeed(captured: SpeedProfile): SpeedProfile {
     return this._activeSpinSpeed ?? captured;
   }
 
@@ -2238,6 +1650,8 @@ export class SpinController implements Disposable {
       this._currentSpinResolve = null;
       this._currentSpinReject = null;
       this._pendingAbortError = null;
+      this._pendingAbort = null;
+      this._startBoard = null;
       const error = new Error('ReelSet.destroy() was called before the round landed.');
       error.name = 'AbortError';
       reject?.(error);
@@ -2254,8 +1668,9 @@ export class SpinController implements Disposable {
    * horizontal the strip is spaced by the X gap (ADR 016 section 6.6).
    */
   private _targetCellSizeFor(reel: Reel, targetCells: number): number {
-    if (this._hooks.multiwaysReelExtent <= 0) return reel.cellMain;
-    return (this._hooks.multiwaysReelExtent - (targetCells - 1) * reel.mainGap) / targetCells;
+    const reelExtent = this._hooks.multiwaysReelExtent();
+    if (reelExtent <= 0) return reel.cellMain;
+    return (reelExtent - (targetCells - 1) * reel.mainGap) / targetCells;
   }
 
   /**
@@ -2644,7 +2059,7 @@ export class SpinController implements Disposable {
 
     const offsetMs = Array.isArray(stagger) ? (stagger[order] ?? 0) : order * stagger;
     if (offsetMs > 0) {
-      await new Promise<void>((r) => setTimeout(r, offsetMs));
+      await this._clock.wait(offsetMs);
       if (this._isStale(reelIndex, generation)) return false;
     }
     return true;
@@ -2771,7 +2186,7 @@ export class SpinController implements Disposable {
     });
   }
 
-  private _stopDelayFor(reelIndex: number, speed: SpeedProfile): number {
+  /** @internal */ _stopDelayFor(reelIndex: number, speed: SpeedProfile): number {
     if (this._dropOrder) {
       const { order, step } = this._dropOrder;
       if (order === 'all') return 0;
@@ -2804,9 +2219,9 @@ export class SpinController implements Disposable {
     return this._staggerRank?.size ?? this._reels.length;
   }
 
-  private _cachedFrames: string[][] | null = null;
+  /** @internal */ _cachedFrames: string[][] | null = null;
 
-  private _frameFor(reelIndex: number): string[] {
+  /** @internal */ _frameFor(reelIndex: number): string[] {
     if (!this._cachedFrames) return [];
     return this._cachedFrames[reelIndex];
   }
@@ -2962,7 +2377,7 @@ export class SpinController implements Disposable {
     });
   }
 
-  private _coordinateBigSymbols(
+  /** @internal */ _coordinateBigSymbols(
     grid: ColumnTarget[],
     visibleCellsForReel: (i: number) => number,
     mode: 'land' | 'rest' = 'land',
@@ -2984,7 +2399,7 @@ export class SpinController implements Disposable {
    * whatever the caller put in it. A held reel lands nothing, so its column
    * is not read at all.
    */
-  private _assertRegisteredIds(
+  /** @internal */ _assertRegisteredIds(
     decorated: readonly ColumnTarget[],
     context: string,
     held?: ReadonlySet<number>,
@@ -3002,7 +2417,7 @@ export class SpinController implements Disposable {
     });
   }
 
-  private _markLanded(reelIndex: number): void {
+  /** @internal */ _markLanded(reelIndex: number): void {
     if (this._landedReels.has(reelIndex)) return;
     this._landedReels.add(reelIndex);
 
@@ -3019,6 +2434,7 @@ export class SpinController implements Disposable {
     // anticipation set itself. Fired before `spin:reelLanded` so consumers see
     // "tease over" then "reel landed" in a natural order.
     if (this._teasingReels.delete(reelIndex)) {
+      this._reels[reelIndex].notifyAnticipationEnd();
       this._events.emit('anticipation:reelEnd', { reelIndex });
     }
 
@@ -3064,24 +2480,28 @@ export class SpinController implements Disposable {
     if (signal) {
       const onAbort = (): void => {
         if (generation !== this._spinGeneration) return;
-        this._abortSpin(this._abortError(signal));
+        this._abortSpin(this._abortError(signal), 'signal');
       };
       signal.addEventListener('abort', onAbort);
       cleanups.push(() => signal.removeEventListener('abort', onAbort));
     }
 
     if (timeoutMs !== undefined && timeoutMs > 0) {
-      this._spinTimer = setTimeout(() => {
+      // On the set's clock: a paused set (a hidden tab) is not a late server.
+      const timer = new AbortController();
+      this._spinTimer = timer;
+      void this._clock.wait(timeoutMs, timer.signal).then(() => {
+        if (timer.signal.aborted) return;
         this._spinTimer = null;
         if (generation !== this._spinGeneration) return;
-        this._abortSpin(
-          new Error(
-            `spin() exceeded its ${timeoutMs}ms watchdog without a result. ` +
-              'setResult() was never called (most often a failed or timed-out server ' +
-              'request). The reels have been force-stopped.',
-          ),
+        const error = new Error(
+          `spin() exceeded its ${timeoutMs}ms watchdog without a result. ` +
+            'setResult() was never called (most often a failed or timed-out server ' +
+            'request). The round is void: the reels went back to the board they started from.',
         );
-      }, timeoutMs);
+        error.name = 'TimeoutError';
+        this._abortSpin(error, 'timeout');
+      });
       cleanups.push(() => this._disarmSpinTimeout());
     }
 
@@ -3098,7 +2518,7 @@ export class SpinController implements Disposable {
    */
   private _disarmSpinTimeout(): void {
     if (this._spinTimer !== null) {
-      clearTimeout(this._spinTimer);
+      this._spinTimer.abort();
       this._spinTimer = null;
     }
   }
@@ -3118,16 +2538,45 @@ export class SpinController implements Disposable {
   }
 
   /**
-   * Force-stop an in-flight spin and reject its promise. Reuses the proven
-   * `_slam()` recovery (kills phase tweens, snaps reels to a clean grid when no
-   * result is set), then `_finishSpin()` rejects instead of resolving because
-   * `_pendingAbortError` is set.
+   * End the round in flight from game code: a lost connection, a server
+   * error the request layer reported. Same recovery as the spin's `signal`.
+   * Returns `false` when nothing is spinning.
    */
-  private _abortSpin(error: Error): void {
+  abortSpin(reason?: unknown): boolean {
+    if (!this._isSpinning) return false;
+    let error: Error;
+    if (reason instanceof Error) {
+      error = reason;
+    } else {
+      error = new Error(
+        typeof reason === 'string' && reason.length > 0
+          ? reason
+          : 'spin() was aborted with abortSpin() before the reels landed.',
+      );
+      error.name = 'AbortError';
+    }
+    this._abortSpin(error, 'abort');
+    return true;
+  }
+
+  /**
+   * Force-stop an in-flight spin and reject its promise, through the `_slam()`
+   * recovery with its skip events silenced (an abort is not a press). With no
+   * result the round is void and the reels land on the board they started
+   * from; with one they land on it. `_finishSpin()` then rejects instead of
+   * resolving, because `_pendingAbortError` is set.
+   */
+  private _abortSpin(error: Error, cause: SpinAbortCause): void {
     if (!this._isSpinning) return;
     this._clearSpinWatchdog();
+    const voided = this._resultSymbols === null;
     this._pendingAbortError = error;
-    this._slam();
+    this._pendingAbort = { cause, voided };
+    if (voided && this._startBoard) {
+      this._hooks.clearTargetShape();
+      this._resultSymbols = this._startBoard;
+    }
+    this._slam(undefined, SLAM_CTX, true);
   }
 
   private _finishSpin(): void {
@@ -3136,8 +2585,12 @@ export class SpinController implements Disposable {
     // Abort/timeout path: reject and skip the success events. _slam() already
     // force-stopped the reels on the way here.
     const abortError = this._pendingAbortError;
+    this._startBoard = null;
     if (abortError) {
+      const abort = this._pendingAbort ?? { cause: 'abort' as const, voided: false };
       this._pendingAbortError = null;
+      this._pendingAbort = null;
+      this._lastRoundAborted = true;
       this._isSpinning = false;
       this._activePhases.clear();
       this._cachedFrames = null;
@@ -3145,6 +2598,7 @@ export class SpinController implements Disposable {
       const reject = this._currentSpinReject;
       this._currentSpinResolve = null;
       this._currentSpinReject = null;
+      this._events.emit('spin:aborted', { cause: abort.cause, error: abortError, voided: abort.voided });
       if (reject) reject(abortError);
       return;
     }
@@ -3184,7 +2638,7 @@ export class SpinController implements Disposable {
    * error reaches the caller, and the set is at rest for the next call
    * instead of "spinning" for good with no reel in flight.
    */
-  private _emitSpinStart(): void {
+  /** @internal */ _emitSpinStart(): void {
     try {
       this._events.emit('spin:start');
     } catch (error) {
@@ -3196,7 +2650,8 @@ export class SpinController implements Disposable {
   private _onTick(ticker: Ticker): void {
     if (!this._isSpinning) return;
 
-    const deltaMs = ticker.deltaMS;
+    if (this._clock.paused) return;
+    const deltaMs = this._clock.delta(ticker.deltaMS);
     for (const reel of this._reels) {
       reel.update(deltaMs);
     }

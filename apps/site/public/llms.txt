@@ -48,7 +48,7 @@ Every page under /mechanics/, /learn/, /reference/ and /faq/ is also served as m
 - [ReelSet](https://pixi-reels.schmooky.dev/reference/api-reelset/): The PIXI.Container that runs the reels. Build it with ReelSetBuilder, then call its methods to spin, set results and run cascades.
 - [Glossary](https://pixi-reels.schmooky.dev/reference/glossary/): Definitions of slot vocabulary and of the names pixi-reels gives its parts.
 - [Migrating to 1.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-1-0/): Mechanical changes to move from 0.x to 1.0.0. Every breaking change with a before and after.
-- [Migrating to 2.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-2-0/): Every breaking change in 2.0.0, with a before and after. Rows became cells, above/below became start/end, and one codemod does most of it.
+- [Migrating to 2.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-2-0/): Every breaking change in 2.0.0, with a before and after. Rows became cells, above/below became start/end, and most of it is a rename.
 - [Migrating to 3.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-3-0/): Every breaking change in 3.0.0, with a before and after. Skip presses take a mode, phases take a skip context, the built-in beats are moves, and the…
 - [Migrating to 4.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-4-0/): The visual debug tools moved to the pixi-reels/debug subpath and draw with pixi-silk; two imports change and two console helpers are gone. A Hold & Win board's…
 - [Migrating to 5.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-5-0/): Spine symbols are drawn by pixi-marrow instead of the official spine-pixi-v8 runtime, two peers move up, and a few things the engine does change on screen -…
@@ -78,5 +78,5 @@ Every page under /mechanics/, /learn/, /reference/ and /faq/ is also served as m
 ## Optional
 
 - [FAQ index](https://pixi-reels.schmooky.dev/llms-faq.txt): 331 answered questions, one link each, grouped by subject.
-- [Generated API index](https://pixi-reels.schmooky.dev/llms-api.txt): 348 exported symbols, one link each.
+- [Generated API index](https://pixi-reels.schmooky.dev/llms-api.txt): 361 exported symbols, one link each.
 - [Full docs](https://pixi-reels.schmooky.dev/llms-full.txt): every page above, each recipe's source and every FAQ answer inlined in one file.

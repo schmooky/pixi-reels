@@ -59,12 +59,12 @@ so you can test it.
 ## Why pixi-reels
 
 - **One builder, a complete reel set.** `ReelSetBuilder` wires the symbols, the spin phases, the speed profiles, the mask and the ticker in one chain, and checks the configuration when you call `build()`.
-- **Server-driven by design.** `spin()` starts the reels and `setResult(grid)` lands them where your server says. The engine never decides an outcome.
+- **Server-driven by design.** `spin()` starts the reels and `setResult(grid)` lands them where your server says, with a value per cell (a multiplier, a coin) if the round has one. The engine never decides an outcome. Type your symbol ids and a typo is a compile error.
 - **The mechanics slots use.** Anticipation, cascades and tumbles, Hold & Win, big symbols, MultiWays, nudges, sticky and walking wilds, infinity reels, split symbols, curved reels.
 - **Any layout.** Vertical or horizontal reels, spinning forward or in reverse, per reel if you like. The art always stays upright.
-- **Spin feel you can tune.** Speed profiles (normal, turbo, your own), per-reel stop delays, wind-ups, bounce, live speed changes, and skip or slam that respect a tease.
+- **Spin feel you can tune.** Speed profiles (normal, turbo, your own), per-reel stop delays, wind-ups, a braking stop, bounce, live speed changes, pause and time scale, and skip or slam that respect a tease.
 - **Typed events for everything.** `spin:reelLanded`, `anticipation:reel`, `win:symbol`, `pin:placed`, `nudge:complete` and more. Wire your sound, HUD and analytics to them.
-- **Spine and sprites.** Sprite, animated sprite and card symbols in the core; Spine symbols, pooled skeletons and blurred spin textures on the `pixi-reels/spine` subpath.
+- **Spine and sprites.** Sprite, animated sprite and card symbols and blurred spin textures in the core; Spine symbols and pooled skeletons on the `pixi-reels/spine` subpath.
 - **Tests without a browser.** A full spin runs in Node with a fake ticker and headless symbols.
 - **Built for AI agents too.** JSON snapshots, an ASCII grid and per-spin timings on `window.__PIXI_REELS_DEBUG`, an `llms.txt` for the docs, and a [skill](#ai-agent-skill) you can install in one command.
 
@@ -116,6 +116,7 @@ should read [AGENTS.md](./AGENTS.md).
 ```ts
 import { Application, Assets } from 'pixi.js';
 import { ReelSetBuilder, SpeedPresets, SpriteSymbol } from 'pixi-reels';
+import type { ColumnTarget } from 'pixi-reels';
 
 const app = new Application();
 await app.init({ width: 900, height: 540, background: '#0a0d14' });
@@ -144,10 +145,15 @@ const reelSet = new ReelSetBuilder()
 
 app.stage.addChild(reelSet);
 
+// Stand-in for your game server: one { visible } column per reel.
+const ids = ['cherry', 'seven', 'bar'];
+const pick = () => ids[Math.floor(Math.random() * ids.length)];
+const fakeServer = async (): Promise<ColumnTarget[]> =>
+  Array.from({ length: 5 }, () => ({ visible: [pick(), pick(), pick()] }));
+
 // One round: start the reels, ask the server, land on its answer.
 const spin = reelSet.spin();
-const grid: string[][] = await fetchSpinFromServer(); // one column per reel
-reelSet.setResult(grid.map((visible) => ({ visible })));
+reelSet.setResult(await fakeServer());
 const result = await spin;
 ```
 
@@ -259,6 +265,9 @@ reelSet.setSpeed('turbo', { live: true })        // switch profile, even mid-rou
 reelSet.nudge(reel, { distance, direction, incoming })
 reelSet.runCascade({ detectWinners, nextGrid })  // a whole tumble chain
 reelSet.spotlight.show(positions)                // dim the rest, play the winners
+reelSet.pause() / reelSet.resume()               // freeze the whole set mid-spin; timeScale too
+reelSet.resize({ symbolSize, gap })              // relayout at rest, board kept
+reelSet.restore({ grid, pins })                  // put a saved board back in one call
 reelSet.events.on('spin:reelLanded', (reel, symbols) => {})
 reelSet.destroy()                                // full teardown
 ```
@@ -412,6 +421,27 @@ debugOverlay(reelSet, { layers: 'all', live: true, ticker: app.ticker });
 | `pixi-reels/spine` | `SpineReelSymbol`, `SpineSymbol`, `SpinePool` (peer: pixi-marrow) |
 | `pixi-reels/testing` | `createTestReelSet`, `FakeTicker`, `HeadlessSymbol`, `spinAndLand`, `expectGrid`, `captureEvents` |
 | `pixi-reels/debug` | `debugOverlay`, `DebugPlaque`, `SpinMetrics`, `WinLines` (peer: pixi-silk) |
+| `pixi-reels/core` | Everything in `pixi-reels`, with a `ReelSetBuilder` that installs no optional feature |
+| `pixi-reels/skip`, `/pins`, `/cascade`, `/multiways`, `/grow`, `/layout`, `/nudge`, `/drive`, `/curve`, `/swap`, `/promote` | One feature each, installed with `builder.use()` on the core builder |
+
+`ReelSetBuilder` from `pixi-reels` installs every feature, so nothing above is needed to use
+them. A game that skips some can build from `pixi-reels/core` and install only what it calls:
+a line slot comes to about 35 KB gzipped that way instead of 53 KB. Most games want `skip`
+(reel groups, quicken presses, tease protection).
+
+Production bundles get a quieter build of the same code through the `production` export
+condition: errors become short codes (`pixi-reels/messages.json` has the full text) and the
+v1 rename guards drop out. Development keeps every message.
+
+```ts
+import { ReelSetBuilder } from 'pixi-reels/core';
+import { cascade } from 'pixi-reels/cascade';
+
+new ReelSetBuilder().use(cascade).tumble({ fall, dropIn }); // ...
+```
+
+A method whose feature is missing throws and names the import to add. See
+[Smaller bundles](https://pixi-reels.schmooky.dev/reference/api-builder/#smaller-bundles-pixi-reelscore).
 
 Peer dependencies:
 
@@ -442,14 +472,6 @@ Each major version has a migration guide with every breaking change and a before
 [4.0](https://pixi-reels.schmooky.dev/reference/migrating-to-4-0/),
 [5.0](https://pixi-reels.schmooky.dev/reference/migrating-to-5-0/).
 The [changelog](https://pixi-reels.schmooky.dev/reference/changelog/) has the notes for every release.
-
-The 1.x to 2.0 codemod runs from a clone for now:
-
-```bash
-git clone https://github.com/schmooky/pixi-reels
-cd pixi-reels && pnpm install
-node packages/pixi-reels-codemod/bin/cli.js v1-to-v2 /path/to/your/src
-```
 
 ## Partners
 

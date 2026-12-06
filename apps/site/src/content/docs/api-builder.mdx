@@ -19,23 +19,26 @@ Every method returns `this`, so calls chain. `build()` validates the configurati
 
 Missing any of these throws at `.build()` with a readable list of problems.
 
+Pass your symbol ids as a type argument to check them at compile time: `new ReelSetBuilder<'cherry' | 'lemon' | 'wild'>()`. `register`, `weights`, `symbolData` and `initialFrame` then accept only those ids, and `build()` returns a `ReelSet<Id>`. Without it every id is a `string`.
+
 ## Optional
 
 | Method | Default |
 |---|---|
 | `.symbolGap(x, y)` | `{ x: 0, y: 0 }` |
 | `.bufferSymbols(n)` or `.bufferSymbols({ start, end })` | `1`. Values below 1 are clamped to 1, because the motion layer needs one buffer cell on each side to detect wraps. `start` is the end at the smaller main coordinate (above for vertical, left for horizontal), whichever way the reel travels. |
-| `.weights({ id: n })` | `10` for each registered symbol |
+| `.weights({ id: n })` | `10` for each registered symbol, `0` for a big symbol. A weight of `0` keeps an id out of the random fill. |
 | `.randomSymbols(pool, scope?)` | No pools. Narrows the random draw on top of `weights()`. `pool` is `{ weights?, exclude? }`; `scope` is `{ reel?, slots?: 'spinning' \| 'buffer' \| 'bufferStart' \| 'bufferEnd' }` (default: every reel, every random cell). Each layer narrows the wider ones, so a side pool narrows what `'buffer'` already allows. The same pools are available at run time as `reelSet.randomSymbols`. |
 | `.symbolData({ id: { zIndex, unmask, size, weight } })` | Per-symbol metadata. Routes `unmask` for you. `size: { reels, cells }` beyond 1x1 declares a big symbol; `reels` spans the cross axis and `cells` the main axis, in every orientation. A big symbol defaults to weight `0` (it only lands); a tall one (`reels: 1`) given a weight also streams past during the spin. |
 | `.reelExtents([n,...])` | Per-reel main-axis extents for pyramid layouts (pixel height when vertical, width when horizontal). Derived from the cell count if unset. |
 | `.reelAnchor('start' \| 'center' \| 'end')` | `'center'`. How short reels align along the main axis, inside the longest reel's extent. |
-| `.speed(name, profile)` | `SpeedPresets.NORMAL` under `'normal'` |
+| `.speed(name, profile)` | `SpeedPresets.NORMAL` under `'normal'`. A profile's `brake: { perSymbol?, crawl?, response? }` slows the spin-out as the result scrolls in: the reel aims at `perSymbol` px/frame per symbol it still has to feed in, never below `crawl` (defaults `2.4`, `2.5`, `90` ms). |
 | `.initialSpeed(name)` | `'normal'` |
 | `.offsetConfig(config)` | `{ mode: 'none' }` |
 | `.spinningMode(mode)` | `new StandardMode()` |
 | `.frameMiddleware(mw)` | *(none)*. Add as many as you need. They run sorted by priority. |
 | `.phases((f) => { f.register(...) })` | Built-in `START`/`SPIN`/`STOP`/`ANTICIPATION` (plus the cascade phases when `.tumble()` is used). `f.register(key, Class, options)` re-registers a built-in with options; `{ steps }` edits its step list, see [Phases](/reference/api-phases/#steps). |
+| `.spinTimeout(ms \| null)` | `30000`. How long a spin waits for `setResult()`, in clock milliseconds (a paused set does not count down). When it runs out the round is void: the reels go back to the board they started from, `spin:aborted` fires, and `spin()` rejects with a `TimeoutError`. `null` turns it off; `SpinOptions.timeoutMs` overrides it per spin. |
 | `.skipMode('slam' \| 'quicken')` | `'slam'`. What a skip press does to the reels it frees when `requestSkip()` / `skipSpin()` do not say. See [ReelSet](/reference/api-reelset/). |
 | `.tumble({ fall, dropIn })` | *(unset)*. Required for `spin({ mode: 'cascade' })` and `reelSet.refill(...)`. See [the Tumble section](#tumble) below. |
 | `.multiways({ minCells, maxCells, reelExtent })` | *(unset)*. Required for `setShape(...)`. `reelExtent` is a main-axis extent. |
@@ -48,8 +51,9 @@ Missing any of these throws at `.build()` with a readable list of problems.
 | `.pinMigrationEase(ease)` | `'power2.out'` (MultiWays only) |
 | `.maskStrategy(strategy)` | Per-reel `RectMaskStrategy`. Switches to `SharedRectMaskStrategy` on its own when big or unmasked symbols are registered and the cross-axis gap is above 0. A custom strategy takes one `MaskContext` and must declare `version = MASK_STRATEGY_VERSION`. |
 | `.gsap(instance)` | The package's own `gsap` import. Use this when your app and the engine resolve to different `gsap` instances (symlinked workspaces, npm link, a misconfigured `dedupe`). Bound per set at `build()`; pass the same instance to `driveGsapWithTicker(ticker, instance)`. |
-| `.initialFrame(ColumnTarget[])` | Random per `weights()`. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd? }`. |
+| `.initialFrame(ColumnTarget[])` | Random per `weights()`. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd?, data? }`. |
 | `.rng(fn)` | `Math.random`. The source for every symbol the engine picks itself: the strip you watch scroll, and any buffer padding. Must return a number in `[0, 1)`. A server-authoritative outcome does not make that visible sequence reproducible. Pass a seeded, audited PRNG if you need to replay a spin from its seed. |
+| `.use(...features)` | Every feature on the `pixi-reels` builder, none on the `pixi-reels/core` one. Installs optional mechanics. See [Smaller bundles](#smaller-bundles-pixi-reelscore) below. |
 | `.poolCapacity(n)` | The whole strip (visible plus buffer) per symbol id, so a grid that briefly shows one symbol everywhere still recycles. Lower it to cap memory on very large grids. Raise it for unusually heavy simultaneous swaps. |
 
 ## .build()
@@ -74,6 +78,57 @@ const reelSet = new ReelSetBuilder()
   .ticker(app.ticker)
   .build();
 ```
+
+## Smaller bundles: pixi-reels/core
+
+`ReelSetBuilder` from `pixi-reels` installs every optional mechanic. A game that does not use them can build from `pixi-reels/core` instead and install only the ones it calls, with `.use()`:
+
+```ts
+import { ReelSetBuilder, SpriteSymbol } from 'pixi-reels/core';
+import { cascade } from 'pixi-reels/cascade';
+
+const reelSet = new ReelSetBuilder()
+  .use(cascade)
+  .tumble({ fall, dropIn })
+  // ...the same calls as above
+  .build();
+```
+
+| Entry | Installs |
+|---|---|
+| `pixi-reels/cascade` | `.tumble()`, `spin({ mode: 'cascade' })`, `refill()`, `destroySymbols()`, `runCascade()` |
+| `pixi-reels/grow` | `addReels()`, `removeReels()`, `addRows()`, `removeRows()`, `setColumn()`, `splitSymbol()`, `resetColumns()`, `expand()` |
+| `pixi-reels/layout` | `resize()`, `restore()` |
+| `pixi-reels/nudge` | `reelSet.nudge()`, `reel.nudge()` |
+| `pixi-reels/drive` | `.motionModel('drive', config)` |
+| `pixi-reels/skip` | `setReelGroups()`, the `'quicken'` skip mode, `setAnticipation(reels, { protect })` |
+| `pixi-reels/pins` | `pin()`, `unpin()`, `movePin()`, `refreshPinOverlaysForReel()`. Reading `pins` and `getPin()` needs nothing |
+| `pixi-reels/multiways` | `.multiways()`, `reelSet.setShape()` |
+| `pixi-reels/curve` | `.curve()`, `.curvePerReel()`, `reelSet.setCurve()`; `.curveMode()`, `.curveBleed()` and `.curveFocus()` tune it |
+| `pixi-reels/swap` | `swapSymbols()` |
+| `pixi-reels/promote` | `promote()` |
+
+Most games want `skip`: a plain skip press, `skipSpin()` and `slamStop()` work without it, but reel groups, quicken presses and tease protection are what make a skip button feel right. Install it unless you have decided against all three.
+
+Everything else, `pixi-reels/core` exports exactly as `pixi-reels` does, and both build the same `ReelSet` class. A method whose feature is missing still exists and is typed; calling it throws an error that names the import to add. A builder option whose feature is missing (`.tumble()` without `cascade`) throws at `build()`.
+
+A line slot built from `pixi-reels/core` comes to about 35 KB gzipped against 53 KB from `pixi-reels` (the production build below, minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
+
+## Development and production builds
+
+The package ships two builds of the same code. Bundlers choose between them with the `production` export condition, so most games need no setting:
+
+- **Development**, the default. Every error explains what went wrong and what to do, every console notice reads as advice, and a v1 method or option name throws with its v2 spelling.
+- **Production**, picked by Vite and webpack in a production build. The behaviour is the same, and every check still runs, but an error reads `pixi-reels E1a2b3c [values]`: a code for the message, then the values it was filled with. A console notice keeps its code and drops its text, and the v1 rename guards are gone. This takes about 4 KB gzipped off a line slot.
+
+To read a production error, run the same thing on the development build, or look the code up in `pixi-reels/messages.json`, which maps every code to its message template (`{0}`, `{1}` are the values in order):
+
+```ts
+import messages from 'pixi-reels/messages.json';
+messages['Eab9430']; // "{0} needs the '{1}' feature, which this reel set was built without. ..."
+```
+
+esbuild and Rollup do not set the condition themselves. Add it to get the production build: `conditions: ['production']` for esbuild, `exportConditions: ['production']` in `@rollup/plugin-node-resolve`.
 
 ## Tumble
 

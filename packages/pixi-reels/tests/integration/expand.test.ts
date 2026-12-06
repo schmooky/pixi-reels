@@ -15,7 +15,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { Container, type Ticker } from 'pixi.js';
 import { createTestReelSet, captureEvents } from '../../src/testing/index.js';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 import type { TestReelSetOptions } from '../../src/testing/testHarness.js';

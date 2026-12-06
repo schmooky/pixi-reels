@@ -32,7 +32,7 @@ What people ask for, the API that does it, and a live recipe to read before writ
 | Turbo toggle, even mid-spin | `setSpeed('turbo', { live: true })` | feel | `turbo-mid-spin` |
 | Wind-up before the spin | phase steps on START | feel | `steps-windup-start` |
 | Heavier landing kick | phase steps on STOP | feel | `steps-land-impact` |
-| Hard brake stop | STOP options / steps | feel | `stop-brake` |
+| Stop that brakes into its result | `SpeedProfile.brake` | feel | `stop-brake` |
 | Custom stop behaviour | subclass `StopPhase`, `.phases(f => f.register('stop', MyStop))` | feel | `phase-subclass-stop` |
 
 ## Anticipation

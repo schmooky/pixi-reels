@@ -565,15 +565,15 @@ ship as 1.7.x patches.** The breaking part is a rename commit at the end.
 | 7 | Cascade phases + `tumbleAlgorithm` on the gravity axis; `parkOutsideWindow` | no | §6.4 |
 | 8 | Builder geometry: cross-axis marching, mask rects, viewport extents, mask auto-pick; **`ReelSetBuilder.viewport(existing)`** | no | §6.5; ADR 017 §B.4 |
 | 9 | `ReelSet` geometry accessors, pin overlays, MultiWays reshape gap axis; **hoist `_stopDelayFor` into an injectable `StopScheduler`** | no | §6.6; ADR 017 §B.4 |
-| 10 | **Vocabulary rename + codemod + loud throws; `MaskStrategy` v2; big-symbol/`directionPerReel` decision; `SymbolPosition` gains optional `setId`** | **yes** | the v2.0.0 commit. `SymbolPosition` breaks here anyway (`rowIndex → cellIndex`) — adding `setId` now is free, later it is a second break. ADR 017 §B.3 |
+| 10 | **Vocabulary rename + rename transform + loud throws; `MaskStrategy` v2; big-symbol/`directionPerReel` decision; `SymbolPosition` gains optional `setId`** | **yes** | the v2.0.0 commit. `SymbolPosition` breaks here anyway (`rowIndex → cellIndex`) — adding `setId` now is free, later it is a second break. ADR 017 §B.3 |
 | 11 | **Enable `orientation: 'horizontal'`; port both recipes; delete `src/horizontal/`** | **yes** | 747 lines removed |
 | 12 | Debug transpose, docs, this ADR to Accepted | no | |
 
 PRs 3–9 each satisfy the one-logical-change rule and land under ~300 lines of real change.
-PR 10 is large by definition but mechanical and codemod-generated.
+PR 10 is large by definition but mechanical and script-generated.
 
 Rough size: ~1,500–2,000 lines of real change against ~15.9k lines of `src` (68 files), plus ~1,000
-lines of new tests and the codemod. **[unverified — estimate]** The hard-coupled surface is
+lines of new tests and the rename transform. **[unverified — estimate]** The hard-coupled surface is
 concentrated: `ReelMotion` (132 lines, ~100%), `Reel` (~400 of 1,594), `ReelSet` (~250 of 2,320),
 `ReelSetBuilder` (~120 of 896), phases (~450), `cascade/` (~150). Everything else is renames.
 
@@ -634,9 +634,9 @@ and deltas rarely reach the cap. And `_onSymbolWrapped`'s `direction` and `row` 
 a refactor whose entire subject is direction.
 
 **10.8 Migration ergonomics.** Per CLAUDE.md's fail-loud rule: **no silent deprecated aliases.** Ship
-`npx pixi-reels-codemod v1-to-v2` (a jscodeshift transform over §5), and have `build()` throw a named
-error on any v1 key it still sees — `"visibleRows was renamed to visibleCells in v2; run npx
-pixi-reels-codemod v1-to-v2"`. A quiet alias layer would let a `bufferAbove` that now means something
+a jscodeshift rename transform over §5 (removed in 5.2; the 2.0 migration guide lists the renames), and
+have `build()` throw a named error on any v1 key it still sees, naming its replacement
+(`"visibleRows was renamed to visibleCells in v2"`). A quiet alias layer would let a `bufferAbove` that now means something
 subtly different reach production, which is the exact failure mode the stability rules exist to prevent.
 
 ---
@@ -650,7 +650,7 @@ per reel, roll-up); a fourth (drop-in mode) becomes cheap. 747 lines of parallel
 
 **Negative.** A real v2 with a ~45-entry rename table, larger than the first draft of this ADR assumed —
 the `board/` subtree, `ReelSet`'s pin/cell coordinate API, six event payloads and both `reshape`
-signatures all carry `row`. Every consumer runs a codemod. And `row` is deeply embedded in slot-industry
+signatures all carry `row`. Every consumer applies the rename table. And `row` is deeply embedded in slot-industry
 language; `cell` will read oddly to people who only ever build vertical slots. That cost is permanent
 and paid by the majority use case to serve the minority one. There is no way around it if the goal is
 one engine.

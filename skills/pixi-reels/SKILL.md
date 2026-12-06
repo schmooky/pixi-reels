@@ -3,7 +3,7 @@ name: pixi-reels
 description: Build, extend and debug slot machine reels with pixi-reels, the reel engine for PixiJS v8. Use whenever code imports pixi-reels (ReelSetBuilder, ReelSet, HoldAndWinBuilder, SpineReelSymbol, createTestReelSet) or the task is a slot game or reel UI - spin and stop, anticipation or tease, cascades or tumbles, Hold & Win, MultiWays, big symbols, nudge, sticky or walking wilds, paylines and win presentation, skip or slam stop, turbo, a custom reel symbol, Spine symbols, or testing a reel mechanic.
 license: MIT
 metadata:
-  version: "5.0"
+  version: "5.2"
   homepage: https://pixi-reels.schmooky.dev
   repository: https://github.com/schmooky/pixi-reels
 ---
@@ -26,7 +26,8 @@ documented API, the house patterns below, and a test or a debug snapshot as proo
    page and a live recipe. Read that recipe's source before writing anything: it is real,
    tested code that runs on the docs site.
 3. **Confirm signatures.** Grep the installed types for every method you call:
-   `node_modules/pixi-reels/dist/index.d.ts` (plus `dist/spine/`, `dist/testing/`, `dist/debug/`).
+   `node_modules/pixi-reels/dist/index.d.ts` (plus `dist/spine/`, `dist/testing/`, `dist/debug/`,
+   and `dist/core/` with one directory per feature).
    Inside the pixi-reels repo itself, read `packages/pixi-reels/src/` instead. Without either,
    use https://pixi-reels.schmooky.dev/reference/api-reelset.md and `/api/`. Never write an API from memory.
 4. **Write it with the quality bar below.**
@@ -143,6 +144,14 @@ Good pixi-reels code:
   `setSymbolAt`, `setColumn`, `nudge`, pins.
 - **Two position shapes.** Cascades and Hold & Win use `{ reel, cell }`; the spotlight and wins
   use `SymbolPosition` = `{ reelIndex, cellIndex }`. Check the type you pass.
+- **Features on `pixi-reels/core`.** `ReelSetBuilder` from `pixi-reels` installs every optional
+  mechanic. From `pixi-reels/core` it installs none: an error saying a call "needs the 'grow'
+  feature" means `import { grow } from 'pixi-reels/grow'` and `.use(grow)`, nothing else.
+  Features: `skip`, `pins`, `cascade`, `multiways`, `grow`, `layout`, `nudge`, `drive`, `curve`,
+  `swap`, `promote`.
+- **Production errors are codes.** A production bundle resolves the package's quiet build: an
+  error reads `pixi-reels E1a2b3c [values]`. Reproduce on the development build for the full
+  text, or look the code up in `pixi-reels/messages.json`.
 - **Spine** is on `pixi-reels/spine`, drawn by `pixi-marrow`. Call `registerMarrowAssets()`
   before the first Spine asset loads. There is no `spine.state`: use `spine.play(name, { track, loop })`.
 

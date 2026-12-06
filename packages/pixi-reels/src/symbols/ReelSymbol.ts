@@ -1,7 +1,11 @@
 import { Container } from 'pixi.js';
+import type { PerspectiveFactory } from './PerspectiveCell.js';
 import type { Disposable } from '../utils/Disposable.js';
 import type { ReelCellInset, ReelCellQuad, ReelLandingContext } from '../config/types.js';
 import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
+import type { ClockState, ReelClock } from '../utils/ReelClock.js';
+
+const RUNNING: ClockState = { paused: false, timeScale: 1 };
 
 /**
  * One visible cell on a reel. the thing that actually draws.
@@ -42,6 +46,8 @@ export abstract class ReelSymbol implements Disposable {
 
   private _gsap: Gsap = DEFAULT_GSAP;
   private _mainAxis: 'x' | 'y' = 'y';
+  private _clock: ReelClock | null = null;
+  private _clockOff: (() => void) | null = null;
 
   constructor() {
     this.view = new Container();
@@ -86,9 +92,83 @@ export abstract class ReelSymbol implements Disposable {
     this._mainAxis = prop;
   }
 
+  /**
+   * The owning set's clock state: paused or not, and its time scale. Tweens
+   * on {@link gsap} follow the clock by themselves; read this (and override
+   * {@link onClockChange}) for an animation that runs on its own time, like
+   * a Spine skeleton or an `AnimatedSprite`.
+   */
+  protected get clockState(): ClockState {
+    return this._clock?.state ?? RUNNING;
+  }
+
+  /**
+   * Builds the perspective mesh a texture symbol draws through on a curved
+   * reel. Bound by `SymbolFactory` when the set has the `curve` feature;
+   * `null` otherwise, and then no quad ever arrives.
+   *
+   * @internal
+   */
+  _perspectiveFactory: PerspectiveFactory | null = null;
+
+  /**
+   * Called by `SymbolFactory` when the set has the `curve` feature.
+   *
+   * @internal
+   */
+  bindPerspective(factory: PerspectiveFactory): void {
+    this._perspectiveFactory = factory;
+  }
+
+  /** @internal. Called by `SymbolFactory` when the symbol is created. */
+  bindClock(clock: ReelClock): void {
+    this._clockOff?.();
+    this._clock = clock;
+    this._clockOff = clock.subscribe((state) => this.onClockChange(state));
+    if (clock.paused || clock.timeScale !== 1) this.onClockChange(clock.state);
+  }
+
+  /**
+   * Subclass hook: the set was paused, resumed or given a new time scale.
+   * Apply it to anything that animates on its own time. The default does
+   * nothing; gsap tweens on {@link gsap} need nothing.
+   */
+  protected onClockChange(_state: ClockState): void {}
+
   get symbolId(): string {
     return this._symbolId;
   }
+
+  private _data: unknown = undefined;
+
+  /**
+   * The cell's payload from the result that landed this symbol
+   * (`ColumnTarget.data`): a coin's value, a multiplier, a collector's
+   * target. `undefined` when the cell has none. It stays with the symbol
+   * until the symbol leaves the strip, so a held reel keeps its values.
+   */
+  get data(): unknown {
+    return this._data;
+  }
+
+  /**
+   * Give this symbol its cell's payload. The reel calls it as the symbol
+   * lands (or as it enters the strip during the stop, so a coin shows its
+   * value on the way in); a feature that changes a value on the board, a
+   * collect, calls it directly. Does nothing when the value is the same.
+   */
+  setData(data: unknown): void {
+    if (Object.is(data, this._data)) return;
+    this._data = data;
+    this.onDataChange(data);
+  }
+
+  /**
+   * Subclass hook: the cell's payload changed. Draw it here (a coin's value,
+   * a multiplier badge). Called with `undefined` when the payload goes away,
+   * which includes the symbol going back to the pool.
+   */
+  protected onDataChange(_data: unknown): void {}
 
   private _landing: Promise<void> | null = null;
 
@@ -153,6 +233,7 @@ export abstract class ReelSymbol implements Disposable {
    */
   deactivate(): void {
     this.stopAnimation();
+    this.setData(undefined);
     this.onDeactivate();
     this._symbolId = '';
     this._landing = null;
@@ -184,6 +265,8 @@ export abstract class ReelSymbol implements Disposable {
       this.onDeactivate();
     }
     this.onDestroy();
+    this._clockOff?.();
+    this._clockOff = null;
     if (!this.view.destroyed) this.view.destroy({ children: true });
     this._isDestroyed = true;
   }
@@ -472,6 +555,22 @@ export abstract class ReelSymbol implements Disposable {
   }
 
   /**
+   * The part of its cell this symbol's art actually covers, or `null` (the
+   * default) for "all of it".
+   *
+   * Slot art is usually smaller than its cell - a trimmed atlas frame is a
+   * shape floating in a much bigger transparent box - and the reel needs to
+   * know that to project the rectangle the art is really in. Overriding this
+   * is what stops a small symbol being inflated to the cell's edges and given
+   * the cell's keystone instead of its own, milder one.
+   *
+   * Read once per projection, so it may change with the symbol's identity.
+   */
+  get cellInset(): ReelCellInset | null {
+    return null;
+  }
+
+  /**
    * The owning reel is curved: render into this projected quad instead of the
    * flat cell rectangle. `null` means the reel is flat again.
    *
@@ -497,22 +596,6 @@ export abstract class ReelSymbol implements Disposable {
    * Whatever you do here, do NOT move `view.position`: the reel reads that
    * coordinate back to work out which slot this symbol is in.
    */
-  /**
-   * The part of its cell this symbol's art actually covers, or `null` (the
-   * default) for "all of it".
-   *
-   * Slot art is usually smaller than its cell - a trimmed atlas frame is a
-   * shape floating in a much bigger transparent box - and the reel needs to
-   * know that to project the rectangle the art is really in. Overriding this
-   * is what stops a small symbol being inflated to the cell's edges and given
-   * the cell's keystone instead of its own, milder one.
-   *
-   * Read once per projection, so it may change with the symbol's identity.
-   */
-  get cellInset(): ReelCellInset | null {
-    return null;
-  }
-
   applyCellQuad(quad: ReelCellQuad | null): void {
     const view = this.view;
     if (quad === null) {
@@ -584,6 +667,33 @@ export abstract class ReelSymbol implements Disposable {
    * Implementations MUST be idempotent. Default: no-op.
    */
   onReelAnticipationStart(): void {}
+
+  /**
+   * Lifecycle hook: the owning reel's tease is over; it fires as the reel
+   * lands, with the set's `anticipation:reelEnd`, and only on a reel that
+   * teased. Undo whatever `onReelAnticipationStart()` turned on (a glow, a
+   * tension loop). Default: no-op.
+   */
+  onReelAnticipationEnd(): void {}
+
+  /**
+   * Lifecycle hook: the round is over and this symbol is at rest on the
+   * board. Fired on every visible symbol at `spin:complete`, and again when a
+   * `WinPresenter` sequence hands the board back. Start an idle loop here (a
+   * glint every few seconds); `onReelSpinStart()` is where it stops. Must be
+   * idempotent. Default: no-op.
+   */
+  onReelIdle(): void {}
+
+  /**
+   * Dim this symbol for a presentation, or bring it back: `alpha` is the
+   * opacity asked for, `1` for full. `WinPresenter` calls it on the cells
+   * outside the win. The default writes `view.alpha`; override it for a dim
+   * of your own (a darker tint, a desaturating filter, a Spine skin).
+   */
+  applyDim(alpha: number): void {
+    this.view.alpha = alpha;
+  }
 
   /**
    * Lifecycle hook: the owning reel has landed on its final symbols.

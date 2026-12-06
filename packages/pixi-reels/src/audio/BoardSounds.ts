@@ -28,10 +28,10 @@ export interface BoardCues {
   respinStart?: Cue;
   /**
    * A cell landing (`cell:landed`): `ctx.reelIndex` / `ctx.cell` is the cell,
-   * `ctx.hit` says whether a coin landed.
+   * `ctx.hit` says whether a coin landed and `ctx.symbolId` which one.
    */
   cellLanded?: Cue;
-  /** A coin locking in (`coin:locked`). */
+  /** A coin locking in (`coin:locked`). `ctx.symbolId` is the coin's id. */
   coinLocked?: Cue;
   /** Every cell taken (`board:full`). */
   boardFull?: Cue;
@@ -77,12 +77,20 @@ export function attachBoardSounds<TData = unknown>(
   if (cues.cellLanded) {
     const cue = cues.cellLanded;
     on('cell:landed', ({ cell, coin }) =>
-      player.fire(cue, `cell:${cell.reel}:${cell.cell}`, ctxFor({ reelIndex: cell.reel, cell: cell.cell, hit: coin !== null })));
+      player.fire(
+        cue,
+        `cell:${cell.reel}:${cell.cell}`,
+        ctxFor({ reelIndex: cell.reel, cell: cell.cell, hit: coin !== null, symbolId: coin?.id }),
+      ));
   }
   if (cues.coinLocked) {
     const cue = cues.coinLocked;
     on('coin:locked', ({ coin }) =>
-      player.fire(cue, `lock:${coin.cell.reel}:${coin.cell.cell}`, ctxFor({ reelIndex: coin.cell.reel, cell: coin.cell.cell, hit: true })));
+      player.fire(
+        cue,
+        `lock:${coin.cell.reel}:${coin.cell.cell}`,
+        ctxFor({ reelIndex: coin.cell.reel, cell: coin.cell.cell, hit: true, symbolId: coin.id }),
+      ));
   }
   if (cues.boardFull) {
     const cue = cues.boardFull;

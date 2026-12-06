@@ -175,7 +175,7 @@ builder.motionModel('drive', { accelFrames: 20, decelFrames: 34, jerkFrames: 260
 
 The limits are relative to the profile, in frames to reach the active profile's full speed. The presets run `spinSpeed` 30, 50 and 80, so one absolute px/frame^2 limit would make SuperTurbo start slower than Normal. The absolute `{ accel, decel, jerk }` form still works for a game with one profile; mixing the two throws.
 
-It is set at build time and off by default. The default `'tween'` model is unchanged. Landing and a skip press are instant, as they are under `'tween'`. If the drive cannot reach a segment's speed in time, it reports that on the notice channel.
+It is set at build time and off by default. On a set built from `pixi-reels/core` it needs the `drive` feature (`.use(drive)` from `pixi-reels/drive`), or `build()` throws. The default `'tween'` model is unchanged. Landing and a skip press are instant, as they are under `'tween'`. If the drive cannot reach a segment's speed in time, it reports that on the notice channel.
 
 Live demo (anticipation-drive): https://pixi-reels.schmooky.dev/mechanics/anticipation/#the-gas-pedal-bounded-acceleration
 
@@ -522,6 +522,8 @@ reelSet.setShape([3, 5, 7, 4, 6, 2]);  // before setResult
 reelSet.setResult(serverGrid);          // serverGrid[i].visible.length === shape[i]
 await promise;
 ```
+
+On a set built from `pixi-reels/core`, `.multiways()` and `setShape()` need the `multiways` feature: `import { multiways } from 'pixi-reels/multiways'` and `.use(multiways)` on the builder, or `build()` throws. `ReelSetBuilder` from `pixi-reels` already has it.
 
 #### Call order
 
@@ -910,6 +912,8 @@ you can check your server output against it offline.
 
 A cascade game needs three calls:
 
+On a set built from `pixi-reels/core`, `.tumble()` and these calls need the `cascade` feature: `import { cascade } from 'pixi-reels/cascade'` and `.use(cascade)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it.
+
 ```ts
 // 1. Fall, wait, drop. Symmetric to a normal spin.
 const spinDone = reelSet.spin();                  // or spin({ mode: 'cascade' }) if you also use standard mode
@@ -1104,6 +1108,22 @@ A 6x4 board where `runCascade` runs the loop. You pass `detectWinners` and `next
 
 Live demo (cascade-6x5): https://pixi-reels.schmooky.dev/mechanics/cascade/#cascade-6x4-tumble
 Live demo (cascade-6x5-spine): https://pixi-reels.schmooky.dev/mechanics/cascade/#cascade-6x4-tumble
+
+#### Win rules
+
+`runCascade` does not know what a win is. `detectWinners` reads the grid and returns the cells to clear, so the same loop runs any rule. Both demos below draw their boards in the recipe as a stand-in for the server, and `nextGrid` packs each reel's survivors against the bottom with the new symbols on top.
+
+##### Cluster pays
+
+5 or more of the same symbol joined edge to edge, anywhere on a 7x7 board. `detectWinners` flood-fills the grid: each unvisited cell grows through its four neighbours while they show the same id, and every group of 5 or more is a cluster. All clusters clear in the same step. The outline and the tag on each cluster, and the chain on the side, are readouts.
+
+Live demo (cluster-pays): https://pixi-reels.schmooky.dev/mechanics/cascade/#cluster-pays
+
+##### Pay anywhere
+
+8 or more of the same symbol anywhere on a 6x5 board, touching or not. `detectWinners` counts each symbol and returns every cell of every symbol at 8 or more. The tally on the side is the count after each refill, with a meter that fills at 8.
+
+Live demo (pay-anywhere): https://pixi-reels.schmooky.dev/mechanics/cascade/#pay-anywhere
 
 #### Removing winners
 
@@ -1415,7 +1435,8 @@ tiring. The reel stop sounds are enough to mark the rhythm.
 | Cue | Starts on | A loop ends on | Context |
 |---|---|---|---|
 | `spin` | `spin:start` | `spin:allLanded` | |
-| `reelStop` | `spin:reelLanding`, on every landing path, cascade refills included | | `reelIndex` |
+| `reelStop` | `spin:reelLanding`, on every landing path, cascade refills included | | `reelIndex`, `symbols` |
+| `symbolLand[id]` | `spin:reelLanding`, once per reel for each id in `symbolLand` that landed on it (a scatter thud, a coin clink) | | `reelIndex`, `symbolId`, `symbols` |
 | `anticipation` | `anticipation:reel`, one per teasing reel | that reel's `anticipation:reelEnd` | `order`, `total`, `reelIndex` |
 | `skip` | `skip:requested` | | |
 | `win` | `spotlight:start`, and `win:group` per presented win | | |
@@ -1564,7 +1585,7 @@ Live demo (turbo-mid-spin): https://pixi-reels.schmooky.dev/mechanics/feel/#turb
 
 #### A stop that brakes into its result
 
-The built-in stop keeps full speed until the result is on the strip, then bounces. A `StopPhase` subclass can slow the reel down as its result scrolls in instead. `reel.stopFeedRemaining` is how many more symbols the reel feeds in before its result frame is complete, counting the tail of a tall block, and `0` once it is placed or when the reel is not stopping. The demo aims the spin speed at that count each frame and prints it under each reel.
+By default a stop keeps full speed until the result is on the strip, then bounces. Give the speed profile a `brake` and the reel slows down as its result scrolls in instead: it aims its speed at the symbols it still has to feed in (`perSymbol` slots per second for each), never below `crawl`, and coasts onto the grid. `reel.stopFeedRemaining` is that count, the tail of a tall block included, and `0` once the frame is placed or when the reel is not stopping; the demo prints it under each reel. A stop that follows an anticipation tease keeps its crawl and does not brake.
 
 Live demo (stop-brake): https://pixi-reels.schmooky.dev/mechanics/feel/#stop-brake
 
@@ -2231,6 +2252,8 @@ interface InfinityResult {
 
 #### Spin the base, then expand
 
+On a set built from `pixi-reels/core`, `expand()`, `addReels()` and `addRows()` need the `grow` feature: `import { grow } from 'pixi-reels/grow'` and `.use(grow)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it.
+
 ```ts
 const spin = reelSet.spin();
 const res = await server.spin();
@@ -2843,6 +2866,7 @@ It throws synchronously when:
 - An incoming id is not registered, or is a big symbol.
 - A block on the target reel would not survive the rotation.
 - A cell on the target reel belongs to a block wider than one reel.
+- The set was built from `pixi-reels/core` without the `nudge` feature (it rejects, naming the import to add).
 
 It rejects with an `AbortError` when:
 
@@ -3182,6 +3206,8 @@ Tags: curve, curvature, perspective, projection, cylinder, drum, 3d
 Curvature is presentation only. It never changes what lands where,
 `getVisibleGrid()`, or any event payload.
 
+On a set built from `pixi-reels/core`, `.curve()`, `.curvePerReel()` and `setCurve()` need the `curve` feature: `import { curve } from 'pixi-reels/curve'` and `.use(curve)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it. A flat game that fakes depth with a gradient mask never pays for the drum.
+
 #### Two drawing modes
 
 ```ts
@@ -3438,6 +3464,12 @@ path, so the win presenter needs no second code path.
 `skipStage` tells you where the round is: 0 before any press, 2 after the
 press that ended it, and 1 while a protected tease is still running (see
 below). Drive the button's look from it.
+
+On a set built from `pixi-reels/core`, the three calls work as they are. Reel
+groups (`setReelGroups()`), `'quicken'` presses and tease protection
+(`setAnticipation(reels, { protect })`) need the `skip` feature:
+`import { skip } from 'pixi-reels/skip'` and `.use(skip)` on the builder.
+Most games want it. `ReelSetBuilder` from `pixi-reels` already has it.
 
 #### Skip granularity
 
@@ -3899,6 +3931,8 @@ game can animate them.
 const { reelIndex, from, count } = reelSet.splitSymbol(reel, cell, ids, { height: 'grow' });
 ```
 
+On a set built from `pixi-reels/core`, `splitSymbol()`, `setColumn()` and `resetColumns()` need the `grow` feature: `import { grow } from 'pixi-reels/grow'` and `.use(grow)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it.
+
 The `height` option sets what happens to the reel when it gains cells:
 
 - `'grow'` is the default. The cells keep their size and the reel gets
@@ -4280,6 +4314,8 @@ await reelSet.movePin({ reel, cell }, { reel: reel - 1, cell }, { duration: 600 
 // Release it.
 reelSet.unpin(reel, cell);
 ```
+
+On a set built from `pixi-reels/core`, `pin()`, `unpin()` and `movePin()` need the `pins` feature: `import { pins } from 'pixi-reels/pins'` and `.use(pins)` on the builder. Reading `reelSet.pins` and `getPin()` works without it. `ReelSetBuilder` from `pixi-reels` already has it.
 
 #### What a pin guarantees
 
@@ -5040,6 +5076,8 @@ pnpm add pixi-reels pixi.js gsap
 pnpm add pixi-marrow
 ```
 
+Everything below imports from `pixi-reels`, which installs every optional mechanic. When bundle size matters, the same code works from `pixi-reels/core` plus the features you call: see [Smaller bundles](/reference/api-builder/#smaller-bundles-pixi-reelscore).
+
 #### Boot Pixi, build a ReelSet
 
 ```ts
@@ -5227,6 +5265,8 @@ enableDebug(reelSet);   // exposes window.__PIXI_REELS_DEBUG, used in Step 7
 ```
 
 The `tumble` call switches the default spin mode to cascade and wires the three cascade phases (`cascade:fall`, `cascade:place`, `cascade:dropIn`). Its config is animation parameters only. Multipliers, sound and win clearing are your code, listening to events.
+
+Building from `pixi-reels/core` for a smaller bundle? Cascades are an optional feature there: add `import { cascade } from 'pixi-reels/cascade'` and `.use(cascade)` on the builder, or `build()` throws and says so.
 
 #### Step 3. A fake server
 
@@ -5548,23 +5588,26 @@ Every method returns `this`, so calls chain. `build()` validates the configurati
 
 Missing any of these throws at `.build()` with a readable list of problems.
 
+Pass your symbol ids as a type argument to check them at compile time: `new ReelSetBuilder<'cherry' | 'lemon' | 'wild'>()`. `register`, `weights`, `symbolData` and `initialFrame` then accept only those ids, and `build()` returns a `ReelSet<Id>`. Without it every id is a `string`.
+
 #### Optional
 
 | Method | Default |
 |---|---|
 | `.symbolGap(x, y)` | `{ x: 0, y: 0 }` |
 | `.bufferSymbols(n)` or `.bufferSymbols({ start, end })` | `1`. Values below 1 are clamped to 1, because the motion layer needs one buffer cell on each side to detect wraps. `start` is the end at the smaller main coordinate (above for vertical, left for horizontal), whichever way the reel travels. |
-| `.weights({ id: n })` | `10` for each registered symbol |
+| `.weights({ id: n })` | `10` for each registered symbol, `0` for a big symbol. A weight of `0` keeps an id out of the random fill. |
 | `.randomSymbols(pool, scope?)` | No pools. Narrows the random draw on top of `weights()`. `pool` is `{ weights?, exclude? }`; `scope` is `{ reel?, slots?: 'spinning' \| 'buffer' \| 'bufferStart' \| 'bufferEnd' }` (default: every reel, every random cell). Each layer narrows the wider ones, so a side pool narrows what `'buffer'` already allows. The same pools are available at run time as `reelSet.randomSymbols`. |
 | `.symbolData({ id: { zIndex, unmask, size, weight } })` | Per-symbol metadata. Routes `unmask` for you. `size: { reels, cells }` beyond 1x1 declares a big symbol; `reels` spans the cross axis and `cells` the main axis, in every orientation. A big symbol defaults to weight `0` (it only lands); a tall one (`reels: 1`) given a weight also streams past during the spin. |
 | `.reelExtents([n,...])` | Per-reel main-axis extents for pyramid layouts (pixel height when vertical, width when horizontal). Derived from the cell count if unset. |
 | `.reelAnchor('start' \| 'center' \| 'end')` | `'center'`. How short reels align along the main axis, inside the longest reel's extent. |
-| `.speed(name, profile)` | `SpeedPresets.NORMAL` under `'normal'` |
+| `.speed(name, profile)` | `SpeedPresets.NORMAL` under `'normal'`. A profile's `brake: { perSymbol?, crawl?, response? }` slows the spin-out as the result scrolls in: the reel aims at `perSymbol` px/frame per symbol it still has to feed in, never below `crawl` (defaults `2.4`, `2.5`, `90` ms). |
 | `.initialSpeed(name)` | `'normal'` |
 | `.offsetConfig(config)` | `{ mode: 'none' }` |
 | `.spinningMode(mode)` | `new StandardMode()` |
 | `.frameMiddleware(mw)` | *(none)*. Add as many as you need. They run sorted by priority. |
 | `.phases((f) => { f.register(...) })` | Built-in `START`/`SPIN`/`STOP`/`ANTICIPATION` (plus the cascade phases when `.tumble()` is used). `f.register(key, Class, options)` re-registers a built-in with options; `{ steps }` edits its step list, see [Phases](/reference/api-phases/#steps). |
+| `.spinTimeout(ms \| null)` | `30000`. How long a spin waits for `setResult()`, in clock milliseconds (a paused set does not count down). When it runs out the round is void: the reels go back to the board they started from, `spin:aborted` fires, and `spin()` rejects with a `TimeoutError`. `null` turns it off; `SpinOptions.timeoutMs` overrides it per spin. |
 | `.skipMode('slam' \| 'quicken')` | `'slam'`. What a skip press does to the reels it frees when `requestSkip()` / `skipSpin()` do not say. See [ReelSet](/reference/api-reelset/). |
 | `.tumble({ fall, dropIn })` | *(unset)*. Required for `spin({ mode: 'cascade' })` and `reelSet.refill(...)`. See [the Tumble section](#tumble) below. |
 | `.multiways({ minCells, maxCells, reelExtent })` | *(unset)*. Required for `setShape(...)`. `reelExtent` is a main-axis extent. |
@@ -5577,8 +5620,9 @@ Missing any of these throws at `.build()` with a readable list of problems.
 | `.pinMigrationEase(ease)` | `'power2.out'` (MultiWays only) |
 | `.maskStrategy(strategy)` | Per-reel `RectMaskStrategy`. Switches to `SharedRectMaskStrategy` on its own when big or unmasked symbols are registered and the cross-axis gap is above 0. A custom strategy takes one `MaskContext` and must declare `version = MASK_STRATEGY_VERSION`. |
 | `.gsap(instance)` | The package's own `gsap` import. Use this when your app and the engine resolve to different `gsap` instances (symlinked workspaces, npm link, a misconfigured `dedupe`). Bound per set at `build()`; pass the same instance to `driveGsapWithTicker(ticker, instance)`. |
-| `.initialFrame(ColumnTarget[])` | Random per `weights()`. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd? }`. |
+| `.initialFrame(ColumnTarget[])` | Random per `weights()`. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd?, data? }`. |
 | `.rng(fn)` | `Math.random`. The source for every symbol the engine picks itself: the strip you watch scroll, and any buffer padding. Must return a number in `[0, 1)`. A server-authoritative outcome does not make that visible sequence reproducible. Pass a seeded, audited PRNG if you need to replay a spin from its seed. |
+| `.use(...features)` | Every feature on the `pixi-reels` builder, none on the `pixi-reels/core` one. Installs optional mechanics. See [Smaller bundles](#smaller-bundles-pixi-reelscore) below. |
 | `.poolCapacity(n)` | The whole strip (visible plus buffer) per symbol id, so a grid that briefly shows one symbol everywhere still recycles. Lower it to cap memory on very large grids. Raise it for unusually heavy simultaneous swaps. |
 
 #### .build()
@@ -5603,6 +5647,57 @@ const reelSet = new ReelSetBuilder()
   .ticker(app.ticker)
   .build();
 ```
+
+#### Smaller bundles: pixi-reels/core
+
+`ReelSetBuilder` from `pixi-reels` installs every optional mechanic. A game that does not use them can build from `pixi-reels/core` instead and install only the ones it calls, with `.use()`:
+
+```ts
+import { ReelSetBuilder, SpriteSymbol } from 'pixi-reels/core';
+import { cascade } from 'pixi-reels/cascade';
+
+const reelSet = new ReelSetBuilder()
+  .use(cascade)
+  .tumble({ fall, dropIn })
+  // ...the same calls as above
+  .build();
+```
+
+| Entry | Installs |
+|---|---|
+| `pixi-reels/cascade` | `.tumble()`, `spin({ mode: 'cascade' })`, `refill()`, `destroySymbols()`, `runCascade()` |
+| `pixi-reels/grow` | `addReels()`, `removeReels()`, `addRows()`, `removeRows()`, `setColumn()`, `splitSymbol()`, `resetColumns()`, `expand()` |
+| `pixi-reels/layout` | `resize()`, `restore()` |
+| `pixi-reels/nudge` | `reelSet.nudge()`, `reel.nudge()` |
+| `pixi-reels/drive` | `.motionModel('drive', config)` |
+| `pixi-reels/skip` | `setReelGroups()`, the `'quicken'` skip mode, `setAnticipation(reels, { protect })` |
+| `pixi-reels/pins` | `pin()`, `unpin()`, `movePin()`, `refreshPinOverlaysForReel()`. Reading `pins` and `getPin()` needs nothing |
+| `pixi-reels/multiways` | `.multiways()`, `reelSet.setShape()` |
+| `pixi-reels/curve` | `.curve()`, `.curvePerReel()`, `reelSet.setCurve()`; `.curveMode()`, `.curveBleed()` and `.curveFocus()` tune it |
+| `pixi-reels/swap` | `swapSymbols()` |
+| `pixi-reels/promote` | `promote()` |
+
+Most games want `skip`: a plain skip press, `skipSpin()` and `slamStop()` work without it, but reel groups, quicken presses and tease protection are what make a skip button feel right. Install it unless you have decided against all three.
+
+Everything else, `pixi-reels/core` exports exactly as `pixi-reels` does, and both build the same `ReelSet` class. A method whose feature is missing still exists and is typed; calling it throws an error that names the import to add. A builder option whose feature is missing (`.tumble()` without `cascade`) throws at `build()`.
+
+A line slot built from `pixi-reels/core` comes to about 35 KB gzipped against 53 KB from `pixi-reels` (the production build below, minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
+
+#### Development and production builds
+
+The package ships two builds of the same code. Bundlers choose between them with the `production` export condition, so most games need no setting:
+
+- **Development**, the default. Every error explains what went wrong and what to do, every console notice reads as advice, and a v1 method or option name throws with its v2 spelling.
+- **Production**, picked by Vite and webpack in a production build. The behaviour is the same, and every check still runs, but an error reads `pixi-reels E1a2b3c [values]`: a code for the message, then the values it was filled with. A console notice keeps its code and drops its text, and the v1 rename guards are gone. This takes about 4 KB gzipped off a line slot.
+
+To read a production error, run the same thing on the development build, or look the code up in `pixi-reels/messages.json`, which maps every code to its message template (`{0}`, `{1}` are the values in order):
+
+```ts
+import messages from 'pixi-reels/messages.json';
+messages['Eab9430']; // "{0} needs the '{1}' feature, which this reel set was built without. ..."
+```
+
+esbuild and Rollup do not set the condition themselves. Add it to get the production build: `conditions: ['production']` for esbuild, `exportConditions: ['production']` in `@rollup/plugin-node-resolve`.
 
 #### Tumble
 
@@ -5688,16 +5783,19 @@ Two emitters:
 - `reelSet.events`, a typed `EventEmitter<ReelSetEvents>`. Domain events for the whole board.
 - `reel.events`, a typed `EventEmitter<ReelEvents>`. Per-column phase, symbol and land events.
 
-On both, `on(name, cb)` returns the emitter, so subscriptions chain. Unsubscribe with `off(name, fn)`, which needs a reference to the same function. The library cleans up its own listeners on `destroy()`. An exception thrown inside a listener stops the remaining listeners for that event and propagates out of `emit()` into the engine. `emit()` has no try/catch and logs nothing, so wrap anything that can throw.
+On both, `on(name, cb)` returns the emitter, so subscriptions chain. Unsubscribe with `off(name, fn)`, which needs a reference to the same function. The library cleans up its own listeners on `destroy()`. A listener that throws never reaches the engine: the other listeners still run, the round carries on, and the error arrives as `listener:error` on `reelSet.events` (logged with code `listener-threw` when nothing listens).
 
 #### Quick map
 
 | Family | Events | Fires from |
 |---|---|---|
-| Spin lifecycle | `spin:start`, `spin:allStarted`, `spin:stopping`, `spin:reelLanded`, `spin:allLanded`, `spin:complete` | Every `spin()` |
+| Spin lifecycle | `spin:start`, `spin:allStarted`, `spin:stopping`, `spin:reelLanded`, `spin:allLanded`, `spin:complete`, `spin:aborted` | Every `spin()` |
+| Errors | `listener:error` | A listener on `reelSet.events` or a `reel.events` threw |
 | Nudge | `nudge:start`, `nudge:complete`, `nudge:cancelled` | `nudge()` |
 | Skip / slam | `skip:requested`, `skip:completed`, `skip:queued`, `skip:boosted` | `skipSpin()`, `requestSkip()`, `slamStop()` |
 | Speed | `speed:changed` | `setSpeed()` |
+| Clock | `clock:changed` | `pause()`, `resume()`, `timeScale` |
+| Layout | `layout:changed` | `resize()` |
 | Cascade | `cascade:chain:start`, `cascade:chain:end`, `cascade:fall:start`, `cascade:fall:symbol`, `cascade:fall:end`, `cascade:place:end`, `cascade:dropIn:start`, `cascade:dropIn:symbol`, `cascade:dropIn:end`, `cascade:destroy:start`, `cascade:destroy:end`, `cascade:gravity:start`, `cascade:gravity:symbol`, `cascade:gravity:end`, `cascade:gravity:error` | `.tumble()` plus `spin({mode:'cascade'})`, `refill()`, `runCascade()` or `destroySymbols()` |
 | Spotlight | `spotlight:start`, `spotlight:end` | `spotlight.cycle(...)` |
 | Wins | `win:start`, `win:group`, `win:symbol`, `win:end` | `WinPresenter.show(...)` |
@@ -5716,6 +5814,8 @@ Every cascade event has the same three-part name, `cascade:<scope>:<step>`. The 
 | `spin:allStarted` | none | Every non-held reel is in the `SPIN` phase. Cascade refills skip this event. |
 | `spin:stopping` | `(reelIndex: number)` | A reel begins `STOP` (held reels never fire). |
 | `spin:reelLanded` | `(reelIndex: number, symbols: string[])` | One reel landed. `symbols` is its full visible column. |
+| `spin:aborted` | `({ cause: 'signal' \| 'timeout' \| 'abort', error: Error, voided: boolean })` | The round ended early: its `signal`, its watchdog, or `abortSpin()`. Fires instead of `spin:allLanded` / `spin:complete`, after the reels are at rest, just before `spin()` rejects with `error`. `voided` means no result had arrived and the reels went back to the board they started from; otherwise they landed on the result. No skip events fire. |
+| `listener:error` | `({ event: string, error: unknown, reelIndex?: number })` | A listener threw. `reelIndex` is set for a listener on `reel.events`. |
 | `spin:allLanded` | `(result: SpinResult)` | The last non-held reel landed. |
 | `spin:complete` | `(result: SpinResult)` | Immediately after `spin:allLanded`. |
 
@@ -5759,6 +5859,13 @@ reelSet.events.on('skip:boosted', ({ previous, current }) => {
 | Event | Payload | When |
 |---|---|---|
 | `speed:changed` | `(profile: SpeedProfile, previous: SpeedProfile)` | `setSpeed()`, or the round-end restore after `skip:boosted`. |
+
+#### Clock and layout
+
+| Event | Payload | When |
+|---|---|---|
+| `clock:changed` | `(state: { paused: boolean, timeScale: number })` | `pause()`, `resume()` or a new `timeScale` changed the set's clock. |
+| `layout:changed` | `({ symbolWidth, symbolHeight, gap: { x, y } })` | `resize()` laid the board out at a new cell size or gap. |
 
 #### Cascade (tumble)
 
@@ -6518,12 +6625,14 @@ The PIXI.Container that runs the reels. Build it with ReelSetBuilder, then call 
 
 Every method on this page is synchronous unless its return type is `Promise`. Most errors throw synchronously at the call site, in the same stack frame you wrote. The exceptions are cancellation: `spin()` rejects on its watchdog or `SpinOptions.signal`, and `nudge()` rejects with an `AbortError`.
 
+Some methods belong to an optional feature: `refill`, `destroySymbols` and `runCascade` to `cascade`; `addReels`, `removeReels`, `addRows`, `removeRows`, `setColumn`, `splitSymbol`, `resetColumns` and `expand` to `grow`; `resize` and `restore` to `layout`; `nudge` to `nudge`; `pin`, `unpin`, `movePin` and `refreshPinOverlaysForReel` to `pins`; `setReelGroups` to `skip` (with `'quicken'` presses and tease protection); `setShape` to `multiways`; `setCurve` to `curve`; `swapSymbols` to `swap`; `promote` to `promote`. A set built with `ReelSetBuilder` from `pixi-reels` has them all. On one built from `pixi-reels/core` without the feature, the method throws (or rejects) and names the import to add. See [Smaller bundles](/reference/api-builder/#smaller-bundles-pixi-reelscore).
+
 #### Spin
 
 | Method | Signature | Notes |
 |---|---|---|
 | `spin` | `(options?: SpinOptions) => Promise<SpinResult>` | Start a spin. Resolves on `spin:complete`. Pass `{ holdReels: [...] }` to freeze columns, or `{ mode: 'cascade' }` to override the builder default for one call. |
-| `setResult` | `(symbols: ColumnTarget[]) => void` | Set the target grid. Triggers the stop sequence. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd? }`. |
+| `setResult` | `(symbols: ColumnTarget<Id>[]) => void` | Set the target grid. Triggers the stop sequence. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd?, data? }`. `data[i]` lands on the symbol in visible cell `i` as `symbol.data` (a multiplier, a coin value). Throws on the wrong number of columns, a column that does not fit its reel, or no spin in flight; after an aborted round it warns (`late-result`) and does nothing. |
 | `setAnticipation` | `(reelIndices: number[], options?) => void` | Mark reels that should enter `ANTICIPATION` before stopping. Held indices are dropped without an error. Options: `stagger`, `slowdown`, `duration`, and `protect` (`'once'` \| `'stepwise'` \| `'always'`), which stops a skip press from hiding the tease. |
 | `setStopDelays` | `(delays: number[]) => void` | One delay in ms per reel, overriding `reelIndex * speed.stopDelay` for the current spin. Persists across `refill()` calls in the same round. |
 | `setMinimumSpinTime` | `(ms: number \| number[] \| null) => void` | Override the `SpinPhase` floor the profile's single `minimumSpinTime` imposes on every reel. Pass an array for per-reel values. This lets one reel land below the shared floor without slamming the whole set. Persists until cleared with `null`. |
@@ -6531,6 +6640,7 @@ Every method on this page is synchronous unless its return type is `Promise`. Mo
 | `skipSpin` | `(options?: SkipOptions) => void` | The round-aware press. The first press boosts speed (standard mode) or flags refills to auto-slam (cascade mode); later presses free the rest. `options.mode` is what the press does to the reels it frees. `'slam'` places them (the default unless `builder.skipMode()` says otherwise). `'quicken'` asks each for its landing sooner: the tease ends, the delay is cut, and the spin-out and bounce still play, on `options.speed` if one is named. `payload` reaches every phase's `onSkip(ctx)`, rides on `skip:requested` / `skip:completed` beside the `speed` profile, and ends up in `SpinResult.skipContext`. Throws before `setResult()`. Between two `expand()` steps, when nothing spins, the press carries to the next step instead of being dropped. |
 | `requestSkip` | `(options?: SkipOptions) => void` | The safe press before `setResult()`. Queues until the result arrives, then presses with the same `options` as `skipSpin`. Bypasses the round-side-effect machine. Between two `expand()` steps it queues for the next step, as `skipSpin()` does there. Either mode is a skip: `skipStage` advances, `wasSkipped` is `true`, `SpinResult.skipMode` says which. A quicken press treats the reels it already quickened as down and walks on to the next group; a slam press cuts them. In cascade mode a quicken slams and warns once with code `quicken-cascade`. |
 | `slamStop` | `(options?: { reels?: number[] \| except?: number[] }) => void` | An unconditional slam, whatever the set's `skipMode`. No boost, no auto-slam flag, no tease protection. With `reels` or `except` (not both) it lands only those reels, and every other reel keeps running to a natural landing. Throws before `setResult()`, like `skipSpin()`; a spin whose result will never come is aborted through `spin({ signal })`. |
+| `abortSpin` | `(reason?: unknown) => boolean` | End the round in flight because the game cannot finish it (a failed request, a dropped connection). With no result the round is void and the reels go back to the board they started from; with one they land on it. `spin:aborted` fires and `spin()` rejects with `reason`. The spin's `signal` and its watchdog (`builder.spinTimeout()`, default 30 s; `SpinOptions.timeoutMs` per spin, `0` for none) run the same recovery. A result that arrives afterwards is dropped with a `late-result` warning. Returns `false` when nothing spins. |
 | `skipNudge` | `(reel?: number) => void` | Fast-forward an in-flight `nudge()` to its landed state. `skipSpin` and `slamStop` land a spin; this lands a nudge. |
 | `skipStage` | `readonly 0 \| 1 \| 2` | `0` until the first press of the round, `2` after the press that ended it, in either mode. `1` means a press freed the reels around a protected tease and left the tease running, so the button should stay live; the next press ends it. Decided before the press lands anything, so a `spin:complete` listener already sees `2`. Drive UI labels from this, but gate on `isSpinning` first. The stage is scoped to the round and only resets on the next `spin()`, so an `'always'` round (where no press ever reaches `2`) leaves it parked at `1` through the idle window. |
 | `isSpinning` | `readonly boolean` | `true` between `spin:start` and `spin:complete`. In a cascade round it goes true and false once per refill. See the [cascades guide](/mechanics/cascade/#concept). |
@@ -6540,6 +6650,56 @@ const result = await reelSet.spin({ holdReels: [0, 4] });
 console.log(result.symbols);       // final visible grid
 console.log(result.wasSkipped);    // true if slam ended the spin
 ```
+
+A round always ends one of two ways: `spin:complete` and a resolved `spin()`, or `spin:aborted` and a rejected one.
+
+```ts
+const round = reelSet.spin();
+try {
+  reelSet.setResult(await server.spin());
+} catch (error) {
+  reelSet.abortSpin(error); // the board goes back to how the round found it
+}
+try {
+  const result = await round;
+  await presentWins(result);
+} catch {
+  ui.showConnectionError();   // spin:aborted already fired; the button can come back
+}
+```
+
+`ReelSet<Id>` takes the symbol id union from `new ReelSetBuilder<Id>()`. With it, `setResult`, `pin`, `setSymbolAt`, `weights` and `SpinResult.symbols` are checked against your ids, and a typo is a compile error.
+
+```ts
+type Id = 'cherry' | 'lemon' | 'wild';
+const reelSet = new ReelSetBuilder<Id>() /* ... */ .build();
+reelSet.setResult([{ visible: ['cherry', 'wild', 'lemon'], data: [undefined, { multiplier: 3 }] }]);
+reelSet.getReel(0).getSymbolAt(1).data; // { multiplier: 3 }
+```
+
+#### Linked reel sets
+
+`ReelSetLink` drives several reel sets as one round: a grid with a multiplier reel beside it, a bonus strip above a grid. Each set keeps its own config, events and presenters.
+
+```ts
+import { ReelSetLink } from 'pixi-reels';
+
+const link = new ReelSetLink([grid, multiplier], { stop: 'sequence' });
+const round = link.spin();
+const res = await server.spin();
+link.setResult([res.grid, [{ visible: [res.multiplier] }]]);
+skipButton.on('pointerdown', () => link.skip());
+const [gridResult, multiplierResult] = await round;
+```
+
+| Member | Notes |
+|---|---|
+| `spin(options?)` | Spins every set; resolves with one `SpinResult` per set in link order. Pass an array for options per set. If one set rejects, the others are aborted and the promise rejects with that error. |
+| `setResult(grids)` | One `ColumnTarget[]` per set. `stop: 'together'` (default) gives every set its grid now; `'sequence'` gives each set its grid when the one before it has landed. |
+| `skip(options?)` | One press for the round: `skipSpin()` on sets that have their grid, `requestSkip()` on sets still waiting, so a sequence lands in one press. |
+| `abortSpin(reason?)` | `abortSpin()` on every set. In a `'sequence'`, only the first set runs the spin watchdog: the later ones are waiting on it, not on a server. |
+| `pause()`, `resume()`, `timeScale` | The clock calls below, on every set. |
+| `destroy()` | Unlinks. The sets are left as they are. |
 
 #### Cascade (tumble)
 
@@ -6656,12 +6816,53 @@ Add reels after the last one and take them away again, at rest. `expand()` is th
 | `ExpandStepLanded` | `ExpandStep & { result: SpinResult }` | The step after its reels landed; `result.symbols` is the whole board. |
 | `ExpandResult` | `{ from, reelCount, steps, symbols, wasSkipped }` | What `expand()` resolves with. |
 
+#### Layout and saved boards
+
+| Method | Signature | Notes |
+|---|---|---|
+| `resize` | `(options: ResizeOptions) => void` | A new cell size and gap at rest: `{ symbolSize?: { width, height }, gap?: { x, y } }`. Every symbol keeps its instance and its `data`; the mask, viewport, pins and curves follow, and reels added later are built at the new size. A MultiWays reel box scales with the cell. Fires `layout:changed`. Throws while the reels spin. |
+| `restore` | `(state: RestoreState) => void` | Put a saved board back in one call: `{ grid: ColumnTarget[], pins? }`. `grid` is what `getTargets()` returned (data included); `pins` is `[...reelSet.pins.values()]`. On MultiWays the column lengths are the shape. Everything is validated before anything changes. Throws while the reels spin. |
+
+```ts
+// Save on round end, restore on reconnect.
+const saved = { grid: reelSet.getTargets(), pins: [...reelSet.pins.values()] };
+localStorage.setItem('board', JSON.stringify(saved));
+// ...
+reelSet.restore(JSON.parse(localStorage.getItem('board')!));
+
+// Portrait/landscape switch.
+reelSet.resize({ symbolSize: { width: 96, height: 96 }, gap: { x: 4, y: 4 } });
+```
+
+#### Clock
+
+Every reel set runs on its own clock: the ticker delta, its GSAP tweens, its waits (stop delays, gravity holds, win cycles) and its Spine and animated-sprite symbols. Pausing it freezes the whole set mid-spin; resuming continues where it stopped.
+
+| Accessor / Method | Signature | Notes |
+|---|---|---|
+| `pause` | `() => void` | Freeze the set. Fires `clock:changed`. |
+| `resume` | `() => void` | Start it again. |
+| `isPaused` | `readonly boolean` | |
+| `timeScale` | `number` (get/set) | `0.5` is half speed, `2` double. Finite and above `0`; pause for a stop. |
+| `clock` | `readonly ReelClock` | `clock.gsap` is the GSAP the set animates with (tweens made through it pause and scale with the set), `clock.wait(ms, signal?)` a pause- and scale-aware delay. |
+
+```ts
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) reelSet.pause();
+  else reelSet.resume();
+});
+```
+
+A symbol class reacts to the clock in `onClockChange(state)`; the built-in Spine and animated-sprite symbols already do.
+
 #### Speed
 
 | Accessor / Method | Signature |
 |---|---|
 | `speed` | `readonly SpeedManager` |
-| `setSpeed` | `(name: string) => void`. Activates a registered profile and emits `speed:changed`. |
+| `setSpeed` | `(name: string, options?: { live?: boolean }) => void`. Activates a registered profile and emits `speed:changed`. |
+
+A profile's `brake` (`{ perSymbol?, crawl?, response? }`) makes the spin-out slow down as the result scrolls in, instead of running at full speed until the bounce. See [the builder](/reference/api-builder/).
 
 #### Spotlight + wins
 
@@ -6670,7 +6871,7 @@ Add reels after the last one and take them away again, at rest. `expand()` is th
 | `spotlight` | `SymbolSpotlight`. Dims losers, cycles winning lines, plays per-cell win animations. |
 | `viewport` | `ReelViewport`. The masked, unmasked and spotlight containers. Use `showDim(alpha)` / `hideDim()` for a full-board dim. |
 
-The library also ships [`WinPresenter`](/reference/api-events/), a higher-level win driver that works through events. Listen to `win:start`, `win:group`, `win:symbol` and `win:end`.
+The library also ships [`WinPresenter`](/reference/api-events/), a higher-level win driver that works through events. Listen to `win:start`, `win:group`, `win:symbol` and `win:end`. It dims a symbol through `symbol.applyDim(alpha)`, which sets `view.alpha` by default; override it to dim with a tint or a Spine animation. When a presentation ends, or a round completes, every visible symbol gets `onReelIdle()`.
 
 #### Pins (persistent cell claims)
 
@@ -6850,6 +7051,8 @@ Two groups of terms are mixed here: slot vocabulary, which every slot uses whate
 
 **`ReelSet`**. The top-level object, the whole slot board: a PixiJS container that holds the reels, the spin controller, the speed manager and the spotlight. You build one with `new ReelSetBuilder()...build()` and `addChild` it to your stage.
 
+**`pixi-reels/core` / feature**. `pixi-reels/core` is the main entry with a builder that installs no optional mechanic. A feature is one of those mechanics (`skip`, `pins`, `cascade`, `multiways`, `grow`, `layout`, `nudge`, `drive`, `curve`, `swap`, `promote`), exported from its own subpath and installed with `builder.use()`. `ReelSetBuilder` from `pixi-reels` installs every feature, so only a game trimming its bundle meets them.
+
 **`ReelSetBuilder`**. A fluent builder (chainable methods) that turns a pile of config into a `ReelSet`. It checks every required call at `.build()` time, so you cannot forget to wire a piece.
 
 **`Reel`**. One column. Owns the symbols currently on screen, their vertical motion, and the "land on this frame" logic.
@@ -6903,7 +7106,7 @@ Mechanical changes to move from 0.x to 1.0.0. Every breaking change with a befor
 This page covers the 0.x to 1.0.0 step. Its `After` snippets are written in v2
 form so they still run today, but several names changed again in 2.0.0. Do this
 page's rewrites first, then [Migrating to 2.0](/reference/migrating-to-2-0/),
-which starts with a codemod that handles the mechanical half.
+which is mostly a table of renames.
 
 Every breaking change in 1.0.0 is below with a before and after snippet. Each section is mechanical: find the pattern, apply the rewrite. Every pre-1.0 pattern appears verbatim in a `Before` code block, so a `git grep skip()` or `git grep visibleSymbols` in your repo lands on the matching rewrite here.
 
@@ -7150,20 +7353,11 @@ A pin works with `SpriteSymbol`, `AnimatedSpriteSymbol`, `SpineSymbol` or any ot
 
 ### Migrating to 2.0.0
 URL: https://pixi-reels.schmooky.dev/reference/migrating-to-2-0/
-Every breaking change in 2.0.0, with a before and after. Rows became cells, above/below became start/end, and one codemod does most of it.
+Every breaking change in 2.0.0, with a before and after. Rows became cells, above/below became start/end, and most of it is a rename.
 
-Run the codemod first. It has not reached npm yet, so run it from a clone of
-this repo:
-
-```bash
-git clone https://github.com/schmooky/pixi-reels
-cd pixi-reels && pnpm install
-node packages/pixi-reels-codemod/bin/cli.js v1-to-v2 /path/to/your/src
-```
-
-Add `--dry --print` to see the rewrite without touching anything. The codemod
-edits in place, so commit before you run it for real. Then read this page for
-the things a codemod cannot do.
+Most of 2.0 is renames. Apply the tables on this page, then build: a v1 name
+you missed either fails to compile or throws naming its replacement. Read
+[Renaming by hand](#renaming-by-hand) before a bulk find-and-replace.
 
 #### Why any of this
 
@@ -7444,9 +7638,6 @@ Everything else carries over. `spin()` returns the same promise,
 `refill`, `runCascade` and `destroySymbols` work on it as on the main board.
 Add the built set to the stage yourself; there is no composition layer.
 
-The codemod does not rewrite this one, because the shapes are too different.
-It is the one migration you do by hand.
-
 #### Motion blur follows travel now
 
 `MotionBlurOptions.axis` used to default to `'y'`, and its docs told you to
@@ -7588,7 +7779,7 @@ scaffolding, and exporting them would have pinned that scaffolding into all
 of 2.x.
 
 Nothing you write needs them. The guards still read the table internally,
-and every throw names the replacement and the codemod. If you built your own
+and every throw names the replacement and links this guide. If you built your own
 migration tooling against these, copy the pairs you need out of
 [the tables above](#geometry); they are frozen.
 
@@ -7598,8 +7789,8 @@ migration tooling against these, copy the pairs you need out of
 #### The example apps left the repo
 
 `examples/` is gone. The standalone demo apps live in their own repo now, and
-the runnable demos are on this site under [`/recipes`](/mechanics/), about
-130 of them, each with its source alongside.
+the runnable demos are on this site under [`/recipes`](/mechanics/), each
+with its source alongside.
 
 Nothing in the published package changed; `examples/` was never in the
 tarball. This only matters if you were importing reference code out of the
@@ -7616,36 +7807,31 @@ repo, which the old README encouraged. Where it went:
 None of these were ever library API, so none of them is a `pixi-reels`
 reference code you copy; the package never exported them.
 
-#### What the codemod will not do
+#### Renaming by hand
 
-It is an AST transform, so it leaves two things for you:
+A find-and-replace over the tables above does most of the work. Three things
+need care:
 
 - Your own local variables. `row`, `col`, `w` and `h` are ordinary words, and
-  a codemod that renamed them would rewrite `for (const row of table)`. Code
-  like `reelSet.getCellBounds(col, row)` keeps working; those are your values
+  a blind replace would rewrite `for (const row of table)`. Rename only where
+  the name is a pixi-reels method or option key. Code like
+  `reelSet.getCellBounds(col, row)` keeps working; those are your values
   passed positionally.
+- `nudge({ direction })` values. `'down'` and `'up'` became `'forward'` and
+  `'reverse'`, and passing the old value throws. Look for directions hoisted
+  into config objects as well as the literal inside a `nudge(...)` call.
 - Your comments. Grep them afterwards.
 
-Most of what it misses on the API surface is a type error, and a v1 key
-that reaches the engine throws at the call site naming the replacement.
-
-Two more things to check by hand:
-
-- Review the codemod's diff before you keep it. It rewrites the names it
-  knows wherever it can prove the receiver is a reel set or builder. Anything
-  it cannot prove, it leaves alone and reports.
-- `nudge({ direction })` values. `'down'` and `'up'` became `'forward'` and
-  `'reverse'`. Passing the old value throws, but only the literal form inside
-  a `nudge(...)` call gets rewritten. A direction hoisted into a config object
-  is yours to fix.
+What you miss on the API surface is a type error, and a v1 key that reaches
+the engine throws at the call site naming the replacement.
 
 ### Migrating to 3.0.0
 URL: https://pixi-reels.schmooky.dev/reference/migrating-to-3-0/
 Every breaking change in 3.0.0, with a before and after. Skip presses take a mode, phases take a skip context, the built-in beats are moves, and the unpublished hurry API is gone.
 
-3.0.0 is a small migration for a game and a real one for a custom phase. There
-is no codemod; every change below is a few lines, and the engine names the
-replacement in the typings.
+3.0.0 is a small migration for a game and a real one for a custom phase.
+Every change below is a few lines, and the engine names the replacement in
+the typings.
 
 #### Why any of this
 
@@ -8391,6 +8577,10 @@ Generic object pool for reusing expensive-to-create objects.
 URL: https://pixi-reels.schmooky.dev/api/classes/index.PathMaskStrategy/
 Any mask you can draw, without the class.
 
+### PerspectiveCell
+URL: https://pixi-reels.schmooky.dev/api/classes/index.PerspectiveCell/
+The PerspectiveCell class in the pixi-reels API.
+
 ### PhaseCardSymbol
 URL: https://pixi-reels.schmooky.dev/api/classes/index.PhaseCardSymbol/
 The PhaseCardSymbol class in the pixi-reels API.
@@ -8407,6 +8597,10 @@ The default mask: the reels as one window, one rect per reel.
 URL: https://pixi-reels.schmooky.dev/api/classes/index.Reel/
 One vertical column of a slot board.
 
+### ReelClock
+URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelClock/
+One time source for a reel set: pause, resume and time scale apply to everything the set animates.
+
 ### ReelCurve
 URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelCurve/
 The curvature of one reel: a camera looking at a drum.
@@ -8421,7 +8615,11 @@ The whole slot board as one object.
 
 ### ReelSetBuilder
 URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelSetBuilder/
-The configurator you call before every reel set.
+The builder pixi-reels exports: the core builder with every optional feature installed, so nothing a 5.x game calls is missing. Build from pixi-reels/core and…
+
+### ReelSetLink
+URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelSetLink/
+Several reel sets that play one round: they spin, stop, skip and pause together. A main grid with a multiplier reel beside it, a bonus wheel strip above a…
 
 ### Abstract Class: ReelSymbol
 URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelSymbol/
@@ -8891,6 +9089,10 @@ The CellPin interface in the pixi-reels API.
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.CellPinOptions/
 Options accepted by reelSet.pin().
 
+### ClockState
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ClockState/
+A clock''s state, as ReelClock.subscribe listeners and symbols read it.
+
 ### ColumnTarget
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ColumnTarget/
 Per-reel target shape for ReelSet.setResult and ReelSetBuilder.initialFrame. One object per reel.
@@ -8982,6 +9184,10 @@ Resolution of one HoldAndWinBoard.respin wave.
 ### InsetSides
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.InsetSides/
 Per-side inset for inset. SCREEN sides in every orientation, so top trims the top edge of the drawn mask on a horizontal set too. A side left out is 0…
+
+### ListenerErrorInfo
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ListenerErrorInfo/
+Payload of listener:error.
 
 ### LoopCue
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.LoopCue/
@@ -9139,6 +9345,14 @@ Bounding rectangle for one reel. what MaskStrategy builds the clip geometry from
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSetEvents/
 Events emitted by a ReelSet.
 
+### ReelSetFeature
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSetFeature/
+An optional mechanic. Install it with ReelSetBuilder.use():
+
+### ReelSetLinkOptions
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSetLinkOptions/
+Options for ReelSetLink.
+
 ### ReelSoundsHandle
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ReelSoundsHandle/
 Contract for objects that allocate resources and need cleanup. Every class that subscribes to tickers, creates display objects, or holds references must…
@@ -9151,6 +9365,10 @@ Options for ReelSet.refill. The two required fields encode what just happened (w
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.RefillResult/
 Summary returned by ReelSet.refill. Symmetric with RunCascadeResult. same vocabulary, narrower scope (one stage vs. the full chain).
 
+### ResizeOptions
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ResizeOptions/
+Options for ReelSet.resize. Whatever is left out stays as it is.
+
 ### ResolvedDriveConfig
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ResolvedDriveConfig/
 Acceleration bounds with every default filled in. px/frame^2, px/frame^3.
@@ -9158,6 +9376,10 @@ Acceleration bounds with every default filled in. px/frame^2, px/frame^3.
 ### ResolvedTumbleConfig
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ResolvedTumbleConfig/
 Resolved config with defaults applied. Internal type.
+
+### RestoreState
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.RestoreState/
+A saved board for ReelSet.restore: what a game stores to put the reels back after a reload or a reconnect. getTargets() and pins give both halves, and the…
 
 ### RoundedRectMaskOptions
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.RoundedRectMaskOptions/
@@ -9206,6 +9428,10 @@ The slice of a PixiJS renderer the cache needs. Renderer (WebGL or WebGPU) satis
 ### SpeedProfileBase
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.SpeedProfileBase/
 The flat timing fields every speed profile has carried since v1.
+
+### SpinAbortInfo
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.SpinAbortInfo/
+Payload of spin:aborted.
 
 ### SpinningMode
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.SpinningMode/
@@ -9262,6 +9488,10 @@ What every step of a phase receives. The reel and the numbers a step needs, plus
 ### StepTiming
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.StepTiming/
 Overrides for one named step of a phase. A step reads whichever of these its own work uses; the built-in steps read ease and duration.
+
+### StopBrake
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.StopBrake/
+How a stop brakes into its result. See SpeedProfileBase.brake.
 
 ### StopPhaseConfig
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.StopPhaseConfig/
@@ -9480,6 +9710,10 @@ Why the respin counter changed - disambiguates a respins:changed event.
 URL: https://pixi-reels.schmooky.dev/api/types/index.HwStagger/
 Extra milliseconds a cell spins on top of the active profile''s minimumSpinTime: the landing wave of a Hold & Win board. Called per cell for every registered…
 
+### ListenerErrorHandler
+URL: https://pixi-reels.schmooky.dev/api/types/index.ListenerErrorHandler/
+Receives an error a listener threw, and the name of the event it was handling.
+
 ### LogLevel
 URL: https://pixi-reels.schmooky.dev/api/types/index.LogLevel/
 How much the library is allowed to say. Each level includes the ones before it.
@@ -9571,6 +9805,10 @@ A number, or a centre with a random spread per voice ({ base, jitter }).
 ### SpeedProfile
 URL: https://pixi-reels.schmooky.dev/api/types/index.SpeedProfile/
 Timing and animation profile for a speed mode.
+
+### SpinAbortCause
+URL: https://pixi-reels.schmooky.dev/api/types/index.SpinAbortCause/
+What ended a round early: the spin''s signal, its timeoutMs watchdog, or abortSpin().
 
 ### Stacking
 URL: https://pixi-reels.schmooky.dev/api/types/index.Stacking/
@@ -9816,7 +10054,7 @@ A: A `ReelSet` is a Container with normal `width`/`height`, so set `reelSet.x`/`
 
 #### Q: How do I scale the whole board to fit different screen sizes?
 URL: https://pixi-reels.schmooky.dev/faq/basics-011/
-A: Set `reelSet.scale` from the ratio of available space to `reelSet.width`/`height`, and recompute it on the renderer `resize` event.
+A: Set `reelSet.scale` from the ratio of available space to `reelSet.width`/`height`, and recompute it on the renderer `resize` event. To lay the cells out again instead (a new cell size or gap for portrait), call `reelSet.resize({ symbolSize, gap })` at rest (on `pixi-reels/core`, after `.use(layout)` from `pixi-reels/layout`).
 
 #### Q: How do I change the symbols after the board is already built?
 URL: https://pixi-reels.schmooky.dev/faq/basics-012/
@@ -9956,7 +10194,7 @@ A: Pass `spin({ timeoutMs })` (or a `signal`), if `setResult` never arrives, the
 
 #### Q: How do I keep the reels animating correctly on a hidden/background tab?
 URL: https://pixi-reels.schmooky.dev/faq/spin-015/
-A: Drive the engine from `app.ticker` and call `driveGsapWithTicker(app.ticker)` so GSAP advances off the Pixi ticker instead of rAF, which freezes on hidden tabs.
+A: Drive the engine from `app.ticker` and call `driveGsapWithTicker(app.ticker)` so GSAP advances off the Pixi ticker instead of rAF, which freezes on hidden tabs. To stop the round while the tab is hidden instead, call `reelSet.pause()` on `visibilitychange` and `reelSet.resume()` when it is visible again.
 
 ### Results & forcing outcomes
 URL: https://pixi-reels.schmooky.dev/faq/#result
@@ -15272,6 +15510,255 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     cleanup: () => { try { hud.destroy({ children: true }); } catch {} reels.destroy(); },
   };
+}
+```
+
+### cluster-pays
+URL: https://pixi-reels.schmooky.dev/mechanics/cascade/#cluster-pays
+```ts
+import * as PIXI from 'pixi.js';
+import { ReelSetBuilder, SpeedPresets } from 'pixi-reels';
+import type { Cell } from 'pixi-reels';
+import type { DebugPlaque } from 'pixi-reels/debug';
+import {
+  GENERIC_ALIASES,
+  GENERIC_HUES,
+  pickWeighted,
+  readout,
+  tapToSpin,
+  StickerSymbol,
+  createAssets,
+  presentWithSpotlight,
+} from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Cluster pays',
+  topic: 'cascade',
+  tags: ['cascade', 'tumble', 'refill', 'anticipation', 'spine', 'thunderkick', 'horizontal', 'reverse', 'orientation', 'gravity'],
+  height: 440,
+  needs: ['generic-symbols'],
+} as const satisfies RecipeMeta;
+
+// CLUSTER PAYS on a 7x7 board. A win is 5 or more of the same symbol joined
+// edge to edge (up, down, left, right; diagonals do not count), anywhere on
+// the board. Every cluster on the board pays at once and every one of its
+// cells bursts; survivors fall, new symbols drop in, and the board is read
+// again until no cluster is left.
+//
+// `runCascade` owns that loop. The game rules are the two callbacks:
+// `detectWinners` flood-fills the grid for clusters, `nextGrid` packs the
+// survivors of each reel against the bottom and puts the new symbols on top.
+// Both stand in for the server here.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const { textures } = await createAssets().genericSymbols();
+  const REELS = 7, ROWS = 7, SIZE = 52, GAP = 4;
+  const MIN_CLUSTER = 5;
+  // Lows common, highs rare: a board of six symbols with these weights
+  // lands a cluster about every other spin on its own.
+  const W: Record<string, number> = { '10': 10, J: 10, Q: 9, '9': 7, '8': 6, '7': 5 };
+  const IDS = Object.keys(W);
+  // A spin with no cluster of its own gets one planted this often, so the demo
+  // has something to show on most taps.
+  const PLANT = 0.6;
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const BOARD = REELS * (SIZE + GAP) - GAP;
+  const hue = (id: string) => GENERIC_HUES[GENERIC_ALIASES[id]];
+
+  interface Cluster { id: string; cells: Cell[] }
+
+  // --- Win math, standing in for the server --------------------------------
+
+  // Flood fill: every cell not yet visited starts a cluster of its own id,
+  // which grows through its four neighbours while they show the same id.
+  function findClusters(grid: string[][]): Cluster[] {
+    const seen = grid.map((column) => column.map(() => false));
+    const clusters: Cluster[] = [];
+    for (let reel = 0; reel < grid.length; reel++) {
+      for (let cell = 0; cell < grid[reel].length; cell++) {
+        if (seen[reel][cell]) continue;
+        const id = grid[reel][cell];
+        const cells: Cell[] = [];
+        const stack: Cell[] = [{ reel, cell }];
+        seen[reel][cell] = true;
+        while (stack.length > 0) {
+          const at = stack.pop()!;
+          cells.push(at);
+          for (const [dr, dc] of DIRS) {
+            const r = at.reel + dr, c = at.cell + dc;
+            if (r < 0 || r >= grid.length || c < 0 || c >= grid[r].length) continue;
+            if (seen[r][c] || grid[r][c] !== id) continue;
+            seen[r][c] = true;
+            stack.push({ reel: r, cell: c });
+          }
+        }
+        if (cells.length >= MIN_CLUSTER) clusters.push({ id, cells });
+      }
+    }
+    return clusters;
+  }
+
+  // Grow a blob of 5 to 7 cells from a random start, one free neighbour at a time.
+  function plantCluster(grid: string[][]) {
+    const id = pickWeighted(W);
+    const size = MIN_CLUSTER + Math.floor(Math.random() * 3);
+    const blob: Cell[] = [{ reel: Math.floor(Math.random() * REELS), cell: Math.floor(Math.random() * ROWS) }];
+    while (blob.length < size) {
+      const from = blob[Math.floor(Math.random() * blob.length)];
+      const [dr, dc] = DIRS[Math.floor(Math.random() * DIRS.length)];
+      const next = { reel: from.reel + dr, cell: from.cell + dc };
+      if (next.reel < 0 || next.reel >= REELS || next.cell < 0 || next.cell >= ROWS) continue;
+      if (blob.some((c) => c.reel === next.reel && c.cell === next.cell)) continue;
+      blob.push(next);
+    }
+    for (const c of blob) grid[c.reel][c.cell] = id;
+  }
+
+  function drawBoard() {
+    return Array.from({ length: REELS }, () => Array.from({ length: ROWS }, () => pickWeighted(W)));
+  }
+
+  function spinResult() {
+    const grid = drawBoard();
+    if (findClusters(grid).length === 0 && Math.random() < PLANT) plantCluster(grid);
+    return grid;
+  }
+
+  // Gravity: per reel, the survivors keep their order and pack against the
+  // bottom, and one new symbol per cleared cell enters at the top.
+  function tumble(grid: string[][], winners: readonly Cell[]) {
+    return grid.map((column, reel) => {
+      const gone = new Set(winners.filter((w) => w.reel === reel).map((w) => w.cell));
+      const survivors = column.filter((_, cell) => !gone.has(cell));
+      const fresh = Array.from({ length: gone.size }, () => pickWeighted(W));
+      return { visible: [...fresh, ...survivors] };
+    });
+  }
+
+  // The page opens on a board with nothing on it to pay.
+  let opening = drawBoard();
+  while (findClusters(opening).length > 0) opening = drawBoard();
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS).visibleCells(ROWS).symbolSize(SIZE, SIZE).symbolGap(GAP, GAP)
+    .symbols((r) => {
+      for (const id of IDS) r.register(id, StickerSymbol, { textures });
+    })
+    .initialFrame(opening.map((visible) => ({ visible })))
+    .speed('normal', { ...SpeedPresets.NORMAL, stopDelay: 100 })
+    .tumble({
+      fall:   { duration: 283, ease: 'power3.in', cellStagger: 40 },
+      dropIn: { duration: 450, ease: 'power2.in', cellStagger: 50, distance: 'perHole' },
+    })
+    .ticker(app.ticker).build();
+
+  // --- Readouts: cluster outlines, a size tag on each, the chain on the side --
+  const stage = new PIXI.Container();
+  stage.addChild(reelSet);
+  const outlines = readout.graphics();
+  stage.addChild(outlines);
+  let tags: DebugPlaque[] = [];
+
+  const hud = readout.plaque({
+    title: `cluster pays: ${MIN_CLUSTER}+ touching`,
+    rows: ['chain -', 'tap to spin'],
+    fontSize: 12,
+    minWidth: 200,
+    reserveRows: 7,
+  });
+  hud.position.set(BOARD + 14, 0);
+  stage.addChild(hud);
+
+  function clearClusters() {
+    outlines.clear();
+    for (const tag of tags) tag.destroy();
+    tags = [];
+  }
+
+  // One outline per cluster: each cell side whose neighbour is not in the
+  // cluster, drawn in the middle of the gap. Clamped to the board so the
+  // overlay never grows the bounds the host fitted.
+  const LINE = 3;
+  function showClusters(clusters: Cluster[]) {
+    clearClusters();
+    for (const { id, cells } of clusters) {
+      const has = (reel: number, cell: number) => cells.some((c) => c.reel === reel && c.cell === cell);
+      for (const c of cells) {
+        const b = reelSet.getCellBounds(c.reel, c.cell);
+        const x0 = Math.max(LINE / 2, b.x - GAP / 2), y0 = Math.max(LINE / 2, b.y - GAP / 2);
+        const x1 = Math.min(BOARD - LINE / 2, b.x + b.width + GAP / 2), y1 = Math.min(BOARD - LINE / 2, b.y + b.height + GAP / 2);
+        if (!has(c.reel, c.cell - 1)) outlines.moveTo(x0, y0).lineTo(x1, y0);
+        if (!has(c.reel, c.cell + 1)) outlines.moveTo(x0, y1).lineTo(x1, y1);
+        if (!has(c.reel - 1, c.cell)) outlines.moveTo(x0, y0).lineTo(x0, y1);
+        if (!has(c.reel + 1, c.cell)) outlines.moveTo(x1, y0).lineTo(x1, y1);
+      }
+      outlines.stroke({ width: LINE, color: 0xffffff, cap: 'round' });
+
+      // The size tag sits on the cluster cell nearest its centre.
+      const mr = cells.reduce((s, c) => s + c.reel, 0) / cells.length;
+      const mc = cells.reduce((s, c) => s + c.cell, 0) / cells.length;
+      const d = (c: Cell) => (c.reel - mr) ** 2 + (c.cell - mc) ** 2;
+      const centre = cells.reduce((best, c) => (d(c) < d(best) ? c : best));
+      const b = reelSet.getCellBounds(centre.reel, centre.cell);
+      const tag = readout.plaque({ text: `${id} x${cells.length}`, fontSize: 12, radius: 'pill', padding: [6, 2], anchor: 0.5, accent: hue(id) });
+      tag.position.set(b.x + b.width / 2, b.y + b.height / 2);
+      stage.addChild(tag);
+      tags.push(tag);
+    }
+  }
+
+  // --- The round -------------------------------------------------------------
+  const presentSpotlight = presentWithSpotlight(reelSet);
+  let clusters: Cluster[] = [];
+  let cleared = 0;
+
+  async function round() {
+    clearClusters();
+    hud.setRows(['chain -', 'spinning']);
+
+    // The opening drop lands the server's board, left to right.
+    reelSet.setDropOrder('ltr');
+    const landed = reelSet.spin();
+    await new Promise((r) => setTimeout(r, 200));
+    reelSet.setResult(spinResult().map((visible) => ({ visible })));
+    await landed;
+    await new Promise((r) => setTimeout(r, 300));
+
+    // The chain: find clusters, show them, burst them, tumble, read again.
+    reelSet.setDropOrder('all');
+    cleared = 0;
+    const summary = await reelSet.runCascade({
+      detectWinners: (grid) => {
+        clusters = findClusters(grid);
+        return clusters.flatMap((c) => c.cells);
+      },
+      presentWinners: async (info) => {
+        cleared += info.winners.length;
+        showClusters(clusters);
+        hud.setRows([
+          `chain ${info.chain}`,
+          ...clusters.slice(0, 4).map((c) => ({ text: `${c.id} x${c.cells.length}`, swatch: hue(c.id) })),
+          ...(clusters.length > 4 ? [`+${clusters.length - 4} more`] : []),
+          `cleared ${cleared} this round`,
+        ]);
+        await presentSpotlight(info);
+      },
+      // The outlines stay up through the burst and go before the refill.
+      onCascade: () => clearClusters(),
+      nextGrid: (grid, winners) => tumble(grid, winners),
+      pauseAfterDestroyMs: 200,
+    });
+    clearClusters();
+    hud.setRows(summary.chainLength === 0
+      ? ['chain -', 'no cluster this spin']
+      : [`${summary.chainLength} chain${summary.chainLength === 1 ? '' : 's'}`, `cleared ${summary.totalWinners} this round`]);
+  }
+
+  app.stage.addChild(stage);
+  reelSounds(reelSet);
+  tapToSpin(app, { reelSet, spin: round });
+  return { reelSet, stage };
 }
 ```
 
@@ -30146,6 +30633,209 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 }
 ```
 
+### pay-anywhere
+URL: https://pixi-reels.schmooky.dev/mechanics/cascade/#pay-anywhere
+```ts
+import * as PIXI from 'pixi.js';
+import { ReelSetBuilder, SpeedPresets } from 'pixi-reels';
+import type { Cell } from 'pixi-reels';
+import {
+  GENERIC_ALIASES,
+  GENERIC_HUES,
+  pickWeighted,
+  readout,
+  tapToSpin,
+  StickerSymbol,
+  createAssets,
+  presentWithSpotlight,
+} from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Pay anywhere',
+  topic: 'cascade',
+  tags: ['cascade', 'tumble', 'refill', 'anticipation', 'spine', 'thunderkick', 'horizontal', 'reverse', 'orientation', 'gravity'],
+  height: 400,
+  needs: ['generic-symbols'],
+} as const satisfies RecipeMeta;
+
+// PAY ANYWHERE (scatter pays) on a 6x5 board. A win is 8 or more of the same
+// symbol anywhere on the board, touching or not. Every symbol that reaches 8
+// pays and every one of its cells bursts; survivors fall, new symbols drop
+// in, and the board is counted again until no symbol reaches 8.
+//
+// `runCascade` owns that loop. The game rules are the two callbacks:
+// `detectWinners` counts each symbol on the grid, `nextGrid` packs the
+// survivors of each reel against the bottom and puts the new symbols on top.
+// Both stand in for the server here.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const { textures } = await createAssets().genericSymbols();
+  const REELS = 6, ROWS = 5, SIZE = 64, GAP = 4;
+  const MIN_COUNT = 8;
+  const IDS = ['7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+  // Lows common, highs rare: eight symbols on 30 cells with these weights
+  // reach 8 of a kind about one spin in three on their own.
+  const W: Record<string, number> = { '7': 4, '8': 5, '9': 6, '10': 9, J: 9, Q: 8, K: 8, A: 7 };
+  // A spin with no win of its own gets 8 to 10 of one symbol planted this
+  // often, so the demo has something to show on most taps.
+  const PLANT = 0.6;
+  const BOARD_W = REELS * (SIZE + GAP) - GAP;
+  const GOLD = 0xffc94a;
+  const hue = (id: string) => GENERIC_HUES[GENERIC_ALIASES[id]];
+
+  // --- Win math, standing in for the server --------------------------------
+
+  function countSymbols(grid: string[][]) {
+    const counts: Record<string, number> = Object.fromEntries(IDS.map((id) => [id, 0]));
+    for (const column of grid) for (const id of column) counts[id] += 1;
+    return counts;
+  }
+
+  function payingIds(counts: Record<string, number>) {
+    return IDS.filter((id) => counts[id] >= MIN_COUNT);
+  }
+
+  function drawBoard() {
+    return Array.from({ length: REELS }, () => Array.from({ length: ROWS }, () => pickWeighted(W)));
+  }
+
+  function spinResult() {
+    const grid = drawBoard();
+    if (payingIds(countSymbols(grid)).length === 0 && Math.random() < PLANT) {
+      const id = pickWeighted(W);
+      const target = MIN_COUNT + Math.floor(Math.random() * 3);
+      while (countSymbols(grid)[id] < target) {
+        grid[Math.floor(Math.random() * REELS)][Math.floor(Math.random() * ROWS)] = id;
+      }
+    }
+    return grid;
+  }
+
+  // Gravity: per reel, the survivors keep their order and pack against the
+  // bottom, and one new symbol per cleared cell enters at the top.
+  function tumble(grid: string[][], winners: readonly Cell[]) {
+    return grid.map((column, reel) => {
+      const gone = new Set(winners.filter((w) => w.reel === reel).map((w) => w.cell));
+      const survivors = column.filter((_, cell) => !gone.has(cell));
+      const fresh = Array.from({ length: gone.size }, () => pickWeighted(W));
+      return { visible: [...fresh, ...survivors] };
+    });
+  }
+
+  // The page opens on a board with nothing on it to pay.
+  let opening = drawBoard();
+  while (payingIds(countSymbols(opening)).length > 0) opening = drawBoard();
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS).visibleCells(ROWS).symbolSize(SIZE, SIZE).symbolGap(GAP, GAP)
+    .symbols((r) => {
+      for (const id of IDS) r.register(id, StickerSymbol, { textures });
+    })
+    .initialFrame(opening.map((visible) => ({ visible })))
+    .speed('normal', { ...SpeedPresets.NORMAL, stopDelay: 120 })
+    .tumble({
+      fall:   { duration: 283, ease: 'power3.in', cellStagger: 50 },
+      dropIn: { duration: 450, ease: 'power2.in', cellStagger: 60, distance: 'perHole' },
+    })
+    .ticker(app.ticker).build();
+
+  // --- Readouts: a frame on every paying cell, the tally on the side ---------
+  const stage = new PIXI.Container();
+  stage.addChild(reelSet);
+  const frames = readout.graphics();
+  stage.addChild(frames);
+
+  // One row per symbol: its count, and a meter that is full at 8. Two status
+  // rows under them: the chain, and what the round has cleared.
+  const tally = readout.plaque({ title: `pay anywhere: ${MIN_COUNT}+`, fontSize: 12, minWidth: 190, reserveRows: IDS.length + 2 });
+  tally.position.set(BOARD_W + 14, 0);
+  stage.addChild(tally);
+  let counts = countSymbols(opening);
+  let status = ['chain -', 'tap to spin'];
+  function showTally() {
+    tally.setRows([
+      ...IDS.map((id) => {
+        const pays = counts[id] >= MIN_COUNT;
+        return {
+          text: `${id.padEnd(3)}${String(counts[id]).padStart(2)}${pays ? '  pays' : ''}`,
+          swatch: hue(id),
+          meter: counts[id] / MIN_COUNT,
+          meterColor: pays ? GOLD : 0x9ca3af,
+          color: pays ? GOLD : undefined,
+        };
+      }),
+      ...status,
+    ]);
+  }
+  showTally();
+
+  function showFrames(winners: readonly Cell[]) {
+    frames.clear();
+    for (const w of winners) {
+      const b = reelSet.getCellBounds(w.reel, w.cell);
+      frames.roundRect(b.x, b.y, b.width, b.height, 8);
+    }
+    frames.stroke({ width: 3, color: 0xffffff, alignment: 'inside' });
+  }
+
+  // --- The round -------------------------------------------------------------
+  const presentSpotlight = presentWithSpotlight(reelSet);
+  let cleared = 0;
+
+  async function round() {
+    frames.clear();
+    status = ['chain -', 'spinning'];
+    showTally();
+
+    // The opening drop lands the server's board, left to right.
+    reelSet.setDropOrder('ltr');
+    const landed = reelSet.spin();
+    await new Promise((r) => setTimeout(r, 200));
+    reelSet.setResult(spinResult().map((visible) => ({ visible })));
+    await landed;
+    await new Promise((r) => setTimeout(r, 300));
+
+    // The chain: count, show, burst every symbol at 8+, tumble, count again.
+    reelSet.setDropOrder('all');
+    cleared = 0;
+    const summary = await reelSet.runCascade({
+      detectWinners: (grid) => {
+        counts = countSymbols(grid);
+        showTally();
+        const paying = payingIds(counts);
+        const winners: Cell[] = [];
+        grid.forEach((column, reel) => column.forEach((id, cell) => {
+          if (paying.includes(id)) winners.push({ reel, cell });
+        }));
+        return winners;
+      },
+      presentWinners: async (info) => {
+        cleared += info.winners.length;
+        showFrames(info.winners);
+        status = [`chain ${info.chain}`, `cleared ${cleared} this round`];
+        showTally();
+        await presentSpotlight(info);
+      },
+      // The frames stay up through the burst and go before the refill.
+      onCascade: () => { frames.clear(); },
+      nextGrid: (grid, winners) => tumble(grid, winners),
+      pauseAfterDestroyMs: 200,
+    });
+    frames.clear();
+    status = summary.chainLength === 0
+      ? ['chain -', `no symbol reached ${MIN_COUNT}`]
+      : [`${summary.chainLength} chain${summary.chainLength === 1 ? '' : 's'}`, `cleared ${summary.totalWinners} this round`];
+    showTally();
+  }
+
+  app.stage.addChild(stage);
+  reelSounds(reelSet);
+  tapToSpin(app, { reelSet, spin: round });
+  return { reelSet, stage };
+}
+```
+
 ### paylines-custom-animation
 URL: https://pixi-reels.schmooky.dev/mechanics/symbols/#custom-per-symbol-animation
 ```ts
@@ -39358,7 +40048,6 @@ import {
   SpeedPresets,
   SpinTextureCache,
   StaticSpinSymbol,
-  StopPhase,
 } from 'pixi-reels';
 import { SpineReelSymbol } from 'pixi-reels/spine';
 import { pickWeighted, readout, createAssets, tapToSpin } from '@pixi-reels/kit';
@@ -39368,17 +40057,18 @@ import { reelSounds } from '@pixi-reels/kit/sound';
 export const meta = {
   title: 'A stop that brakes into its result',
   topic: 'feel',
-  tags: ['stop', 'phases', 'subclass', 'deceleration', 'stopFeedRemaining', 'static-spin', 'motion-blur', 'spine'],
+  tags: ['stop', 'brake', 'speed-profile', 'deceleration', 'stopFeedRemaining', 'static-spin', 'motion-blur', 'spine'],
   height: 420,
   needs: ['spine:thunderkick'],
 } as const satisfies RecipeMeta;
 
-// BRAKING STOP: the built-in stop keeps full speed until the result is on
-// the strip, then bounces. This `StopPhase` subclass slows the reel down as
-// its result scrolls in instead. `reel.stopFeedRemaining` is how many more
+// BRAKING STOP: by default a stop keeps full speed until the result is on
+// the strip, then bounces. A profile's `brake` slows the reel down as its
+// result scrolls in instead. `reel.stopFeedRemaining` is how many more
 // symbols the reel has to feed in before its result frame is complete (the
-// tail of a tall block included), so the phase aims the speed at that count
-// and lets the reel coast into place. Only public members are used.
+// tail of a tall block included); the brake aims the speed at that count
+// (`perSymbol` slots per second for each one) and lets the reel coast into
+// place, never slower than `crawl`.
 export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
   const assets = createAssets();
   const thunderkick = await assets.spineSet("thunderkick");
@@ -39400,21 +40090,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     new SpineReelSymbol({ spineMap, scale: SPINE_SCALE, landingAnimation: 'land', autoPlayLanding: true });
   prewarmSpinTextures({ cache, ids: Object.keys(weights), createSymbol: createInner, width: CELL_W, height: CELL_H });
 
-  // Slots per second for each symbol still to come, and the crawl it ends on.
-  const SLOTS_PER_SYMBOL = 2.4;
-  const CRAWL = 2.5;
-  class BrakeStop extends StopPhase {
-    override update(deltaMs: number): void {
-      const reel = this.reel;
-      if (this._stage === 'spinning' && !reel.hasDrive) {
-        const target = Math.max(CRAWL, Math.min(this.timing.spinSpeed, reel.stopFeedRemaining * SLOTS_PER_SYMBOL));
-        // Ease towards the target rather than stepping at every wrap.
-        reel.forceSpeed(reel.speed + (target - reel.speed) * Math.min(1, deltaMs / 90));
-      }
-      super.update(deltaMs);
-    }
-  }
-
   const reelSet = new ReelSetBuilder()
     .reels(REELS)
     .visibleCells(ROWS)
@@ -39426,8 +40101,13 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       }
     })
     .weights(weights)
-    .speed('normal', { ...SpeedPresets.NORMAL, stopDelay: 260, bounceDistance: 6 })
-    .phases((f) => f.register('stop', BrakeStop))
+    .speed('normal', {
+      ...SpeedPresets.NORMAL,
+      stopDelay: 260,
+      bounceDistance: 6,
+      // Slots per second for each symbol still to come, and the crawl it ends on.
+      brake: { perSymbol: 2.4, crawl: 2.5 },
+    })
     .ticker(app.ticker)
     .build();
 

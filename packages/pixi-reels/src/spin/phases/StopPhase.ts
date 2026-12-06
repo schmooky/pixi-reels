@@ -1,5 +1,5 @@
 import type { Reel } from '../../core/Reel.js';
-import type { SkipContext, SpeedProfile } from '../../config/types.js';
+import type { SkipContext, SpeedProfile, StopBrake } from '../../config/types.js';
 import { ReelPhase, respeedRate } from './ReelPhase.js';
 import { step } from './steps.js';
 import type { PhaseStep, StepContext, StepsEditor } from './steps.js';
@@ -39,9 +39,10 @@ export type StopStepContext<TProfile extends SpeedProfile = SpeedProfile> = Step
  * 1. `delay`: wait the staggered delay. Cut by a quicken.
  * 2. `spinOut`: keep spinning at full speed with `isStopping` flagged. The
  *    target frame is loaded into the StopSequencer; each wrap event at the
- *    top of the reel pulls the next frame symbol. so targets arrive in the
- *    visible area naturally, carrying the full momentum of the spin. Ends
- *    when the sequencer is exhausted.
+ *    top of the reel pulls the next frame symbol, so targets arrive in the
+ *    visible area naturally, carrying the full momentum of the spin (or
+ *    slowing into place, with the profile's `brake`). Ends when the
+ *    sequencer is exhausted.
  * 3. `land`: snap to grid, tell the symbols, raise the landing.
  * 4. `bounce`: overshoot by `bounceDistance` and settle back over
  *    `bounceDuration`.
@@ -134,8 +135,29 @@ export class StopPhase<TProfile extends SpeedProfile = SpeedProfile> extends Ree
     this._stage = 'spinning';
   }
 
-  update(_deltaMs: number): void {
+  update(deltaMs: number): void {
+    const brake = this.timing.brake;
+    if (brake && this._stage === 'spinning' && !this._config?.preserveSpeed) this._brake(brake, deltaMs);
     this.tickSteps();
+  }
+
+  /**
+   * `SpeedProfile.brake`: aim the speed at the symbols the reel still has to
+   * feed in, floored at the crawl and capped at full spin speed, and ease
+   * towards it. A drive reaches the aim inside its own bounds.
+   */
+  private _brake(brake: StopBrake, deltaMs: number): void {
+    const reel = this._reel;
+    const full = this.timing.spinSpeed;
+    const crawl = Math.min(brake.crawl ?? 2.5, full);
+    const aim = Math.max(crawl, Math.min(full, reel.stopFeedRemaining * (brake.perSymbol ?? 2.4)));
+    if (reel.hasDrive) {
+      reel.targetSpeed = aim;
+      return;
+    }
+    const response = brake.response ?? 90;
+    const k = response > 0 ? Math.min(1, deltaMs / response) : 1;
+    reel.forceSpeed(reel.speed + (aim - reel.speed) * k);
   }
 
   /**

@@ -1,6 +1,6 @@
 import type { Ticker } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 import { SpeedPresets } from '../../src/index.js';

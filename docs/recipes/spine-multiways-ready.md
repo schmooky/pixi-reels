@@ -49,15 +49,15 @@ resize(w: number, h: number): void {
 }
 ```
 
-- Capture `this._naturalW/H` from `skeleton.getBounds()` on construction.
+- Capture `this._naturalW/H` from `spine.getLocalBounds()` in the setup pose, on construction (`SpineSymbol` does the same).
 - `Math.min` preserves aspect. If the cell aspect ratio differs from the skeleton aspect ratio, the symbol letterboxes within the cell.
 - Called on every swap AND every AdjustPhase reshape. **Be idempotent**. calling `resize(x, x)` twice must yield the same result.
 - Called on big-symbol landing with `(w*cellW, h*cellH)`.
 
 ## Update driver
 
-- The `Spine` instance self-updates through spine-pixi's own `autoUpdate`; the library installs no ticker for it. Do not add a second update loop. Don't install a second update loop. Don't call `skeleton.updateWorldTransform` manually inside animations.
-- Examples already do `gsap.ticker.remove(gsap.updateRoot)` and drive GSAP from `app.ticker` so animations don't freeze in hidden tabs. Don't add a second GSAP driver.
+- The `MarrowSpine` instance updates itself on the ticker you hand pixi-marrow (the symbol's `spine: { ticker: app.ticker }` option); the symbol turns `autoUpdate` on while it shows and off while it is hidden, and installs no loop of its own. Do not add a second update loop, and don't call `spine.update()` from your animations.
+- The docs site's recipe runner already does `gsap.ticker.remove(gsap.updateRoot)` and drives GSAP from `app.ticker` so animations don't freeze in hidden tabs. Don't add a second GSAP driver.
 
 ## Spinning on snapshots (`StaticSpinSymbol`)
 
@@ -75,7 +75,7 @@ Before 4.0 the cache kept one capture per id, and a capture at a new size destro
 
 ## Skins
 
-Use Spine skins for palette/variant swaps. Pass `skin` per symbol in `spineMap` (`{ wild: { skeleton, atlas, skin: 'gold' } }`), or `defaultSkin` on `SpineSymbol`. No subclass needed. (The string form of the raw API is `setSkinByName`; `setSkin` takes a `Skin` object.)
+Use Spine skins for palette/variant swaps. Pass `skin` per symbol in `spineMap` (`{ wild: { skeleton, atlas, skin: 'gold' } }`), or `defaultSkin` on `SpineSymbol`. No subclass needed. (On a raw pixi-marrow instance, assign `spine.skin = 'gold'`; `spine.info.skins` lists the names.)
 
 ## Failure modes (how to spot a broken skeleton)
 

@@ -1,7 +1,8 @@
 # ReelSetBuilder
 
 Every method returns `this`. `build()` validates and returns a `ReelSet`; a missing required
-call throws one error listing every problem. Full table:
+call throws one error listing every problem. `new ReelSetBuilder<'a' | 'b' | 'wild'>()` checks
+symbol ids at compile time in `register`, `weights`, `symbolData`, `initialFrame`, `setResult`, `pin`. Full table:
 https://pixi-reels.schmooky.dev/reference/api-builder/
 
 ## Required
@@ -19,7 +20,7 @@ https://pixi-reels.schmooky.dev/reference/api-builder/
 | Call | Default and notes |
 |---|---|
 | `.symbolGap(x, y)` | `0, 0` |
-| `.weights({ id: n })` | `10` per id. Only affects random filler, never the result you set. |
+| `.weights({ id: n })` | `10` per id (`0` for a big symbol). Only affects random filler, never the result you set. |
 | `.randomSymbols(pool, scope?)` | narrow the random draw, e.g. `({ exclude: ['COIN'] }, { slots: 'buffer' })` |
 | `.symbolData({ id: { zIndex, unmask, size, weight } })` | `size: { reels, cells }` above 1x1 makes a big symbol (weight defaults to 0, it only lands) |
 | `.bufferSymbols(n \| { start, end })` | `1`; minimum 1 per side |
@@ -38,6 +39,41 @@ https://pixi-reels.schmooky.dev/reference/api-builder/
 | `.gsap(instance)` | when the app and engine resolve different gsap copies |
 | `.poolCapacity(n)` | cap symbol pool size on very large grids |
 | `.motionModel('tween' \| 'drive', config?)` | how the strip moves |
+| `.use(...features)` | install optional mechanics on the `pixi-reels/core` builder (below) |
+
+## Smaller bundles: `pixi-reels/core`
+
+`ReelSetBuilder` from `pixi-reels` installs every optional mechanic, so most code never needs
+this. `pixi-reels/core` exports the same things with a builder that installs none; add the ones
+the game calls:
+
+```ts
+import { ReelSetBuilder } from 'pixi-reels/core';
+import { cascade } from 'pixi-reels/cascade';
+
+new ReelSetBuilder().use(cascade).tumble({ fall, dropIn }) // ...
+```
+
+| Entry | Needed for |
+|---|---|
+| `pixi-reels/cascade` | `.tumble()`, cascade spins, `refill`, `destroySymbols`, `runCascade` |
+| `pixi-reels/grow` | `addReels`, `removeReels`, `addRows`, `removeRows`, `setColumn`, `splitSymbol`, `resetColumns`, `expand` |
+| `pixi-reels/layout` | `resize`, `restore` |
+| `pixi-reels/nudge` | `reelSet.nudge`, `reel.nudge` |
+| `pixi-reels/drive` | `.motionModel('drive', config)` |
+| `pixi-reels/skip` | `setReelGroups`, `'quicken'` presses and `skipMode('quicken')`, `setAnticipation(reels, { protect })` |
+| `pixi-reels/pins` | `pin`, `unpin`, `movePin`, `refreshPinOverlaysForReel` (reading `pins` / `getPin` needs nothing) |
+| `pixi-reels/multiways` | `.multiways()`, `setShape` |
+| `pixi-reels/curve` | `.curve()`, `.curvePerReel()`, `setCurve` |
+| `pixi-reels/swap` | `swapSymbols` |
+| `pixi-reels/promote` | `promote` |
+
+A missing feature's method throws and names the import; a missing feature's builder option
+throws at `build()`. Most games want `skip`.
+
+The package has a development build (default: full messages, v1 rename guards) and a
+production build (the `production` export condition: errors as `pixi-reels E1a2b3c [values]`,
+notices without text, no rename guards). Codes map to messages in `pixi-reels/messages.json`.
 
 ## Speed profiles
 
@@ -50,6 +86,9 @@ https://pixi-reels.schmooky.dev/reference/api-builder/
 Fields on `NORMAL`: `spinDelay` (start stagger, ms), `spinSpeed`, `stopDelay` (stop stagger, ms),
 `anticipationDelay`, `bounceDistance`, `bounceDuration`, `accelerationEase`,
 `decelerationEase`, `accelerationDuration`, `minimumSpinTime`.
+
+Optional `brake: { perSymbol, crawl, response }` on any profile slows the spin-out as the result
+scrolls in (a "braking" stop) instead of running at full speed until the bounce.
 
 At run time: `reelSet.setSpeed('turbo')`, or `setSpeed('turbo', { live: true })` to retime the
 round in flight. `reelSet.speed.addProfile(name, profile)` adds one after build.

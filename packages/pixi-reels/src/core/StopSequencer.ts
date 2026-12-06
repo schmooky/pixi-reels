@@ -60,6 +60,11 @@ export class StopSequencer {
     return value;
   }
 
+  /** The frame index the next `next()` call delivers. */
+  get nextIndex(): number {
+    return this._cursor;
+  }
+
   get hasRemaining(): boolean {
     return this._remaining > 0;
   }

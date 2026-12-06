@@ -6,9 +6,9 @@
  * serializer boundary. The shape survives `structuredClone`, JSON, and
  * `postMessage` round-trips.
  */
-export interface ColumnTarget {
+export interface ColumnTarget<Id extends string = string> {
   /** Visible-area target symbols, indexed `0 ... visibleCells-1`. */
-  visible: string[];
+  visible: Id[];
   /**
    * Buffer-above target symbols. `bufferStart[0]` is the slot closest to the
    * visible top cell; later indices go further above. Up to `bufferSymbols`
@@ -22,7 +22,7 @@ export interface ColumnTarget {
    * visible is clipped by the reel mask. This is the "tail-visible"
    * partial-landing pattern.
    */
-  bufferStart?: (string | undefined)[];
+  bufferStart?: (Id | undefined)[];
   /**
    * Buffer-below target symbols. `bufferEnd[0]` is the slot closest to the
    * visible bottom cell; later indices go further below. Up to `bufferSymbols`
@@ -33,7 +33,15 @@ export interface ColumnTarget {
    * automatically. You can also place an anchor here, but the block then
    * lies entirely off-screen (legal but invisible).
    */
-  bufferEnd?: (string | undefined)[];
+  bufferEnd?: (Id | undefined)[];
+  /**
+   * Per-cell payload for the visible cells, indexed like `visible`: a coin's
+   * value, a multiplier, anything the symbol draws besides its art. Each
+   * landed symbol gets its entry as `symbol.data` (and its `onDataChange()`
+   * hook); a cell with no entry has no data after the landing. Serializable
+   * like the rest of the target, as long as the entries are.
+   */
+  data?: unknown[];
 }
 
 /**
@@ -120,22 +128,10 @@ export function cloneColumnTarget(target: ColumnTarget): ColumnTarget {
     visible: [...target.visible],
     bufferStart: target.bufferStart ? [...target.bufferStart] : undefined,
     bufferEnd: target.bufferEnd ? [...target.bufferEnd] : undefined,
+    ...(target.data ? { data: [...target.data] } : {}),
   };
 }
 
-/**
- * Validate that a target grid does not carry more `bufferStart` / `bufferEnd`
- * entries than the engine can consume. Throws a `RangeError` with a
- * column-pointing message if it does; otherwise a no-op.
- *
- * Background: without this check the failure is silent. `columnTargetToStrip`
- * only lays down as many buffer slots as the reel actually has, so an entry
- * past that capacity never reaches the strip. Failing here at the entry point
- * is cheaper than a "why did not my target land" debugging session.
- *
- * `callerLabel` shows up in the thrown message so the caller knows which
- * public API surfaced the error.
- */
 /**
  * Throw a readable error when a caller hands `setResult` / `initialFrame`
  * the pre-v2 `string[][]` instead of `ColumnTarget[]`.
@@ -162,12 +158,28 @@ export function assertColumnTargets(grid: unknown, callerLabel: string): asserts
     if (item === null || typeof item !== 'object' || !Array.isArray((item as ColumnTarget).visible)) {
       throw new TypeError(
         `${callerLabel}: column ${c} has no 'visible' array. Each column is ` +
-        `{ visible: string[], bufferStart?: string[], bufferEnd?: string[] }.`,
+        `{ visible: string[], bufferStart?: string[], bufferEnd?: string[], data?: unknown[] }.`,
       );
+    }
+    const data = (item as ColumnTarget).data;
+    if (data !== undefined && !Array.isArray(data)) {
+      throw new TypeError(`${callerLabel}: column ${c} 'data' must be an array, one entry per visible cell.`);
     }
   }
 }
 
+/**
+ * Validate that a target grid does not carry more `bufferStart` / `bufferEnd`
+ * entries than the engine can consume. Throws a `RangeError` with a
+ * column-pointing message if it does; otherwise a no-op.
+ *
+ * Without this check the failure is silent: `columnTargetToStrip` only lays
+ * down as many buffer slots as the reel has, so an entry past that capacity
+ * never reaches the strip.
+ *
+ * `callerLabel` shows up in the thrown message so the caller knows which
+ * public API surfaced the error.
+ */
 export function assertBufferCountsInRange(
   grid: ColumnTarget[],
   bufferStartPerReel: ReadonlyArray<number>,

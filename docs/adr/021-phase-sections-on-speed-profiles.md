@@ -1,6 +1,6 @@
 # ADR 021: A speed profile is sectioned by phase, not flattened
 
-## Status: Accepted, implemented on `feat/profile-phase-step-config`
+## Status: Accepted, shipped in 3.1.0
 
 ## Context
 

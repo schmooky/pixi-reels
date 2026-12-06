@@ -25,9 +25,6 @@ playwright-report/
 # the copies under packages/*/ directly.
 packages/*/README.md
 packages/*/LICENSE
-# ...except the codemod's, which documents the transform rather than the
-# library and is tracked in git.
-!packages/pixi-reels-codemod/README.md
 
 apps/site/public/pixellab-symbols/
 

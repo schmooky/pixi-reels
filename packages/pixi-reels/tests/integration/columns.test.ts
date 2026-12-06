@@ -8,7 +8,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import type { Renderer, Ticker } from 'pixi.js';
 import { createTestReelSet, captureEvents } from '../../src/testing/index.js';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { RoundedRectMaskStrategy } from '../../src/core/maskStrategies.js';
 import { ReelWarp } from '../../src/core/ReelWarp.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';

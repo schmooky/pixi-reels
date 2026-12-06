@@ -59,6 +59,8 @@ export default defineConfig({
         { find: /^pixi-reels\/spine$/, replacement: resolve(repoRoot, 'packages/pixi-reels/src/spine/index.ts') },
         { find: /^pixi-reels\/testing$/, replacement: resolve(repoRoot, 'packages/pixi-reels/src/testing/index.ts') },
         { find: /^pixi-reels\/debug$/, replacement: resolve(repoRoot, 'packages/pixi-reels/src/debug/index.ts') },
+        // The featureless core and the feature entries (ADR 025).
+        { find: /^pixi-reels\/(core|cascade|curve|drive|grow|layout|multiways|nudge|pins|promote|skip|swap)$/, replacement: resolve(repoRoot, 'packages/pixi-reels/src') + '/$1/index.ts' },
         { find: /^pixi-reels$/, replacement: resolve(repoRoot, 'packages/pixi-reels/src/index.ts') },
         // The recipe kit the same way: always this branch's source.
         { find: /^@pixi-reels\/kit\/spine$/, replacement: resolve(repoRoot, 'packages/kit/src/spine.ts') },

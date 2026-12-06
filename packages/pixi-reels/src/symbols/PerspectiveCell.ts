@@ -74,6 +74,14 @@ const VERTICES = 10;
  * @internal Shared by `SpriteSymbol` and `AnimatedSpriteSymbol`. Use it the
  * same way from a custom symbol whose content is a single texture.
  */
+/**
+ * Builds the {@link PerspectiveCell} a texture symbol draws through on a
+ * curved reel. The curve feature supplies it to every symbol it creates.
+ *
+ * @internal
+ */
+export type PerspectiveFactory = (view: Container, flat: Container) => PerspectiveCell;
+
 export class PerspectiveCell {
   private _mesh: PerspectiveMesh | null = null;
   private _active = false;

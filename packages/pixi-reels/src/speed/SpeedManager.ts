@@ -10,12 +10,14 @@ import { mergeSection, tuneProfile } from '../config/phaseProfile.js';
  * is, which GSAP easing drives each transition. `SpeedManager` holds
  * those profiles by name and tracks which one is active.
  *
- * Built-in profiles: `normal` (default), `turbo`, `superTurbo`. Add your
- * own via `reelSet.speed.addProfile('cinematic', {...})`. Switch at
- * runtime with `reelSet.setSpeed('turbo')`.
+ * A set built without `.speed(...)` has one profile, `normal`
+ * (`SpeedPresets.NORMAL`). `SpeedPresets` also has `TURBO` and
+ * `SUPER_TURBO`; register them by name before switching to them:
+ * `.speed('turbo', SpeedPresets.TURBO)` on the builder, or
+ * `reelSet.speed.addProfile('turbo', SpeedPresets.TURBO)` at runtime.
  *
- * Speed changes take effect on the next spin. mid-spin switching
- * is deliberately not supported to keep animation state simple.
+ * `reelSet.setSpeed(name)` takes effect on the next spin, or on the round in
+ * flight with `{ live: true }`.
  */
 export class SpeedManager {
   private _profiles = new Map<string, SpeedProfile>();

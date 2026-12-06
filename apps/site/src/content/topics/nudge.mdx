@@ -265,6 +265,7 @@ It throws synchronously when:
 - An incoming id is not registered, or is a big symbol.
 - A block on the target reel would not survive the rotation.
 - A cell on the target reel belongs to a block wider than one reel.
+- The set was built from `pixi-reels/core` without the `nudge` feature (it rejects, naming the import to add).
 
 It rejects with an `AbortError` when:
 

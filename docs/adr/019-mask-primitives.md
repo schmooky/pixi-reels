@@ -1,6 +1,6 @@
 # ADR 019: Built-in mask primitives beyond the rectangle
 
-## Status: Accepted, implemented on `feat/masks-and-anticipation-feel`
+## Status: Accepted, shipped in 2.4.0
 
 ## Context
 

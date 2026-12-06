@@ -56,8 +56,10 @@ jobs:
         run: git ls-files --error-unmatch apps/site/public/llms-full.txt apps/site/public/llms-faq.txt apps/site/public/llms-api.txt
 
       - name: Bundle size check
-        # Fails the PR when the library's gzipped dist grows more than
-        # DRIFT_TOLERANCE_PCT (10%) over ci/size-baseline.json. One-sided:
+        # Bundles real consumers of dist/prod, the production build (ADR 026):
+        # pixi-reels/core, pixi-reels, and the core plus each feature entry.
+        # Fails the PR when one grows more
+        # than DRIFT_TOLERANCE_PCT (5%) gzipped over ci/size-baseline.json. One-sided:
         # shrinking never fails. Growth that is intentional is accepted by
         # rewriting the baseline, which the failure message spells out:
         #   node scripts/size-check.mjs --update && git add ci/size-baseline.json

@@ -134,17 +134,54 @@ describe('EventEmitter', () => {
     expect(emitter.listenerCount('bar')).toBe(1);
   });
 
-  it('a throwing once listener still propagates, and is gone afterwards', () => {
+  it('a throwing once listener is reported, the rest still run, and it is gone afterwards', () => {
     const emitter = new EventEmitter<TestEvents>();
     const after = vi.fn();
+    const errors: Array<[unknown, string]> = [];
+    emitter.setErrorHandler((error, event) => errors.push([error, event]));
     emitter.once('bar', () => {
       throw new Error('boom');
     });
     emitter.on('bar', after);
-    expect(() => emitter.emit('bar')).toThrow('boom');
-    expect(after).not.toHaveBeenCalled();
-    emitter.emit('bar');
+    expect(() => emitter.emit('bar')).not.toThrow();
     expect(after).toHaveBeenCalledTimes(1);
+    expect(errors).toEqual([[new Error('boom'), 'bar']]);
+    emitter.emit('bar');
+    expect(after).toHaveBeenCalledTimes(2);
+    expect(errors).toHaveLength(1);
+  });
+
+  it('logs a throwing listener when no handler is set, and survives a throwing handler', () => {
+    const emitter = new EventEmitter<TestEvents>();
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      emitter.on('bar', () => {
+        throw new Error('boom');
+      });
+      emitter.emit('bar');
+      expect(log).toHaveBeenCalledTimes(1);
+      emitter.setErrorHandler(() => {
+        throw new Error('handler');
+      });
+      expect(() => emitter.emit('bar')).not.toThrow();
+      expect(log).toHaveBeenCalledTimes(3);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('isolates a throwing onAny listener', () => {
+    const emitter = new EventEmitter<TestEvents>();
+    const errors: string[] = [];
+    emitter.setErrorHandler((_, event) => errors.push(event));
+    const second = vi.fn();
+    emitter.onAny(() => {
+      throw new Error('boom');
+    });
+    emitter.onAny(second);
+    emitter.emit('bar');
+    expect(second).toHaveBeenCalledTimes(1);
+    expect(errors).toEqual(['bar']);
   });
 
   it('a fired once leaves an accurate listenerCount', () => {
