@@ -82,6 +82,22 @@ describe('ReelSetLink', () => {
     }
   });
 
+  it('abortSpin() voids the round on every set', async () => {
+    const h = make();
+    const link = new ReelSetLink([h.grid.reelSet, h.multiplier.reelSet]);
+    try {
+      const before = [h.grid.reelSet.getVisibleGrid(), h.multiplier.reelSet.getVisibleGrid()];
+      const round = link.spin();
+      expect(link.abortSpin(new Error('server down'))).toBe(true);
+      await expect(round).rejects.toThrow('server down');
+      expect([h.grid.reelSet.getVisibleGrid(), h.multiplier.reelSet.getVisibleGrid()]).toEqual(before);
+      expect(link.isSpinning).toBe(false);
+    } finally {
+      link.destroy();
+      h.destroy();
+    }
+  });
+
   it('pauses and scales time on every set', () => {
     const h = make();
     const link = new ReelSetLink([h.grid.reelSet, h.multiplier.reelSet]);

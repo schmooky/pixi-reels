@@ -45,24 +45,25 @@ export interface SpinOptions {
 
   /**
    * Abort the spin from the outside. If this signal aborts before the reels
-   * land, the `spin()` promise REJECTS — with `signal.reason` when it is an
-   * `Error`, otherwise a generic abort error — and the reels are force-stopped
-   * to a clean grid. Wire this to the same `AbortController` that cancels the
-   * spin's server request so a failed or cancelled fetch can never leave the
-   * reels spinning forever.
+   * land, the round ends as with `reelSet.abortSpin()`: with no result the
+   * reels go back to the board they started from, with one they land on it,
+   * `spin:aborted` fires, and the `spin()` promise REJECTS with
+   * `signal.reason` when it is an `Error`, otherwise a generic abort error.
+   * Wire this to the same `AbortController` that cancels the spin's server
+   * request so a failed or cancelled fetch can never leave the reels spinning.
    */
   signal?: AbortSignal;
 
   /**
-   * Watchdog ceiling, in milliseconds, for a result that never comes. If
-   * `setResult()` has not been called within `timeoutMs` of `spin()` starting,
-   * and nothing else ended the round, the `spin()` promise REJECTS and the
-   * reels are force-stopped to a clean grid. Once a result is set the watchdog
+   * Watchdog ceiling, in clock milliseconds, for a result that never comes.
+   * If `setResult()` has not been called within `timeoutMs` of `spin()`
+   * starting, the round is void: the reels go back to the board they started
+   * from, `spin:aborted` fires with `cause: 'timeout'`, and the `spin()`
+   * promise REJECTS with a `TimeoutError`. Once a result is set the watchdog
    * is off: the landing takes as long as its stops and teases take.
    *
-   * Off by default — the engine imposes no timeout. Opt in for defence in depth
-   * against an integration whose error path forgets to settle the spin. Values
-   * `<= 0` are ignored.
+   * Defaults to `ReelSetBuilder.spinTimeout()` (30 000). `0` turns the
+   * watchdog off for this spin.
    */
   timeoutMs?: number;
 }

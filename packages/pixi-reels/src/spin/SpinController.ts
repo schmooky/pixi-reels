@@ -18,7 +18,7 @@ import type {
 } from '../config/types.js';
 import type { SpeedManager } from '../speed/SpeedManager.js';
 import type { FrameBuilder } from '../frame/FrameBuilder.js';
-import type { SpinResult, SkipInfo } from '../events/ReelEvents.js';
+import type { SpinResult, SkipInfo, SpinAbortCause } from '../events/ReelEvents.js';
 import { skipContextOf } from '../events/ReelEvents.js';
 import { EventEmitter } from '../events/EventEmitter.js';
 import type { ReelSetEvents } from '../events/ReelEvents.js';
@@ -141,6 +141,8 @@ export interface SpinControllerHooks {
   peekTargetShape(): number[] | null;
   /** Clear pending shape after AdjustPhase runs. */
   clearTargetShape(): void;
+  /** The board as `ColumnTarget[]`, for putting it back when a round is voided. */
+  boardTargets(): ColumnTarget[];
   /** Reel pixel-box height for MultiWays cell-height derivation. */
   multiwaysReelExtent: () => number;
   /** Reel-scoped pin lookup. Used to build AdjustPhase tween descriptors. */
@@ -414,6 +416,13 @@ export class SpinController implements Disposable {
    * the spin promise (and skips the success events) instead of resolving.
    */
   private _pendingAbortError: Error | null = null;
+  /** What ended the round `_pendingAbortError` belongs to, and whether it was voided. */
+  private _pendingAbort: { cause: SpinAbortCause; voided: boolean } | null = null;
+  /**
+   * The board when the round started. An abort with no result puts it back,
+   * so the reels never come to rest on symbols no server sent.
+   */
+  private _startBoard: ColumnTarget[] | null = null;
   /** Removes the active spin's abort listener and clears its watchdog timer. */
   private _spinWatchdogCleanup: (() => void) | null = null;
   /** The `timeoutMs` timer of the round in flight. `setResult()` clears it. */
@@ -500,6 +509,7 @@ export class SpinController implements Disposable {
       symbolsData: {},
       peekTargetShape: () => null,
       clearTargetShape: () => {},
+      boardTargets: () => this._reels.map((reel) => reel.getTarget()),
       multiwaysReelExtent: () => 0,
       getPinsOnReel: () => [],
       migratePinsForReel: () => [],
@@ -604,6 +614,26 @@ export class SpinController implements Disposable {
   }
 
   /**
+   * Begin a new round: restore the speed a skip boosted (unless the game
+   * chose a speed since), and reset the skip stage and cascade auto-slam.
+   * `spin()` calls it unless it continues a round; `ReelSet.expand()` calls
+   * it once before its first step, whose spins all continue the expansion.
+   */
+  startRound(): void {
+    if (this._skipPreviousSpeedName !== null) {
+      const prev = this._skipPreviousSpeedName;
+      this._skipPreviousSpeedName = null;
+      this._skipBoostedToName = null;
+      if (!this._manualSpeedSinceBoost && this._speedManager.activeName !== prev) {
+        this._speedManager.set(prev);
+      }
+    }
+    this._manualSpeedSinceBoost = false;
+    this._skipStage = 0;
+    this._autoSlamRefills = false;
+  }
+
+  /**
    * @param round How this spin relates to the round. `continueRound` keeps
    *   the round's skip state (stage, boosted speed) instead of starting a new
    *   round: `ReelSet.expand()` spins each step this way, so a press in one
@@ -634,19 +664,7 @@ export class SpinController implements Disposable {
     // from "user explicitly chose the boosted name, leave alone". the
     // activeName comparison alone can't tell those apart. A continuation
     // spin is not a boundary: the round's press and boost carry on.
-    if (!round?.continueRound) {
-      if (this._skipPreviousSpeedName !== null) {
-        const prev = this._skipPreviousSpeedName;
-        this._skipPreviousSpeedName = null;
-        this._skipBoostedToName = null;
-        if (!this._manualSpeedSinceBoost && this._speedManager.activeName !== prev) {
-          this._speedManager.set(prev);
-        }
-      }
-      this._manualSpeedSinceBoost = false;
-      this._skipStage = 0;
-      this._autoSlamRefills = false;
-    }
+    if (!round?.continueRound) this.startRound();
 
     this._isSpinning = true;
     this._wasSkipped = false;
@@ -660,6 +678,7 @@ export class SpinController implements Disposable {
     this._quickenCtx.clear();
     this._quickenBatches.length = 0;
     this._pendingAbortError = null;
+    this._pendingAbort = null;
     this._spinStartTime = performance.now();
     this._resultSymbols = null;
     this._anticipationReels = [];
@@ -697,6 +716,8 @@ export class SpinController implements Disposable {
     }
     this._spinGeneration++;
     this._lastRoundAborted = false;
+    this._pendingAbort = null;
+    this._startBoard = this._hooks.boardTargets();
 
     const generation = this._spinGeneration;
     const speed = this._speedManager.active;
@@ -918,6 +939,7 @@ export class SpinController implements Disposable {
     this._quickenCtx.clear();
     this._quickenBatches.length = 0;
     this._pendingAbortError = null;
+    this._pendingAbort = null;
     this._spinStartTime = performance.now();
     this._resultSymbols = null;
     this._anticipationReels = [];
@@ -2031,7 +2053,7 @@ export class SpinController implements Disposable {
    * cascading rejection handlers each safely invoke `_slam` without
    * triple-emitting `skip:requested`. Returns whether the slam was partial.
    */
-  private _slam(reels?: readonly number[], ctx: SkipContext = SLAM_CTX): boolean {
+  private _slam(reels?: readonly number[], ctx: SkipContext = SLAM_CTX, abort = false): boolean {
     if (!this._isSpinning) return false;
     const resolved = this._resolveSlamTargets(reels);
     // A partial slam with nothing left to land is a no-op, not a skip: it
@@ -2039,7 +2061,7 @@ export class SpinController implements Disposable {
     // keeps its historical behaviour of emitting even when every reel has
     // already landed.)
     if (!resolved) return true;
-    this._slamTargets(resolved.targets, resolved.partial, ctx);
+    this._slamTargets(resolved.targets, resolved.partial, ctx, abort);
     return resolved.partial;
   }
 
@@ -2072,11 +2094,13 @@ export class SpinController implements Disposable {
     return { targets, partial: targets.size < unlanded };
   }
 
-  private _slamTargets(targets: Set<number>, partial: boolean, ctx: SkipContext): void {
-    this._wasSkipped = true;
-    this._skipMode = 'slam';
-    this._skipCtx = skipContextOf(ctx);
-    this._events.emit('skip:requested', skipInfo([...targets], partial, ctx));
+  private _slamTargets(targets: Set<number>, partial: boolean, ctx: SkipContext, abort = false): void {
+    if (!abort) {
+      this._wasSkipped = true;
+      this._skipMode = 'slam';
+      this._skipCtx = skipContextOf(ctx);
+      this._events.emit('skip:requested', skipInfo([...targets], partial, ctx));
+    }
 
     if (partial) {
       // Kill ONLY the target reels' phases and abort ONLY their chains. The
@@ -2102,7 +2126,9 @@ export class SpinController implements Disposable {
     if (this._resultSymbols) {
       // MultiWays skip: apply pending shape and big-symbol coordinator before
       // placement so reels land at the new shape with OCCUPIED sentinels.
-      const pendingShape = this._hooks.peekTargetShape();
+      // A voided round lands at the shape it started with.
+      const startShape = this._pendingAbort?.voided ? this._resultSymbols.map((c) => c.visible.length) : null;
+      const pendingShape = this._hooks.peekTargetShape() ?? startShape;
       const visibleCellsForReel = (i: number): number =>
         pendingShape ? pendingShape[i] : this._reels[i].visibleCells;
       const decorated = this._coordinateBigSymbols(this._resultSymbols, visibleCellsForReel);
@@ -2149,7 +2175,7 @@ export class SpinController implements Disposable {
     // the generation moved above and every other way to finish checks it.
     if (!partial && targets.size === 0 && this._isSpinning) this._finishSpin();
 
-    this._events.emit('skip:completed', skipInfo([...targets], partial, ctx));
+    if (!abort) this._events.emit('skip:completed', skipInfo([...targets], partial, ctx));
 
     if (partial) {
       // Re-open the stop-sequence gate. It requires EVERY non-held,
@@ -2264,6 +2290,8 @@ export class SpinController implements Disposable {
       this._currentSpinResolve = null;
       this._currentSpinReject = null;
       this._pendingAbortError = null;
+      this._pendingAbort = null;
+      this._startBoard = null;
       const error = new Error('ReelSet.destroy() was called before the round landed.');
       error.name = 'AbortError';
       reject?.(error);
@@ -3092,7 +3120,7 @@ export class SpinController implements Disposable {
     if (signal) {
       const onAbort = (): void => {
         if (generation !== this._spinGeneration) return;
-        this._abortSpin(this._abortError(signal));
+        this._abortSpin(this._abortError(signal), 'signal');
       };
       signal.addEventListener('abort', onAbort);
       cleanups.push(() => signal.removeEventListener('abort', onAbort));
@@ -3106,13 +3134,13 @@ export class SpinController implements Disposable {
         if (timer.signal.aborted) return;
         this._spinTimer = null;
         if (generation !== this._spinGeneration) return;
-        this._abortSpin(
-          new Error(
-            `spin() exceeded its ${timeoutMs}ms watchdog without a result. ` +
-              'setResult() was never called (most often a failed or timed-out server ' +
-              'request). The reels have been force-stopped.',
-          ),
+        const error = new Error(
+          `spin() exceeded its ${timeoutMs}ms watchdog without a result. ` +
+            'setResult() was never called (most often a failed or timed-out server ' +
+            'request). The round is void: the reels went back to the board they started from.',
         );
+        error.name = 'TimeoutError';
+        this._abortSpin(error, 'timeout');
       });
       cleanups.push(() => this._disarmSpinTimeout());
     }
@@ -3150,16 +3178,45 @@ export class SpinController implements Disposable {
   }
 
   /**
-   * Force-stop an in-flight spin and reject its promise. Reuses the proven
-   * `_slam()` recovery (kills phase tweens, snaps reels to a clean grid when no
-   * result is set), then `_finishSpin()` rejects instead of resolving because
-   * `_pendingAbortError` is set.
+   * End the round in flight from game code: a lost connection, a server
+   * error the request layer reported. Same recovery as the spin's `signal`.
+   * Returns `false` when nothing is spinning.
    */
-  private _abortSpin(error: Error): void {
+  abortSpin(reason?: unknown): boolean {
+    if (!this._isSpinning) return false;
+    let error: Error;
+    if (reason instanceof Error) {
+      error = reason;
+    } else {
+      error = new Error(
+        typeof reason === 'string' && reason.length > 0
+          ? reason
+          : 'spin() was aborted with abortSpin() before the reels landed.',
+      );
+      error.name = 'AbortError';
+    }
+    this._abortSpin(error, 'abort');
+    return true;
+  }
+
+  /**
+   * Force-stop an in-flight spin and reject its promise, through the `_slam()`
+   * recovery with its skip events silenced (an abort is not a press). With no
+   * result the round is void and the reels land on the board they started
+   * from; with one they land on it. `_finishSpin()` then rejects instead of
+   * resolving, because `_pendingAbortError` is set.
+   */
+  private _abortSpin(error: Error, cause: SpinAbortCause): void {
     if (!this._isSpinning) return;
     this._clearSpinWatchdog();
+    const voided = this._resultSymbols === null;
     this._pendingAbortError = error;
-    this._slam();
+    this._pendingAbort = { cause, voided };
+    if (voided && this._startBoard) {
+      this._hooks.clearTargetShape();
+      this._resultSymbols = this._startBoard;
+    }
+    this._slam(undefined, SLAM_CTX, true);
   }
 
   private _finishSpin(): void {
@@ -3168,8 +3225,11 @@ export class SpinController implements Disposable {
     // Abort/timeout path: reject and skip the success events. _slam() already
     // force-stopped the reels on the way here.
     const abortError = this._pendingAbortError;
+    this._startBoard = null;
     if (abortError) {
+      const abort = this._pendingAbort ?? { cause: 'abort' as const, voided: false };
       this._pendingAbortError = null;
+      this._pendingAbort = null;
       this._lastRoundAborted = true;
       this._isSpinning = false;
       this._activePhases.clear();
@@ -3178,6 +3238,7 @@ export class SpinController implements Disposable {
       const reject = this._currentSpinReject;
       this._currentSpinResolve = null;
       this._currentSpinReject = null;
+      this._events.emit('spin:aborted', { cause: abort.cause, error: abortError, voided: abort.voided });
       if (reject) reject(abortError);
       return;
     }

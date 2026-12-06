@@ -1105,6 +1105,22 @@ A 6x4 board where `runCascade` runs the loop. You pass `detectWinners` and `next
 Live demo (cascade-6x5): https://pixi-reels.schmooky.dev/mechanics/cascade/#cascade-6x4-tumble
 Live demo (cascade-6x5-spine): https://pixi-reels.schmooky.dev/mechanics/cascade/#cascade-6x4-tumble
 
+#### Win rules
+
+`runCascade` does not know what a win is. `detectWinners` reads the grid and returns the cells to clear, so the same loop runs any rule. Both demos below draw their boards in the recipe as a stand-in for the server, and `nextGrid` packs each reel's survivors against the bottom with the new symbols on top.
+
+##### Cluster pays
+
+5 or more of the same symbol joined edge to edge, anywhere on a 7x7 board. `detectWinners` flood-fills the grid: each unvisited cell grows through its four neighbours while they show the same id, and every group of 5 or more is a cluster. All clusters clear in the same step. The outline and the tag on each cluster, and the chain on the side, are readouts.
+
+Live demo (cluster-pays): https://pixi-reels.schmooky.dev/mechanics/cascade/#cluster-pays
+
+##### Pay anywhere
+
+8 or more of the same symbol anywhere on a 6x5 board, touching or not. `detectWinners` counts each symbol and returns every cell of every symbol at 8 or more. The tally on the side is the count after each refill, with a meter that fills at 8.
+
+Live demo (pay-anywhere): https://pixi-reels.schmooky.dev/mechanics/cascade/#pay-anywhere
+
 #### Removing winners
 
 Each cascade step runs in a fixed order: present the win, destroy the winning symbols, refill the holes. Work out the winners from your match logic. Diffing the grid before and after does not work, because survivors slide past the cleared cells and a diff reads them as changed.
@@ -5568,6 +5584,7 @@ Pass your symbol ids as a type argument to check them at compile time: `new Reel
 | `.spinningMode(mode)` | `new StandardMode()` |
 | `.frameMiddleware(mw)` | *(none)*. Add as many as you need. They run sorted by priority. |
 | `.phases((f) => { f.register(...) })` | Built-in `START`/`SPIN`/`STOP`/`ANTICIPATION` (plus the cascade phases when `.tumble()` is used). `f.register(key, Class, options)` re-registers a built-in with options; `{ steps }` edits its step list, see [Phases](/reference/api-phases/#steps). |
+| `.spinTimeout(ms \| null)` | `30000`. How long a spin waits for `setResult()`, in clock milliseconds (a paused set does not count down). When it runs out the round is void: the reels go back to the board they started from, `spin:aborted` fires, and `spin()` rejects with a `TimeoutError`. `null` turns it off; `SpinOptions.timeoutMs` overrides it per spin. |
 | `.skipMode('slam' \| 'quicken')` | `'slam'`. What a skip press does to the reels it frees when `requestSkip()` / `skipSpin()` do not say. See [ReelSet](/reference/api-reelset/). |
 | `.tumble({ fall, dropIn })` | *(unset)*. Required for `spin({ mode: 'cascade' })` and `reelSet.refill(...)`. See [the Tumble section](#tumble) below. |
 | `.multiways({ minCells, maxCells, reelExtent })` | *(unset)*. Required for `setShape(...)`. `reelExtent` is a main-axis extent. |
@@ -5691,13 +5708,14 @@ Two emitters:
 - `reelSet.events`, a typed `EventEmitter<ReelSetEvents>`. Domain events for the whole board.
 - `reel.events`, a typed `EventEmitter<ReelEvents>`. Per-column phase, symbol and land events.
 
-On both, `on(name, cb)` returns the emitter, so subscriptions chain. Unsubscribe with `off(name, fn)`, which needs a reference to the same function. The library cleans up its own listeners on `destroy()`. An exception thrown inside a listener stops the remaining listeners for that event and propagates out of `emit()` into the engine. `emit()` has no try/catch and logs nothing, so wrap anything that can throw.
+On both, `on(name, cb)` returns the emitter, so subscriptions chain. Unsubscribe with `off(name, fn)`, which needs a reference to the same function. The library cleans up its own listeners on `destroy()`. A listener that throws never reaches the engine: the other listeners still run, the round carries on, and the error arrives as `listener:error` on `reelSet.events` (logged with code `listener-threw` when nothing listens).
 
 #### Quick map
 
 | Family | Events | Fires from |
 |---|---|---|
-| Spin lifecycle | `spin:start`, `spin:allStarted`, `spin:stopping`, `spin:reelLanded`, `spin:allLanded`, `spin:complete` | Every `spin()` |
+| Spin lifecycle | `spin:start`, `spin:allStarted`, `spin:stopping`, `spin:reelLanded`, `spin:allLanded`, `spin:complete`, `spin:aborted` | Every `spin()` |
+| Errors | `listener:error` | A listener on `reelSet.events` or a `reel.events` threw |
 | Nudge | `nudge:start`, `nudge:complete`, `nudge:cancelled` | `nudge()` |
 | Skip / slam | `skip:requested`, `skip:completed`, `skip:queued`, `skip:boosted` | `skipSpin()`, `requestSkip()`, `slamStop()` |
 | Speed | `speed:changed` | `setSpeed()` |
@@ -5721,6 +5739,8 @@ Every cascade event has the same three-part name, `cascade:<scope>:<step>`. The 
 | `spin:allStarted` | none | Every non-held reel is in the `SPIN` phase. Cascade refills skip this event. |
 | `spin:stopping` | `(reelIndex: number)` | A reel begins `STOP` (held reels never fire). |
 | `spin:reelLanded` | `(reelIndex: number, symbols: string[])` | One reel landed. `symbols` is its full visible column. |
+| `spin:aborted` | `({ cause: 'signal' \| 'timeout' \| 'abort', error: Error, voided: boolean })` | The round ended early: its `signal`, its watchdog, or `abortSpin()`. Fires instead of `spin:allLanded` / `spin:complete`, after the reels are at rest, just before `spin()` rejects with `error`. `voided` means no result had arrived and the reels went back to the board they started from; otherwise they landed on the result. No skip events fire. |
+| `listener:error` | `({ event: string, error: unknown, reelIndex?: number })` | A listener threw. `reelIndex` is set for a listener on `reel.events`. |
 | `spin:allLanded` | `(result: SpinResult)` | The last non-held reel landed. |
 | `spin:complete` | `(result: SpinResult)` | Immediately after `spin:allLanded`. |
 
@@ -6543,6 +6563,7 @@ Every method on this page is synchronous unless its return type is `Promise`. Mo
 | `skipSpin` | `(options?: SkipOptions) => void` | The round-aware press. The first press boosts speed (standard mode) or flags refills to auto-slam (cascade mode); later presses free the rest. `options.mode` is what the press does to the reels it frees. `'slam'` places them (the default unless `builder.skipMode()` says otherwise). `'quicken'` asks each for its landing sooner: the tease ends, the delay is cut, and the spin-out and bounce still play, on `options.speed` if one is named. `payload` reaches every phase's `onSkip(ctx)`, rides on `skip:requested` / `skip:completed` beside the `speed` profile, and ends up in `SpinResult.skipContext`. Throws before `setResult()`. Between two `expand()` steps, when nothing spins, the press carries to the next step instead of being dropped. |
 | `requestSkip` | `(options?: SkipOptions) => void` | The safe press before `setResult()`. Queues until the result arrives, then presses with the same `options` as `skipSpin`. Bypasses the round-side-effect machine. Between two `expand()` steps it queues for the next step, as `skipSpin()` does there. Either mode is a skip: `skipStage` advances, `wasSkipped` is `true`, `SpinResult.skipMode` says which. A quicken press treats the reels it already quickened as down and walks on to the next group; a slam press cuts them. In cascade mode a quicken slams and warns once with code `quicken-cascade`. |
 | `slamStop` | `(options?: { reels?: number[] \| except?: number[] }) => void` | An unconditional slam, whatever the set's `skipMode`. No boost, no auto-slam flag, no tease protection. With `reels` or `except` (not both) it lands only those reels, and every other reel keeps running to a natural landing. Throws before `setResult()`, like `skipSpin()`; a spin whose result will never come is aborted through `spin({ signal })`. |
+| `abortSpin` | `(reason?: unknown) => boolean` | End the round in flight because the game cannot finish it (a failed request, a dropped connection). With no result the round is void and the reels go back to the board they started from; with one they land on it. `spin:aborted` fires and `spin()` rejects with `reason`. The spin's `signal` and its watchdog (`builder.spinTimeout()`, default 30 s; `SpinOptions.timeoutMs` per spin, `0` for none) run the same recovery. A result that arrives afterwards is dropped with a `late-result` warning. Returns `false` when nothing spins. |
 | `skipNudge` | `(reel?: number) => void` | Fast-forward an in-flight `nudge()` to its landed state. `skipSpin` and `slamStop` land a spin; this lands a nudge. |
 | `skipStage` | `readonly 0 \| 1 \| 2` | `0` until the first press of the round, `2` after the press that ended it, in either mode. `1` means a press freed the reels around a protected tease and left the tease running, so the button should stay live; the next press ends it. Decided before the press lands anything, so a `spin:complete` listener already sees `2`. Drive UI labels from this, but gate on `isSpinning` first. The stage is scoped to the round and only resets on the next `spin()`, so an `'always'` round (where no press ever reaches `2`) leaves it parked at `1` through the idle window. |
 | `isSpinning` | `readonly boolean` | `true` between `spin:start` and `spin:complete`. In a cascade round it goes true and false once per refill. See the [cascades guide](/mechanics/cascade/#concept). |
@@ -6551,6 +6572,23 @@ Every method on this page is synchronous unless its return type is `Promise`. Mo
 const result = await reelSet.spin({ holdReels: [0, 4] });
 console.log(result.symbols);       // final visible grid
 console.log(result.wasSkipped);    // true if slam ended the spin
+```
+
+A round always ends one of two ways: `spin:complete` and a resolved `spin()`, or `spin:aborted` and a rejected one.
+
+```ts
+const round = reelSet.spin();
+try {
+  reelSet.setResult(await server.spin());
+} catch (error) {
+  reelSet.abortSpin(error); // the board goes back to how the round found it
+}
+try {
+  const result = await round;
+  await presentWins(result);
+} catch {
+  ui.showConnectionError();   // spin:aborted already fired; the button can come back
+}
 ```
 
 `ReelSet<Id>` takes the symbol id union from `new ReelSetBuilder<Id>()`. With it, `setResult`, `pin`, `setSymbolAt`, `weights` and `SpinResult.symbols` are checked against your ids, and a typo is a compile error.
@@ -6582,6 +6620,7 @@ const [gridResult, multiplierResult] = await round;
 | `spin(options?)` | Spins every set; resolves with one `SpinResult` per set in link order. Pass an array for options per set. If one set rejects, the others are aborted and the promise rejects with that error. |
 | `setResult(grids)` | One `ColumnTarget[]` per set. `stop: 'together'` (default) gives every set its grid now; `'sequence'` gives each set its grid when the one before it has landed. |
 | `skip(options?)` | One press for the round: `skipSpin()` on sets that have their grid, `requestSkip()` on sets still waiting, so a sequence lands in one press. |
+| `abortSpin(reason?)` | `abortSpin()` on every set. In a `'sequence'`, only the first set runs the spin watchdog: the later ones are waiting on it, not on a server. |
 | `pause()`, `resume()`, `timeScale` | The clock calls below, on every set. |
 | `destroy()` | Unlinks. The sets are left as they are. |
 
@@ -9063,6 +9102,10 @@ Resolution of one HoldAndWinBoard.respin wave.
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.InsetSides/
 Per-side inset for inset. SCREEN sides in every orientation, so top trims the top edge of the drawn mask on a horizontal set too. A side left out is 0…
 
+### ListenerErrorInfo
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.ListenerErrorInfo/
+Payload of listener:error.
+
 ### LoopCue
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.LoopCue/
 What every cue shares: the bus, a level, a pitch, a delay and a guard.
@@ -9298,6 +9341,10 @@ The slice of a PixiJS renderer the cache needs. Renderer (WebGL or WebGPU) satis
 ### SpeedProfileBase
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.SpeedProfileBase/
 The flat timing fields every speed profile has carried since v1.
+
+### SpinAbortInfo
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.SpinAbortInfo/
+Payload of spin:aborted.
 
 ### SpinningMode
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.SpinningMode/
@@ -9576,6 +9623,10 @@ Why the respin counter changed - disambiguates a respins:changed event.
 URL: https://pixi-reels.schmooky.dev/api/types/index.HwStagger/
 Extra milliseconds a cell spins on top of the active profile''s minimumSpinTime: the landing wave of a Hold & Win board. Called per cell for every registered…
 
+### ListenerErrorHandler
+URL: https://pixi-reels.schmooky.dev/api/types/index.ListenerErrorHandler/
+Receives an error a listener threw, and the name of the event it was handling.
+
 ### LogLevel
 URL: https://pixi-reels.schmooky.dev/api/types/index.LogLevel/
 How much the library is allowed to say. Each level includes the ones before it.
@@ -9667,6 +9718,10 @@ A number, or a centre with a random spread per voice ({ base, jitter }).
 ### SpeedProfile
 URL: https://pixi-reels.schmooky.dev/api/types/index.SpeedProfile/
 Timing and animation profile for a speed mode.
+
+### SpinAbortCause
+URL: https://pixi-reels.schmooky.dev/api/types/index.SpinAbortCause/
+What ended a round early: the spin''s signal, its timeoutMs watchdog, or abortSpin().
 
 ### Stacking
 URL: https://pixi-reels.schmooky.dev/api/types/index.Stacking/
@@ -15368,6 +15423,255 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     cleanup: () => { try { hud.destroy({ children: true }); } catch {} reels.destroy(); },
   };
+}
+```
+
+### cluster-pays
+URL: https://pixi-reels.schmooky.dev/mechanics/cascade/#cluster-pays
+```ts
+import * as PIXI from 'pixi.js';
+import { ReelSetBuilder, SpeedPresets } from 'pixi-reels';
+import type { Cell } from 'pixi-reels';
+import type { DebugPlaque } from 'pixi-reels/debug';
+import {
+  GENERIC_ALIASES,
+  GENERIC_HUES,
+  pickWeighted,
+  readout,
+  tapToSpin,
+  StickerSymbol,
+  createAssets,
+  presentWithSpotlight,
+} from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Cluster pays',
+  topic: 'cascade',
+  tags: ['cascade', 'tumble', 'refill', 'anticipation', 'spine', 'thunderkick', 'horizontal', 'reverse', 'orientation', 'gravity'],
+  height: 440,
+  needs: ['generic-symbols'],
+} as const satisfies RecipeMeta;
+
+// CLUSTER PAYS on a 7x7 board. A win is 5 or more of the same symbol joined
+// edge to edge (up, down, left, right; diagonals do not count), anywhere on
+// the board. Every cluster on the board pays at once and every one of its
+// cells bursts; survivors fall, new symbols drop in, and the board is read
+// again until no cluster is left.
+//
+// `runCascade` owns that loop. The game rules are the two callbacks:
+// `detectWinners` flood-fills the grid for clusters, `nextGrid` packs the
+// survivors of each reel against the bottom and puts the new symbols on top.
+// Both stand in for the server here.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const { textures } = await createAssets().genericSymbols();
+  const REELS = 7, ROWS = 7, SIZE = 52, GAP = 4;
+  const MIN_CLUSTER = 5;
+  // Lows common, highs rare: a board of six symbols with these weights
+  // lands a cluster about every other spin on its own.
+  const W: Record<string, number> = { '10': 10, J: 10, Q: 9, '9': 7, '8': 6, '7': 5 };
+  const IDS = Object.keys(W);
+  // A spin with no cluster of its own gets one planted this often, so the demo
+  // has something to show on most taps.
+  const PLANT = 0.6;
+  const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  const BOARD = REELS * (SIZE + GAP) - GAP;
+  const hue = (id: string) => GENERIC_HUES[GENERIC_ALIASES[id]];
+
+  interface Cluster { id: string; cells: Cell[] }
+
+  // --- Win math, standing in for the server --------------------------------
+
+  // Flood fill: every cell not yet visited starts a cluster of its own id,
+  // which grows through its four neighbours while they show the same id.
+  function findClusters(grid: string[][]): Cluster[] {
+    const seen = grid.map((column) => column.map(() => false));
+    const clusters: Cluster[] = [];
+    for (let reel = 0; reel < grid.length; reel++) {
+      for (let cell = 0; cell < grid[reel].length; cell++) {
+        if (seen[reel][cell]) continue;
+        const id = grid[reel][cell];
+        const cells: Cell[] = [];
+        const stack: Cell[] = [{ reel, cell }];
+        seen[reel][cell] = true;
+        while (stack.length > 0) {
+          const at = stack.pop()!;
+          cells.push(at);
+          for (const [dr, dc] of DIRS) {
+            const r = at.reel + dr, c = at.cell + dc;
+            if (r < 0 || r >= grid.length || c < 0 || c >= grid[r].length) continue;
+            if (seen[r][c] || grid[r][c] !== id) continue;
+            seen[r][c] = true;
+            stack.push({ reel: r, cell: c });
+          }
+        }
+        if (cells.length >= MIN_CLUSTER) clusters.push({ id, cells });
+      }
+    }
+    return clusters;
+  }
+
+  // Grow a blob of 5 to 7 cells from a random start, one free neighbour at a time.
+  function plantCluster(grid: string[][]) {
+    const id = pickWeighted(W);
+    const size = MIN_CLUSTER + Math.floor(Math.random() * 3);
+    const blob: Cell[] = [{ reel: Math.floor(Math.random() * REELS), cell: Math.floor(Math.random() * ROWS) }];
+    while (blob.length < size) {
+      const from = blob[Math.floor(Math.random() * blob.length)];
+      const [dr, dc] = DIRS[Math.floor(Math.random() * DIRS.length)];
+      const next = { reel: from.reel + dr, cell: from.cell + dc };
+      if (next.reel < 0 || next.reel >= REELS || next.cell < 0 || next.cell >= ROWS) continue;
+      if (blob.some((c) => c.reel === next.reel && c.cell === next.cell)) continue;
+      blob.push(next);
+    }
+    for (const c of blob) grid[c.reel][c.cell] = id;
+  }
+
+  function drawBoard() {
+    return Array.from({ length: REELS }, () => Array.from({ length: ROWS }, () => pickWeighted(W)));
+  }
+
+  function spinResult() {
+    const grid = drawBoard();
+    if (findClusters(grid).length === 0 && Math.random() < PLANT) plantCluster(grid);
+    return grid;
+  }
+
+  // Gravity: per reel, the survivors keep their order and pack against the
+  // bottom, and one new symbol per cleared cell enters at the top.
+  function tumble(grid: string[][], winners: readonly Cell[]) {
+    return grid.map((column, reel) => {
+      const gone = new Set(winners.filter((w) => w.reel === reel).map((w) => w.cell));
+      const survivors = column.filter((_, cell) => !gone.has(cell));
+      const fresh = Array.from({ length: gone.size }, () => pickWeighted(W));
+      return { visible: [...fresh, ...survivors] };
+    });
+  }
+
+  // The page opens on a board with nothing on it to pay.
+  let opening = drawBoard();
+  while (findClusters(opening).length > 0) opening = drawBoard();
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS).visibleCells(ROWS).symbolSize(SIZE, SIZE).symbolGap(GAP, GAP)
+    .symbols((r) => {
+      for (const id of IDS) r.register(id, StickerSymbol, { textures });
+    })
+    .initialFrame(opening.map((visible) => ({ visible })))
+    .speed('normal', { ...SpeedPresets.NORMAL, stopDelay: 100 })
+    .tumble({
+      fall:   { duration: 283, ease: 'power3.in', cellStagger: 40 },
+      dropIn: { duration: 450, ease: 'power2.in', cellStagger: 50, distance: 'perHole' },
+    })
+    .ticker(app.ticker).build();
+
+  // --- Readouts: cluster outlines, a size tag on each, the chain on the side --
+  const stage = new PIXI.Container();
+  stage.addChild(reelSet);
+  const outlines = readout.graphics();
+  stage.addChild(outlines);
+  let tags: DebugPlaque[] = [];
+
+  const hud = readout.plaque({
+    title: `cluster pays: ${MIN_CLUSTER}+ touching`,
+    rows: ['chain -', 'tap to spin'],
+    fontSize: 12,
+    minWidth: 200,
+    reserveRows: 7,
+  });
+  hud.position.set(BOARD + 14, 0);
+  stage.addChild(hud);
+
+  function clearClusters() {
+    outlines.clear();
+    for (const tag of tags) tag.destroy();
+    tags = [];
+  }
+
+  // One outline per cluster: each cell side whose neighbour is not in the
+  // cluster, drawn in the middle of the gap. Clamped to the board so the
+  // overlay never grows the bounds the host fitted.
+  const LINE = 3;
+  function showClusters(clusters: Cluster[]) {
+    clearClusters();
+    for (const { id, cells } of clusters) {
+      const has = (reel: number, cell: number) => cells.some((c) => c.reel === reel && c.cell === cell);
+      for (const c of cells) {
+        const b = reelSet.getCellBounds(c.reel, c.cell);
+        const x0 = Math.max(LINE / 2, b.x - GAP / 2), y0 = Math.max(LINE / 2, b.y - GAP / 2);
+        const x1 = Math.min(BOARD - LINE / 2, b.x + b.width + GAP / 2), y1 = Math.min(BOARD - LINE / 2, b.y + b.height + GAP / 2);
+        if (!has(c.reel, c.cell - 1)) outlines.moveTo(x0, y0).lineTo(x1, y0);
+        if (!has(c.reel, c.cell + 1)) outlines.moveTo(x0, y1).lineTo(x1, y1);
+        if (!has(c.reel - 1, c.cell)) outlines.moveTo(x0, y0).lineTo(x0, y1);
+        if (!has(c.reel + 1, c.cell)) outlines.moveTo(x1, y0).lineTo(x1, y1);
+      }
+      outlines.stroke({ width: LINE, color: 0xffffff, cap: 'round' });
+
+      // The size tag sits on the cluster cell nearest its centre.
+      const mr = cells.reduce((s, c) => s + c.reel, 0) / cells.length;
+      const mc = cells.reduce((s, c) => s + c.cell, 0) / cells.length;
+      const d = (c: Cell) => (c.reel - mr) ** 2 + (c.cell - mc) ** 2;
+      const centre = cells.reduce((best, c) => (d(c) < d(best) ? c : best));
+      const b = reelSet.getCellBounds(centre.reel, centre.cell);
+      const tag = readout.plaque({ text: `${id} x${cells.length}`, fontSize: 12, radius: 'pill', padding: [6, 2], anchor: 0.5, accent: hue(id) });
+      tag.position.set(b.x + b.width / 2, b.y + b.height / 2);
+      stage.addChild(tag);
+      tags.push(tag);
+    }
+  }
+
+  // --- The round -------------------------------------------------------------
+  const presentSpotlight = presentWithSpotlight(reelSet);
+  let clusters: Cluster[] = [];
+  let cleared = 0;
+
+  async function round() {
+    clearClusters();
+    hud.setRows(['chain -', 'spinning']);
+
+    // The opening drop lands the server's board, left to right.
+    reelSet.setDropOrder('ltr');
+    const landed = reelSet.spin();
+    await new Promise((r) => setTimeout(r, 200));
+    reelSet.setResult(spinResult().map((visible) => ({ visible })));
+    await landed;
+    await new Promise((r) => setTimeout(r, 300));
+
+    // The chain: find clusters, show them, burst them, tumble, read again.
+    reelSet.setDropOrder('all');
+    cleared = 0;
+    const summary = await reelSet.runCascade({
+      detectWinners: (grid) => {
+        clusters = findClusters(grid);
+        return clusters.flatMap((c) => c.cells);
+      },
+      presentWinners: async (info) => {
+        cleared += info.winners.length;
+        showClusters(clusters);
+        hud.setRows([
+          `chain ${info.chain}`,
+          ...clusters.slice(0, 4).map((c) => ({ text: `${c.id} x${c.cells.length}`, swatch: hue(c.id) })),
+          ...(clusters.length > 4 ? [`+${clusters.length - 4} more`] : []),
+          `cleared ${cleared} this round`,
+        ]);
+        await presentSpotlight(info);
+      },
+      // The outlines stay up through the burst and go before the refill.
+      onCascade: () => clearClusters(),
+      nextGrid: (grid, winners) => tumble(grid, winners),
+      pauseAfterDestroyMs: 200,
+    });
+    clearClusters();
+    hud.setRows(summary.chainLength === 0
+      ? ['chain -', 'no cluster this spin']
+      : [`${summary.chainLength} chain${summary.chainLength === 1 ? '' : 's'}`, `cleared ${summary.totalWinners} this round`]);
+  }
+
+  app.stage.addChild(stage);
+  reelSounds(reelSet);
+  tapToSpin(app, { reelSet, spin: round });
+  return { reelSet, stage };
 }
 ```
 
@@ -30239,6 +30543,209 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       ),
   });
   return { reelSet };
+}
+```
+
+### pay-anywhere
+URL: https://pixi-reels.schmooky.dev/mechanics/cascade/#pay-anywhere
+```ts
+import * as PIXI from 'pixi.js';
+import { ReelSetBuilder, SpeedPresets } from 'pixi-reels';
+import type { Cell } from 'pixi-reels';
+import {
+  GENERIC_ALIASES,
+  GENERIC_HUES,
+  pickWeighted,
+  readout,
+  tapToSpin,
+  StickerSymbol,
+  createAssets,
+  presentWithSpotlight,
+} from '@pixi-reels/kit';
+import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
+import { reelSounds } from '@pixi-reels/kit/sound';
+
+export const meta = {
+  title: 'Pay anywhere',
+  topic: 'cascade',
+  tags: ['cascade', 'tumble', 'refill', 'anticipation', 'spine', 'thunderkick', 'horizontal', 'reverse', 'orientation', 'gravity'],
+  height: 400,
+  needs: ['generic-symbols'],
+} as const satisfies RecipeMeta;
+
+// PAY ANYWHERE (scatter pays) on a 6x5 board. A win is 8 or more of the same
+// symbol anywhere on the board, touching or not. Every symbol that reaches 8
+// pays and every one of its cells bursts; survivors fall, new symbols drop
+// in, and the board is counted again until no symbol reaches 8.
+//
+// `runCascade` owns that loop. The game rules are the two callbacks:
+// `detectWinners` counts each symbol on the grid, `nextGrid` packs the
+// survivors of each reel against the bottom and puts the new symbols on top.
+// Both stand in for the server here.
+export default async function recipe({ app }: RecipeContext): Promise<RecipeResult> {
+  const { textures } = await createAssets().genericSymbols();
+  const REELS = 6, ROWS = 5, SIZE = 64, GAP = 4;
+  const MIN_COUNT = 8;
+  const IDS = ['7', '8', '9', '10', 'J', 'Q', 'K', 'A'];
+  // Lows common, highs rare: eight symbols on 30 cells with these weights
+  // reach 8 of a kind about one spin in three on their own.
+  const W: Record<string, number> = { '7': 4, '8': 5, '9': 6, '10': 9, J: 9, Q: 8, K: 8, A: 7 };
+  // A spin with no win of its own gets 8 to 10 of one symbol planted this
+  // often, so the demo has something to show on most taps.
+  const PLANT = 0.6;
+  const BOARD_W = REELS * (SIZE + GAP) - GAP;
+  const GOLD = 0xffc94a;
+  const hue = (id: string) => GENERIC_HUES[GENERIC_ALIASES[id]];
+
+  // --- Win math, standing in for the server --------------------------------
+
+  function countSymbols(grid: string[][]) {
+    const counts: Record<string, number> = Object.fromEntries(IDS.map((id) => [id, 0]));
+    for (const column of grid) for (const id of column) counts[id] += 1;
+    return counts;
+  }
+
+  function payingIds(counts: Record<string, number>) {
+    return IDS.filter((id) => counts[id] >= MIN_COUNT);
+  }
+
+  function drawBoard() {
+    return Array.from({ length: REELS }, () => Array.from({ length: ROWS }, () => pickWeighted(W)));
+  }
+
+  function spinResult() {
+    const grid = drawBoard();
+    if (payingIds(countSymbols(grid)).length === 0 && Math.random() < PLANT) {
+      const id = pickWeighted(W);
+      const target = MIN_COUNT + Math.floor(Math.random() * 3);
+      while (countSymbols(grid)[id] < target) {
+        grid[Math.floor(Math.random() * REELS)][Math.floor(Math.random() * ROWS)] = id;
+      }
+    }
+    return grid;
+  }
+
+  // Gravity: per reel, the survivors keep their order and pack against the
+  // bottom, and one new symbol per cleared cell enters at the top.
+  function tumble(grid: string[][], winners: readonly Cell[]) {
+    return grid.map((column, reel) => {
+      const gone = new Set(winners.filter((w) => w.reel === reel).map((w) => w.cell));
+      const survivors = column.filter((_, cell) => !gone.has(cell));
+      const fresh = Array.from({ length: gone.size }, () => pickWeighted(W));
+      return { visible: [...fresh, ...survivors] };
+    });
+  }
+
+  // The page opens on a board with nothing on it to pay.
+  let opening = drawBoard();
+  while (payingIds(countSymbols(opening)).length > 0) opening = drawBoard();
+
+  const reelSet = new ReelSetBuilder()
+    .reels(REELS).visibleCells(ROWS).symbolSize(SIZE, SIZE).symbolGap(GAP, GAP)
+    .symbols((r) => {
+      for (const id of IDS) r.register(id, StickerSymbol, { textures });
+    })
+    .initialFrame(opening.map((visible) => ({ visible })))
+    .speed('normal', { ...SpeedPresets.NORMAL, stopDelay: 120 })
+    .tumble({
+      fall:   { duration: 283, ease: 'power3.in', cellStagger: 50 },
+      dropIn: { duration: 450, ease: 'power2.in', cellStagger: 60, distance: 'perHole' },
+    })
+    .ticker(app.ticker).build();
+
+  // --- Readouts: a frame on every paying cell, the tally on the side ---------
+  const stage = new PIXI.Container();
+  stage.addChild(reelSet);
+  const frames = readout.graphics();
+  stage.addChild(frames);
+
+  // One row per symbol: its count, and a meter that is full at 8. Two status
+  // rows under them: the chain, and what the round has cleared.
+  const tally = readout.plaque({ title: `pay anywhere: ${MIN_COUNT}+`, fontSize: 12, minWidth: 190, reserveRows: IDS.length + 2 });
+  tally.position.set(BOARD_W + 14, 0);
+  stage.addChild(tally);
+  let counts = countSymbols(opening);
+  let status = ['chain -', 'tap to spin'];
+  function showTally() {
+    tally.setRows([
+      ...IDS.map((id) => {
+        const pays = counts[id] >= MIN_COUNT;
+        return {
+          text: `${id.padEnd(3)}${String(counts[id]).padStart(2)}${pays ? '  pays' : ''}`,
+          swatch: hue(id),
+          meter: counts[id] / MIN_COUNT,
+          meterColor: pays ? GOLD : 0x9ca3af,
+          color: pays ? GOLD : undefined,
+        };
+      }),
+      ...status,
+    ]);
+  }
+  showTally();
+
+  function showFrames(winners: readonly Cell[]) {
+    frames.clear();
+    for (const w of winners) {
+      const b = reelSet.getCellBounds(w.reel, w.cell);
+      frames.roundRect(b.x, b.y, b.width, b.height, 8);
+    }
+    frames.stroke({ width: 3, color: 0xffffff, alignment: 'inside' });
+  }
+
+  // --- The round -------------------------------------------------------------
+  const presentSpotlight = presentWithSpotlight(reelSet);
+  let cleared = 0;
+
+  async function round() {
+    frames.clear();
+    status = ['chain -', 'spinning'];
+    showTally();
+
+    // The opening drop lands the server's board, left to right.
+    reelSet.setDropOrder('ltr');
+    const landed = reelSet.spin();
+    await new Promise((r) => setTimeout(r, 200));
+    reelSet.setResult(spinResult().map((visible) => ({ visible })));
+    await landed;
+    await new Promise((r) => setTimeout(r, 300));
+
+    // The chain: count, show, burst every symbol at 8+, tumble, count again.
+    reelSet.setDropOrder('all');
+    cleared = 0;
+    const summary = await reelSet.runCascade({
+      detectWinners: (grid) => {
+        counts = countSymbols(grid);
+        showTally();
+        const paying = payingIds(counts);
+        const winners: Cell[] = [];
+        grid.forEach((column, reel) => column.forEach((id, cell) => {
+          if (paying.includes(id)) winners.push({ reel, cell });
+        }));
+        return winners;
+      },
+      presentWinners: async (info) => {
+        cleared += info.winners.length;
+        showFrames(info.winners);
+        status = [`chain ${info.chain}`, `cleared ${cleared} this round`];
+        showTally();
+        await presentSpotlight(info);
+      },
+      // The frames stay up through the burst and go before the refill.
+      onCascade: () => { frames.clear(); },
+      nextGrid: (grid, winners) => tumble(grid, winners),
+      pauseAfterDestroyMs: 200,
+    });
+    frames.clear();
+    status = summary.chainLength === 0
+      ? ['chain -', `no symbol reached ${MIN_COUNT}`]
+      : [`${summary.chainLength} chain${summary.chainLength === 1 ? '' : 's'}`, `cleared ${summary.totalWinners} this round`];
+    showTally();
+  }
+
+  app.stage.addChild(stage);
+  reelSounds(reelSet);
+  tapToSpin(app, { reelSet, spin: round });
+  return { reelSet, stage };
 }
 ```
 

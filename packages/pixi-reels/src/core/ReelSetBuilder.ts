@@ -21,7 +21,7 @@ import {
 } from './ReelViewport.js';
 import { DEFAULTS } from '../config/defaults.js';
 import { SpeedPresets } from '../config/SpeedPresets.js';
-import { ReelSet, type ReelSetParams, type ReelFactory } from './ReelSet.js';
+import { ReelSet, DEFAULT_SPIN_TIMEOUT_MS, type ReelSetParams, type ReelFactory } from './ReelSet.js';
 import { Reel, type ReelConfig } from './Reel.js';
 import { assertDriveConfig, type ReelDriveConfig } from './ReelDrive.js';
 import { reelAxis, type Orientation, type Direction } from './ReelAxis.js';
@@ -104,6 +104,7 @@ export class ReelSetBuilder<Id extends string = string> {
   /** Deferred `.phases(...)` configurators. See that method for why. */
   private _phaseConfigurators: Array<(factory: PhaseFactory) => void> = [];
   private _skipMode: SkipMode = 'slam';
+  private _spinTimeout: number | null = DEFAULT_SPIN_TIMEOUT_MS;
   private _middlewares: FrameMiddleware[] = [];
   private _initialFrame?: ColumnTarget[];
   private _symbolDataOverrides: Record<string, Partial<SymbolData>> = {};
@@ -920,6 +921,23 @@ export class ReelSetBuilder<Id extends string = string> {
   }
 
   /**
+   * How long a spin waits for `setResult()` before it gives up, in clock
+   * milliseconds (a paused set does not count down). Default 30 000. When it
+   * runs out the round is void: the reels go back to the board they started
+   * from, `spin:aborted` fires with `cause: 'timeout'`, and `spin()` rejects
+   * with a `TimeoutError`. `null` turns the watchdog off; `SpinOptions.timeoutMs`
+   * overrides it per spin. A result that arrives in time turns it off for the
+   * rest of the round, however long the landing takes.
+   */
+  spinTimeout(ms: number | null): this {
+    if (ms !== null && (!Number.isFinite(ms) || ms <= 0)) {
+      throw new RangeError(`spinTimeout: pass a number of milliseconds above 0, or null for no watchdog. Got ${String(ms)}.`);
+    }
+    this._spinTimeout = ms;
+    return this;
+  }
+
+  /**
    * Enable tumble cascade mechanics. Replaces strip-spin + bounce-stop with
    * a three-phase pipeline:
    *
@@ -1493,6 +1511,7 @@ export class ReelSetBuilder<Id extends string = string> {
       skipMode: this._skipMode,
       tumbleHandover: this._tumbleConfig?.handover ?? 'board',
       clock,
+      spinTimeout: this._spinTimeout,
     };
 
     return new ReelSet<Id>(params);

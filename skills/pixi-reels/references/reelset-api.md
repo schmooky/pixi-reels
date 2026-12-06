@@ -14,6 +14,7 @@ Full reference: https://pixi-reels.schmooky.dev/reference/api-reelset/
 | `setDropOrder('ltr' \| 'rtl' \| 'all' \| number[] \| null, stepMs?)` | stop or refill order, wraps `setStopDelays` |
 | `setMinimumSpinTime(ms \| ms[] \| null)` | per-reel spin floor |
 | `isSpinning` | true between `spin:start` and `spin:complete` |
+| `abortSpin(reason?)` | end the round when the server fails: no result yet, the reels go back to the board they started from; `spin:aborted` fires, `spin()` rejects. The watchdog (`builder.spinTimeout(ms)`, default 30 s) and `spin({ signal })` do the same. |
 
 `SpinResult` has `symbols` (the visible grid), `wasSkipped`, `skipMode`, `skipContext`.
 
@@ -93,13 +94,14 @@ chain: detect, present, destroy, refill, repeat until `detectWinners` returns `[
 ## Events (reelSet.events)
 
 `spin:start`, `spin:allStarted`, `spin:stopping`, `spin:reelLanding`, `spin:reelLanded`,
-`spin:allLanded`, `spin:complete`, `anticipation:reel`, `anticipation:reelEnd`,
+`spin:allLanded`, `spin:complete`, `spin:aborted`, `listener:error`, `anticipation:reel`, `anticipation:reelEnd`,
 `skip:requested`, `skip:completed`, `skip:queued`, `speed:changed`, `clock:changed`,
 `layout:changed`, `spotlight:start`,
 `spotlight:end`, `win:start`, `win:group`, `win:symbol`, `win:end`, `pin:placed`, `pin:moved`,
 `pin:expired`, `shape:changed`, `nudge:start`, `nudge:complete`, `reels:added`,
 `expand:complete`, and the `cascade:*` family. Per reel: `phase:enter`, `phase:exit`.
-Unsubscribe with `events.off(name, fn)`.
+Unsubscribe with `events.off(name, fn)`. A listener that throws is caught and reported as
+`listener:error`; it never breaks the round.
 
 Payloads you will use most:
 

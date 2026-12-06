@@ -92,7 +92,10 @@ export class ReelSetLink implements Disposable {
     const spins = this.sets.map((set, k) => {
       const own = Array.isArray(options) ? options[k] : (options as SpinOptions | undefined);
       const signal = own?.signal ? AbortSignal.any([own.signal, round.signal]) : round.signal;
-      return set.spin({ ...own, signal });
+      // In a sequence a later set waits for the ones before it to land, which
+      // is not a late server: only the first set runs the watchdog.
+      const waits = this._stop === 'sequence' && k > 0 && own?.timeoutMs === undefined;
+      return set.spin(waits ? { ...own, signal, timeoutMs: 0 } : { ...own, signal });
     });
     // One set failing ends the round for all of them.
     for (const spin of spins) {
@@ -145,6 +148,18 @@ export class ReelSetLink implements Disposable {
       if (this._resultGiven[k]) set.skipSpin(options);
       else set.requestSkip(options);
     });
+  }
+
+  /**
+   * End the round on every set. See `ReelSet.abortSpin()`: a set with no
+   * result goes back to the board it started from. Returns `false` when no
+   * set was spinning.
+   */
+  abortSpin(reason?: unknown): boolean {
+    this._assertAlive('abortSpin');
+    let aborted = false;
+    for (const set of this.sets) aborted = set.abortSpin(reason) || aborted;
+    return aborted;
   }
 
   /** Stop time on every set. See `ReelSet.pause()`. */

@@ -118,7 +118,12 @@ export interface ReelSetParams {
   tumbleHandover?: 'board' | 'reel';
   /** The set's clock, shared with its reels and symbols. */
   clock: ReelClock;
+  /** Default `SpinOptions.timeoutMs`; `null` for none. See `ReelSetBuilder.spinTimeout`. */
+  spinTimeout?: number | null;
 }
+
+/** The watchdog a spin gets when the builder does not say. */
+export const DEFAULT_SPIN_TIMEOUT_MS = 30_000;
 
 /**
  * The runtime-mutable frame-builder pipeline exposed on `reelSet.frame`.
@@ -602,6 +607,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
   // `super.destroy()` resets it, so a `finally` that unsubscribed from a
   // field of that name after `destroy()` threw.
   private _bus = new EventEmitter<ReelSetEvents>();
+  private _spinTimeout: number | null;
   private _reels: Reel[];
   private _viewport: ReelViewport;
   private _spinController: SpinController;
@@ -704,7 +710,12 @@ export class ReelSet<Id extends string = string> extends Container implements Di
       this._multiwaysReelExtent = params.config.grid.multiways.reelExtent;
     }
 
-    for (const reel of this._reels) this._wireCrossReelResolver(reel);
+    this._spinTimeout = params.spinTimeout === undefined ? DEFAULT_SPIN_TIMEOUT_MS : params.spinTimeout;
+    this._bus.setErrorHandler((error, event) => this._onListenerError(error, event));
+    for (const reel of this._reels) {
+      this._wireCrossReelResolver(reel);
+      this._wireListenerErrors(reel);
+    }
 
     const fb = this._frameBuilder;
     this._frameAPI = {
@@ -732,6 +743,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
         symbolsData: this._symbolsData,
         peekTargetShape: () => this.peekTargetShape(),
         clearTargetShape: () => this.clearTargetShape(),
+        boardTargets: () => this.getTargets(),
         multiwaysReelExtent: () => this._multiwaysReelExtent,
         getPinsOnReel: (reelIndex) => this._pinsOnReel(reelIndex),
         migratePinsForReel: (reelIndex, newCells) => this._migratePinsForReel(reelIndex, newCells),
@@ -803,7 +815,37 @@ export class ReelSet<Id extends string = string> extends Container implements Di
   async spin(options?: SpinOptions): Promise<SpinResult<Id>> {
     this._assertNoNudgeInFlight('spin');
     this._assertNotExpanding('spin');
-    return this._spinController.spin(options) as Promise<SpinResult<Id>>;
+    const withTimeout =
+      this._spinTimeout !== null && options?.timeoutMs === undefined
+        ? { ...options, timeoutMs: this._spinTimeout }
+        : options;
+    return this._spinController.spin(withTimeout) as Promise<SpinResult<Id>>;
+  }
+
+  /**
+   * End the round in flight because the game cannot finish it: the server
+   * request failed, the connection dropped. With no result yet the round is
+   * void and the reels go back to the board they started from, never onto
+   * symbols no server sent; with a result they land on it at once. Either
+   * way `spin:aborted` fires and `spin()` rejects with `reason` (an `Error`
+   * as is, anything else wrapped in an `AbortError`).
+   *
+   * The same recovery runs when the spin's `signal` aborts or its watchdog
+   * (`ReelSetBuilder.spinTimeout`, `SpinOptions.timeoutMs`) runs out. A result
+   * that arrives afterwards is dropped with a `late-result` warning. Returns
+   * `false`, doing nothing, when no round is in flight.
+   *
+   * @example
+   * const round = reelSet.spin();
+   * try {
+   *   reelSet.setResult(await server.spin());
+   * } catch (error) {
+   *   reelSet.abortSpin(error);
+   * }
+   * await round.catch(() => ui.showError());
+   */
+  abortSpin(reason?: unknown): boolean {
+    return this._spinController.abortSpin(reason);
   }
 
   /**
@@ -1921,6 +1963,22 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * different reel. Without this, per-reel surface returns the sentinel for
    * cross-reel cells. making it inconsistent with `ReelSet.getVisibleGrid()`.
    */
+  /** A throwing listener on this reel's events reports through the set. */
+  private _wireListenerErrors(reel: Reel): void {
+    reel.events.setErrorHandler((error, event) => this._onListenerError(error, event, reel.reelIndex));
+  }
+
+  private _onListenerError(error: unknown, event: string, reelIndex?: number): void {
+    // Nobody listening, or a `listener:error` listener threw: the log.
+    const own = event === 'listener:error' && reelIndex === undefined;
+    if (own || this._bus.listenerCount('listener:error') === 0) {
+      const where = reelIndex === undefined ? '' : ` on reel ${reelIndex}`;
+      noticeError('listener-threw', `a "${event}" listener${where} threw; the engine carried on:`, error);
+      return;
+    }
+    this._bus.emit('listener:error', reelIndex === undefined ? { event, error } : { event, error, reelIndex });
+  }
+
   private _wireCrossReelResolver(reel: Reel): void {
     reel.setCrossReelResolver((reelIndex, cell) => {
       const fp = this.getSymbolFootprint(reelIndex, cell);
@@ -2877,6 +2935,8 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     if (signal) this._bus.on('destroyed', onDestroyed);
     this._expanding = true;
     let completed = false;
+    // An expansion is a round of its own; its steps continue it.
+    this._spinController.startRound();
     this._bus.emit('expand:start', { from: start, to: start + columns.length, steps: plan.length });
     try {
       for (let k = 0, index = 0; k < columns.length; index++) {
@@ -3047,6 +3107,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
       const curve = this._runtimeCurve;
       if (curve !== null) reel.setCurve(Array.isArray(curve) ? curve[Math.min(reelIndex, curve.length - 1)] : curve);
       this._wireCrossReelResolver(reel);
+      this._wireListenerErrors(reel);
       this._spinController.attachReel(reel);
       this._reels.push(reel);
       added.push(reel);

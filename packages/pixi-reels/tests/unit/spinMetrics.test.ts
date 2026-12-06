@@ -174,7 +174,7 @@ describe('SpinMetrics', () => {
 });
 
 describe('SpinMetrics round edges', () => {
-  it('an aborted spin ends its round: not live, and marked skipped', async () => {
+  it('an aborted spin ends its round: not live, marked aborted, not skipped', async () => {
     let now = 0;
     const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: ['a', 'b', 'c'] });
     const metrics = new SpinMetrics(h.reelSet, { now: () => now });
@@ -193,8 +193,10 @@ describe('SpinMetrics round edges', () => {
       expect(metrics.isActive).toBe(false);
       expect(metrics.length).toBe(round.lastActivityAt);
       expect(metrics.length).toBeLessThan(1000);
-      expect(round.wasSkipped).toBe(true);
-      expect(metrics.totals.skipped).toBe(1);
+      expect(round.aborted).toBe('signal');
+      expect(round.wasSkipped).toBe(false);
+      expect(metrics.totals.aborted).toBe(1);
+      expect(metrics.totals.skipped).toBe(0);
     } finally {
       metrics.destroy();
       h.destroy();

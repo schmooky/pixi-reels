@@ -28,11 +28,12 @@ ADRs for pixi-reels. Each one captures a decision that shapes how the code is wr
 | [022](./022-debug-subpath-on-pixi-silk.md) | The visual debug tools are a subpath drawn with pixi-silk | Accepted, shipped in 4.0.0 |
 | [023](./023-growing-reel-sets.md) | A reel set grows by building real reels, and an expansion is one round | Accepted, shipped in 4.0.0 |
 | [024](./024-spine-runtime-pixi-marrow.md) | Spine symbols are drawn by pixi-marrow | Accepted, shipped in 5.0.0 |
+| [025](./025-feature-subpaths.md) | Optional mechanics live on subpaths of the one package | Proposed |
 
 ## Writing a new ADR
 
 1. Copy an existing file as a template.
-2. Number it sequentially (the next is 025).
+2. Number it sequentially (the next is 026).
 3. Status is one of: `Proposed` / `Accepted` / `Superseded by #NNN`.
 4. Mark it **load-bearing** if reversing the decision would break consumers or invalidate tests.
 5. Link it in the table above.

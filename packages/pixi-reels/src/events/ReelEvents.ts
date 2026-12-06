@@ -15,6 +15,31 @@ import type { ExpandResult, ExpandStep, ExpandStepLanded } from '../core/expand.
 // from this module keep working.
 export type { SymbolPosition };
 
+/** What ended a round early: the spin's `signal`, its `timeoutMs` watchdog, or `abortSpin()`. */
+export type SpinAbortCause = 'signal' | 'timeout' | 'abort';
+
+/** Payload of `spin:aborted`. */
+export interface SpinAbortInfo {
+  cause: SpinAbortCause;
+  /** The error the `spin()` promise rejects with. */
+  error: Error;
+  /**
+   * `true` when no result had arrived: the round is void and the reels went
+   * back to the board they started from. `false` when a result had been set:
+   * the reels landed on it at once.
+   */
+  voided: boolean;
+}
+
+/** Payload of `listener:error`. */
+export interface ListenerErrorInfo {
+  /** The event the listener was handling. */
+  event: string;
+  error: unknown;
+  /** Set when the listener was on `reel.events` rather than `reelSet.events`. */
+  reelIndex?: number;
+}
+
 /** Result returned when a spin completes. */
 export interface SpinResult<Id extends string = string> {
   /** Final symbol grid [reelIndex][cellIndex]. */
@@ -150,6 +175,19 @@ export interface ReelSetEvents extends Record<string, unknown[]> {
   'spin:reelLanded': [reelIndex: number, symbols: string[]];
   'spin:allLanded': [result: SpinResult];
   'spin:complete': [result: SpinResult];
+  /**
+   * The round ended early, through the spin's `signal`, its watchdog or
+   * `abortSpin()`. Fires instead of `spin:allLanded` / `spin:complete`, after
+   * the reels are at rest and just before the `spin()` promise rejects: put
+   * the error UI up and re-enable the spin button here.
+   */
+  'spin:aborted': [info: SpinAbortInfo];
+  /**
+   * A listener on `reelSet.events` or on a `reel.events` threw. The engine
+   * and the other listeners carried on. Without a listener for this event the
+   * error is logged (code `listener-threw`).
+   */
+  'listener:error': [info: ListenerErrorInfo];
   /**
    * A skip press freed reels. `reels` lists the indices this press frees
    * (already-landed and held reels are excluded), `partial` is `true` when

@@ -38,6 +38,7 @@ Pass your symbol ids as a type argument to check them at compile time: `new Reel
 | `.spinningMode(mode)` | `new StandardMode()` |
 | `.frameMiddleware(mw)` | *(none)*. Add as many as you need. They run sorted by priority. |
 | `.phases((f) => { f.register(...) })` | Built-in `START`/`SPIN`/`STOP`/`ANTICIPATION` (plus the cascade phases when `.tumble()` is used). `f.register(key, Class, options)` re-registers a built-in with options; `{ steps }` edits its step list, see [Phases](/reference/api-phases/#steps). |
+| `.spinTimeout(ms \| null)` | `30000`. How long a spin waits for `setResult()`, in clock milliseconds (a paused set does not count down). When it runs out the round is void: the reels go back to the board they started from, `spin:aborted` fires, and `spin()` rejects with a `TimeoutError`. `null` turns it off; `SpinOptions.timeoutMs` overrides it per spin. |
 | `.skipMode('slam' \| 'quicken')` | `'slam'`. What a skip press does to the reels it frees when `requestSkip()` / `skipSpin()` do not say. See [ReelSet](/reference/api-reelset/). |
 | `.tumble({ fall, dropIn })` | *(unset)*. Required for `spin({ mode: 'cascade' })` and `reelSet.refill(...)`. See [the Tumble section](#tumble) below. |
 | `.multiways({ minCells, maxCells, reelExtent })` | *(unset)*. Required for `setShape(...)`. `reelExtent` is a main-axis extent. |

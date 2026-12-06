@@ -14,6 +14,28 @@ A 6x4 board where `runCascade` runs the loop. You pass `detectWinners` and `next
 <RecipeDemo code="cascade-6x5" height={300} />
 <RecipeDemo code="cascade-6x5-spine" height={300} />
 
+<a id="cascade-win-rules"></a>
+
+## Win rules
+
+`runCascade` does not know what a win is. `detectWinners` reads the grid and returns the cells to clear, so the same loop runs any rule. Both demos below draw their boards in the recipe as a stand-in for the server, and `nextGrid` packs each reel's survivors against the bottom with the new symbols on top.
+
+<a id="cluster-pays"></a>
+
+### Cluster pays
+
+5 or more of the same symbol joined edge to edge, anywhere on a 7x7 board. `detectWinners` flood-fills the grid: each unvisited cell grows through its four neighbours while they show the same id, and every group of 5 or more is a cluster. All clusters clear in the same step. The outline and the tag on each cluster, and the chain on the side, are readouts.
+
+<RecipeDemo code="cluster-pays" height={440} />
+
+<a id="pay-anywhere"></a>
+
+### Pay anywhere
+
+8 or more of the same symbol anywhere on a 6x5 board, touching or not. `detectWinners` counts each symbol and returns every cell of every symbol at 8 or more. The tally on the side is the count after each refill, with a meter that fills at 8.
+
+<RecipeDemo code="pay-anywhere" height={400} />
+
 <a id="cascade-destroy-and-present"></a>
 <a id="cascade-wins-present-destroy-refill"></a>
 

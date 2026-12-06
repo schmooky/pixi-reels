@@ -322,12 +322,16 @@ export type {
 
 // Events
 export { EventEmitter } from './events/EventEmitter.js';
+export type { ListenerErrorHandler } from './events/EventEmitter.js';
 export type {
   ReelSetEvents,
   ReelEvents,
   SpinResult,
   SkipInfo,
   PhaseStepStatus,
+  SpinAbortCause,
+  SpinAbortInfo,
+  ListenerErrorInfo,
 } from './events/ReelEvents.js';
 
 // Utils
