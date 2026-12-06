@@ -41,6 +41,21 @@ function activated(options: Partial<SpineReelSymbolOptions> = {}): { sym: SpineR
   return { sym, spine: sym.spine! };
 }
 
+it('restores the configured scale when reusing a resized skeleton', () => {
+  const { sym, spine } = activated({ scale: 0.5 });
+  try {
+    spine.scale.set(2);
+    sym.deactivate();
+    sym.activate('test');
+
+    expect(sym.spine).toBe(spine);
+    expect(spine.scale.x).toBe(0.5);
+    expect(spine.scale.y).toBe(0.5);
+  } finally {
+    sym.destroy();
+  }
+});
+
 /** `true` once `promise` has settled, without waiting for it. */
 async function settled(promise: Promise<unknown>): Promise<boolean> {
   let done = false;
