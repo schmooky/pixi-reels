@@ -255,6 +255,7 @@ If a class you're writing holds resources, implement `Disposable` and hook into 
 | Computing winners from a grid diff | Survivors animate as "new" symbols dropping from above | Compute winners from your match rules inside `detectWinners`. The library's API takes `Cell[]` of match winners, not a diff. See [ADR 010](./adr/010-cascade-physics.md). |
 | Putting cheat code in game bundle | Bundle bloat + players find cheats | Cheats are the private `@pixi-reels/cheats` package only. [ADR 009](./adr/009-cheats-live-outside-lib.md). |
 | Importing `SpineReelSymbol` from the main barrel | Your bundle includes the Spine runtime even if you only use sprites | Import from `pixi-reels/spine`. [ADR 011](./adr/011-spine-subpath-and-vocabulary.md). |
+| Building a line slot from `pixi-reels` when bundle size matters | Every optional mechanic ships (about 13 KB gzipped of cascades, growth, layout, nudge and drive) | Build from `pixi-reels/core` and `.use()` only the features you call. [ADR 025](./adr/025-feature-subpaths.md). |
 | Running `gsap` from its default ticker | Animations freeze in hidden tabs or iframes | Sync GSAP with the PixiJS ticker: `gsap.ticker.remove(gsap.updateRoot); app.ticker.add(t => gsap.updateRoot(t.lastTime / 1000))`. |
 | Symbol class doesn't implement `resize()` | Symbols scatter after any swap | `Reel._replaceSymbol` calls `resize()` on every swap. Store the dimensions; reposition every child you own. |
 

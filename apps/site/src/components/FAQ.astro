@@ -26,7 +26,7 @@ const faqs = [
   },
   {
     q: 'Is it tree-shakeable?',
-    a: 'ESM + CJS dual format. Spine lives on a separate subpath (pixi-reels/spine) so its runtime drops out of your bundle when unused. Testing utilities are in pixi-reels/testing for the same reason.',
+    a: 'ESM + CJS dual format. Spine lives on a separate subpath (pixi-reels/spine) so its runtime drops out of your bundle when unused. Testing utilities are in pixi-reels/testing for the same reason. Optional mechanics (cascades, growing reels, resize and restore, nudge, the drive motion model) can be left out too: build from pixi-reels/core and install only the ones you call with builder.use(). A line slot comes to about 45 KB gzipped that way, 58 KB from pixi-reels.',
   },
 ];
 ---

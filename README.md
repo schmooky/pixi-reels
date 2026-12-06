@@ -421,6 +421,22 @@ debugOverlay(reelSet, { layers: 'all', live: true, ticker: app.ticker });
 | `pixi-reels/spine` | `SpineReelSymbol`, `SpineSymbol`, `SpinePool` (peer: pixi-marrow) |
 | `pixi-reels/testing` | `createTestReelSet`, `FakeTicker`, `HeadlessSymbol`, `spinAndLand`, `expectGrid`, `captureEvents` |
 | `pixi-reels/debug` | `debugOverlay`, `DebugPlaque`, `SpinMetrics`, `WinLines` (peer: pixi-silk) |
+| `pixi-reels/core` | Everything in `pixi-reels`, with a `ReelSetBuilder` that installs no optional feature |
+| `pixi-reels/cascade`, `/grow`, `/layout`, `/nudge`, `/drive` | One feature each, installed with `builder.use()` on the core builder |
+
+`ReelSetBuilder` from `pixi-reels` installs every feature, so nothing above is needed to use
+them. A game that skips some can build from `pixi-reels/core` and install only what it calls:
+a line slot comes to about 45 KB gzipped that way instead of 58 KB.
+
+```ts
+import { ReelSetBuilder } from 'pixi-reels/core';
+import { cascade } from 'pixi-reels/cascade';
+
+new ReelSetBuilder().use(cascade).tumble({ fall, dropIn }); // ...
+```
+
+A method whose feature is missing throws and names the import to add. See
+[Smaller bundles](https://pixi-reels.schmooky.dev/reference/api-builder/#smaller-bundles-pixi-reelscore).
 
 Peer dependencies:
 

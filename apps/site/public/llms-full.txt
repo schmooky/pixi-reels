@@ -175,7 +175,7 @@ builder.motionModel('drive', { accelFrames: 20, decelFrames: 34, jerkFrames: 260
 
 The limits are relative to the profile, in frames to reach the active profile's full speed. The presets run `spinSpeed` 30, 50 and 80, so one absolute px/frame^2 limit would make SuperTurbo start slower than Normal. The absolute `{ accel, decel, jerk }` form still works for a game with one profile; mixing the two throws.
 
-It is set at build time and off by default. The default `'tween'` model is unchanged. Landing and a skip press are instant, as they are under `'tween'`. If the drive cannot reach a segment's speed in time, it reports that on the notice channel.
+It is set at build time and off by default. On a set built from `pixi-reels/core` it needs the `drive` feature (`.use(drive)` from `pixi-reels/drive`), or `build()` throws. The default `'tween'` model is unchanged. Landing and a skip press are instant, as they are under `'tween'`. If the drive cannot reach a segment's speed in time, it reports that on the notice channel.
 
 Live demo (anticipation-drive): https://pixi-reels.schmooky.dev/mechanics/anticipation/#the-gas-pedal-bounded-acceleration
 
@@ -909,6 +909,8 @@ you can check your server output against it offline.
 #### The three calls
 
 A cascade game needs three calls:
+
+On a set built from `pixi-reels/core`, `.tumble()` and these calls need the `cascade` feature: `import { cascade } from 'pixi-reels/cascade'` and `.use(cascade)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it.
 
 ```ts
 // 1. Fall, wait, drop. Symmetric to a normal spin.
@@ -2248,6 +2250,8 @@ interface InfinityResult {
 
 #### Spin the base, then expand
 
+On a set built from `pixi-reels/core`, `expand()`, `addReels()` and `addRows()` need the `grow` feature: `import { grow } from 'pixi-reels/grow'` and `.use(grow)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it.
+
 ```ts
 const spin = reelSet.spin();
 const res = await server.spin();
@@ -2860,6 +2864,7 @@ It throws synchronously when:
 - An incoming id is not registered, or is a big symbol.
 - A block on the target reel would not survive the rotation.
 - A cell on the target reel belongs to a block wider than one reel.
+- The set was built from `pixi-reels/core` without the `nudge` feature (it rejects, naming the import to add).
 
 It rejects with an `AbortError` when:
 
@@ -3915,6 +3920,8 @@ game can animate them.
 ```ts
 const { reelIndex, from, count } = reelSet.splitSymbol(reel, cell, ids, { height: 'grow' });
 ```
+
+On a set built from `pixi-reels/core`, `splitSymbol()`, `setColumn()` and `resetColumns()` need the `grow` feature: `import { grow } from 'pixi-reels/grow'` and `.use(grow)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it.
 
 The `height` option sets what happens to the reel when it gains cells:
 
@@ -5057,6 +5064,8 @@ pnpm add pixi-reels pixi.js gsap
 pnpm add pixi-marrow
 ```
 
+Everything below imports from `pixi-reels`, which installs every optional mechanic. When bundle size matters, the same code works from `pixi-reels/core` plus the features you call: see [Smaller bundles](/reference/api-builder/#smaller-bundles-pixi-reelscore).
+
 #### Boot Pixi, build a ReelSet
 
 ```ts
@@ -5244,6 +5253,8 @@ enableDebug(reelSet);   // exposes window.__PIXI_REELS_DEBUG, used in Step 7
 ```
 
 The `tumble` call switches the default spin mode to cascade and wires the three cascade phases (`cascade:fall`, `cascade:place`, `cascade:dropIn`). Its config is animation parameters only. Multipliers, sound and win clearing are your code, listening to events.
+
+Building from `pixi-reels/core` for a smaller bundle? Cascades are an optional feature there: add `import { cascade } from 'pixi-reels/cascade'` and `.use(cascade)` on the builder, or `build()` throws and says so.
 
 #### Step 3. A fake server
 
@@ -6578,6 +6589,8 @@ The PIXI.Container that runs the reels. Build it with ReelSetBuilder, then call 
 
 Every method on this page is synchronous unless its return type is `Promise`. Most errors throw synchronously at the call site, in the same stack frame you wrote. The exceptions are cancellation: `spin()` rejects on its watchdog or `SpinOptions.signal`, and `nudge()` rejects with an `AbortError`.
 
+Some methods belong to an optional feature: `refill`, `destroySymbols` and `runCascade` to `cascade`; `addReels`, `removeReels`, `addRows`, `removeRows`, `setColumn`, `splitSymbol`, `resetColumns` and `expand` to `grow`; `resize` and `restore` to `layout`; `nudge` to `nudge`. A set built with `ReelSetBuilder` from `pixi-reels` has them all. On one built from `pixi-reels/core` without the feature, the method throws (or rejects) and names the import to add. See [Smaller bundles](/reference/api-builder/#smaller-bundles-pixi-reelscore).
+
 #### Spin
 
 | Method | Signature | Notes |
@@ -7001,6 +7014,8 @@ Two groups of terms are mixed here: slot vocabulary, which every slot uses whate
 #### Library-specific names
 
 **`ReelSet`**. The top-level object, the whole slot board: a PixiJS container that holds the reels, the spin controller, the speed manager and the spotlight. You build one with `new ReelSetBuilder()...build()` and `addChild` it to your stage.
+
+**`pixi-reels/core` / feature**. `pixi-reels/core` is the main entry with a builder that installs no optional mechanic. A feature is one of those mechanics (`cascade`, `grow`, `layout`, `nudge`, `drive`), exported from its own subpath and installed with `builder.use()`. `ReelSetBuilder` from `pixi-reels` installs every feature, so only a game trimming its bundle meets them.
 
 **`ReelSetBuilder`**. A fluent builder (chainable methods) that turns a pile of config into a `ReelSet`. It checks every required call at `.build()` time, so you cannot forget to wire a piece.
 
@@ -9999,7 +10014,7 @@ A: A `ReelSet` is a Container with normal `width`/`height`, so set `reelSet.x`/`
 
 #### Q: How do I scale the whole board to fit different screen sizes?
 URL: https://pixi-reels.schmooky.dev/faq/basics-011/
-A: Set `reelSet.scale` from the ratio of available space to `reelSet.width`/`height`, and recompute it on the renderer `resize` event. To lay the cells out again instead (a new cell size or gap for portrait), call `reelSet.resize({ symbolSize, gap })` at rest.
+A: Set `reelSet.scale` from the ratio of available space to `reelSet.width`/`height`, and recompute it on the renderer `resize` event. To lay the cells out again instead (a new cell size or gap for portrait), call `reelSet.resize({ symbolSize, gap })` at rest (on `pixi-reels/core`, after `.use(layout)` from `pixi-reels/layout`).
 
 #### Q: How do I change the symbols after the board is already built?
 URL: https://pixi-reels.schmooky.dev/faq/basics-012/

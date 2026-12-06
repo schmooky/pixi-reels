@@ -24,6 +24,8 @@ game can animate them.
 const { reelIndex, from, count } = reelSet.splitSymbol(reel, cell, ids, { height: 'grow' });
 ```
 
+On a set built from `pixi-reels/core`, `splitSymbol()`, `setColumn()` and `resetColumns()` need the `grow` feature: `import { grow } from 'pixi-reels/grow'` and `.use(grow)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it.
+
 The `height` option sets what happens to the reel when it gains cells:
 
 - `'grow'` is the default. The cells keep their size and the reel gets

@@ -31,7 +31,8 @@ Events: `anticipation:reel` `({ reelIndex, order, total })`, `anticipation:reelE
 ## Cascades and tumbles
 https://pixi-reels.schmooky.dev/mechanics/cascade/
 
-Needs `.tumble({ fall, dropIn })` on the builder.
+Needs `.tumble({ fall, dropIn })` on the builder (and `.use(cascade)` from `pixi-reels/cascade`
+when building from `pixi-reels/core`).
 
 ```ts
 reelSet.setDropOrder('ltr');                 // the first land reveals left to right

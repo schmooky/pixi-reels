@@ -158,7 +158,7 @@ builder.motionModel('drive', { accelFrames: 20, decelFrames: 34, jerkFrames: 260
 
 The limits are relative to the profile, in frames to reach the active profile's full speed. The presets run `spinSpeed` 30, 50 and 80, so one absolute px/frame^2 limit would make SuperTurbo start slower than Normal. The absolute `{ accel, decel, jerk }` form still works for a game with one profile; mixing the two throws.
 
-It is set at build time and off by default. The default `'tween'` model is unchanged. Landing and a skip press are instant, as they are under `'tween'`. If the drive cannot reach a segment's speed in time, it reports that on the notice channel.
+It is set at build time and off by default. On a set built from `pixi-reels/core` it needs the `drive` feature (`.use(drive)` from `pixi-reels/drive`), or `build()` throws. The default `'tween'` model is unchanged. Landing and a skip press are instant, as they are under `'tween'`. If the drive cannot reach a segment's speed in time, it reports that on the notice channel.
 
 <RecipeDemo code="anticipation-drive" height={440} />
 
