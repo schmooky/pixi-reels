@@ -1,6 +1,7 @@
 import { ReelSetBuilder as CoreReelSetBuilder } from './core/ReelSetBuilder.js';
 import type { ReelSetFeature } from './core/features.js';
 import { cascade } from './cascade/feature.js';
+import { curve } from './curve/feature.js';
 import { drive } from './drive/feature.js';
 import { grow } from './grow/feature.js';
 import { layout } from './layout/feature.js';
@@ -9,7 +10,7 @@ import { promote } from './promote/feature.js';
 import { swap } from './swap/feature.js';
 
 /** Every optional feature, in the order `ReelSetBuilder` installs them. */
-export const ALL_FEATURES: readonly ReelSetFeature[] = [cascade, drive, grow, layout, nudge, promote, swap];
+export const ALL_FEATURES: readonly ReelSetFeature[] = [cascade, curve, drive, grow, layout, nudge, promote, swap];
 
 /**
  * The builder `pixi-reels` exports: the core builder with every optional

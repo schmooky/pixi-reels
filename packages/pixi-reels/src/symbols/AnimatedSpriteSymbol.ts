@@ -2,7 +2,7 @@ import { AnimatedSprite, type Texture } from 'pixi.js';
 import type { ReelCellInset, ReelCellQuad } from '../config/types.js';
 import { ReelSymbol } from './ReelSymbol.js';
 import type { ClockState } from '../utils/ReelClock.js';
-import { PerspectiveCell, textureCellInset } from './PerspectiveCell.js';
+import { textureCellInset, type PerspectiveCell } from './PerspectiveCell.js';
 
 export interface AnimatedSpriteSymbolOptions {
   /** Map of symbolId → array of frame textures. */
@@ -22,7 +22,8 @@ export class AnimatedSpriteSymbol extends ReelSymbol {
   private _frames: Record<string, Texture[]>;
   private _animationSpeed: number;
   private _winResolve: (() => void) | null = null;
-  private _perspective: PerspectiveCell;
+  /** Built the first time this symbol lands on a curved reel. */
+  private _perspective: PerspectiveCell | null = null;
 
   constructor(options: AnimatedSpriteSymbolOptions) {
     super();
@@ -36,11 +37,10 @@ export class AnimatedSpriteSymbol extends ReelSymbol {
     this._animSprite.animationSpeed = this._animationSpeed;
     this._animSprite.loop = false;
     this.view.addChild(this._animSprite);
-    this._perspective = new PerspectiveCell(this.view, this._animSprite);
     // On a curved reel the mesh, not the sprite, is what draws. It has to be
     // handed each new frame or a playing win animation freezes on frame 0.
     this._animSprite.onFrameChange = () => {
-      this._perspective.syncTexture(this._animSprite.texture);
+      this._perspective?.syncTexture(this._animSprite.texture);
     };
   }
 
@@ -49,7 +49,10 @@ export class AnimatedSpriteSymbol extends ReelSymbol {
   }
 
   override applyCellQuad(quad: ReelCellQuad | null): void {
-    if (this._perspective.apply(quad, this._animSprite.texture)) {
+    if (quad && !this._perspective && this._perspectiveFactory) {
+      this._perspective = this._perspectiveFactory(this.view, this._animSprite);
+    }
+    if (this._perspective?.apply(quad, this._animSprite.texture)) {
       // The mesh's own corners carry the whole projection, so the view must
       // stay at identity. Anything else would apply the curve twice.
       this.view.scale.set(1, 1);
@@ -125,6 +128,6 @@ export class AnimatedSpriteSymbol extends ReelSymbol {
 
   protected override onDestroy(): void {
     this._animSprite.onFrameChange = undefined;
-    this._perspective.destroy();
+    this._perspective?.destroy();
   }
 }

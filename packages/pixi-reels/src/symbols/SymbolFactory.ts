@@ -3,6 +3,7 @@ import type { SymbolRegistry } from './SymbolRegistry.js';
 import { ObjectPool } from '../pool/ObjectPool.js';
 import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
 import type { ReelClock } from '../utils/ReelClock.js';
+import type { PerspectiveFactory } from './PerspectiveCell.js';
 
 /**
  * Creates and pools ReelSymbol instances.
@@ -21,6 +22,7 @@ export class SymbolFactory {
     gsap: Gsap = DEFAULT_GSAP,
     mainAxis: 'x' | 'y' = 'y',
     clock?: ReelClock,
+    perspective?: PerspectiveFactory,
   ) {
     this._capacityPerKey = maxPoolPerKey;
     this._pool = new ObjectPool<ReelSymbol>(
@@ -31,6 +33,7 @@ export class SymbolFactory {
         symbol.bindGsap(gsap);
         symbol.bindMainAxis(mainAxis);
         if (clock) symbol.bindClock(clock);
+        if (perspective) symbol.bindPerspective(perspective);
         return symbol;
       },
       (item: ReelSymbol) => item.reset(),

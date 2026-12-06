@@ -23,6 +23,10 @@ import type { PhaseFactory } from '../spin/phases/PhaseFactory.js';
 import type { TumbleConfig } from '../cascade/TumbleConfig.js';
 import type { Cell } from '../cascade/tumbleAlgorithm.js';
 import type { SymbolPosition } from '../config/types.js';
+import type { ReelAxis } from './ReelAxis.js';
+import type { ReelCurve, ReelCurveInput } from './ReelCurve.js';
+import type { ReelWarp } from './ReelWarp.js';
+import type { PerspectiveFactory } from '../symbols/PerspectiveCell.js';
 import type { ReelDriveConfig, ReelDriveState, ResolvedDriveConfig } from './ReelDrive.js';
 
 /**
@@ -65,6 +69,11 @@ export interface FeatureMethods {
   // swap, promote
   swapSymbols(set: ReelSet, swaps: ReadonlyArray<SymbolSwap>, opts?: SwapSymbolsOptions): Promise<void>;
   promote(set: ReelSet, positions: SymbolPosition[]): () => void;
+
+  // curve
+  createCurve(input: ReelCurveInput, axis: ReelAxis): ReelCurve;
+  createWarp(...args: ConstructorParameters<typeof ReelWarp>): ReelWarp;
+  createPerspective: PerspectiveFactory;
 
   // drive
   assertDrive(config: ReelDriveConfig): void;

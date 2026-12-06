@@ -12,8 +12,8 @@ import { Z_INDEX_BUDGET } from '../config/types.js';
 import { ReelMotion } from './ReelMotion.js';
 import type { ReelAxis } from './ReelAxis.js';
 import { VERTICAL_FORWARD } from './ReelAxis.js';
-import { ReelCurve, resolveCurveConfig, type ReelCurveInput } from './ReelCurve.js';
-import { ReelWarp } from './ReelWarp.js';
+import type { ReelCurve, ReelCurveInput } from './ReelCurve.js';
+import type { ReelWarp } from './ReelWarp.js';
 import { StopSequencer } from './StopSequencer.js';
 import { EventEmitter } from '../events/EventEmitter.js';
 import type { ReelEvents } from '../events/ReelEvents.js';
@@ -556,7 +556,9 @@ export class Reel implements Disposable {
       // position and offsets - everything from `getCellBounds` to the unmasked
       // lift still reads them - it is simply drawn off-screen from now on.
       const box = this._screenSize(this._extent, this._cellCross);
-      this._warp = new ReelWarp(
+      const createWarp = this._methods.createWarp;
+      if (!createWarp) throw missingFeature("curveMode('warp')", 'curve');
+      this._warp = createWarp(
         this.container,
         config.curveRenderer,
         this._curve,
@@ -2029,7 +2031,9 @@ export class Reel implements Disposable {
     visibleCells: number,
   ): ReelCurve | undefined {
     if (input === undefined) return undefined;
-    const curve = new ReelCurve(resolveCurveConfig(input), this._axis);
+    const createCurve = this._methods.createCurve;
+    if (!createCurve) throw missingFeature('reel.setCurve()', 'curve');
+    const curve = createCurve(input, this._axis);
     if (curve.isFlat) return undefined;
     curve.setGeometry(cellMain, this._cellCross, cellMain + this._mainGap, visibleCells);
     curve.setFocus(this._curveFocus);

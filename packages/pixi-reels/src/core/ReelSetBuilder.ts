@@ -1196,26 +1196,6 @@ export class ReelSetBuilder<Id extends string = string> {
       0,
     );
     const poolCapacity = this._poolCapacity ?? Math.max(20, totalStripCells);
-    const clock = new ReelClock(this._gsap);
-    const symbolFactory = new SymbolFactory(
-      this._symbolRegistry,
-      poolCapacity,
-      clock.gsap,
-      setAxis.mainProp,
-      clock,
-    );
-    const randomProvider = new RandomSymbolProvider(symbolsData, this._rng, {
-      bufferStart: this._bufferStart,
-    });
-    for (const { pool, scope } of this._symbolPools) {
-      randomProvider.set(pool, scope);
-    }
-    const frameBuilder = new FrameBuilder(randomProvider);
-
-    for (const mw of this._middlewares) {
-      frameBuilder.use(mw);
-    }
-
     // Features register their default phases (the cascade feature wires the
     // three tumble phases when `.tumble()` ran). The deferred `.phases(...)`
     // configurators run after this and can replace any of them, from anywhere
@@ -1229,6 +1209,31 @@ export class ReelSetBuilder<Id extends string = string> {
     if (this._drive) {
       if (!methods.assertDrive) throw missingFeature("motionModel('drive')", 'drive');
       methods.assertDrive(this._drive);
+    }
+
+    if ((this._curve !== undefined || this._curvePerReel !== undefined) && !methods.createCurve) {
+      throw missingFeature('curve()', 'curve');
+    }
+
+    const clock = new ReelClock(this._gsap);
+    const symbolFactory = new SymbolFactory(
+      this._symbolRegistry,
+      poolCapacity,
+      clock.gsap,
+      setAxis.mainProp,
+      clock,
+      methods.createPerspective,
+    );
+    const randomProvider = new RandomSymbolProvider(symbolsData, this._rng, {
+      bufferStart: this._bufferStart,
+    });
+    for (const { pool, scope } of this._symbolPools) {
+      randomProvider.set(pool, scope);
+    }
+    const frameBuilder = new FrameBuilder(randomProvider);
+
+    for (const mw of this._middlewares) {
+      frameBuilder.use(mw);
     }
 
     // MultiWays: wire AdjustPhase. Stay out of non-MultiWays chains entirely

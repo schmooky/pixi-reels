@@ -1,4 +1,5 @@
 import { Container } from 'pixi.js';
+import type { PerspectiveFactory } from './PerspectiveCell.js';
 import type { Disposable } from '../utils/Disposable.js';
 import type { ReelCellInset, ReelCellQuad, ReelLandingContext } from '../config/types.js';
 import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
@@ -99,6 +100,18 @@ export abstract class ReelSymbol implements Disposable {
    */
   protected get clockState(): ClockState {
     return this._clock?.state ?? RUNNING;
+  }
+
+  /**
+   * @internal. Builds the perspective mesh a texture symbol draws through on
+   * a curved reel. Bound by `SymbolFactory` when the set has the `curve`
+   * feature; `null` otherwise, and then no quad ever arrives.
+   */
+  _perspectiveFactory: PerspectiveFactory | null = null;
+
+  /** @internal. Called by `SymbolFactory` when the set has the `curve` feature. */
+  bindPerspective(factory: PerspectiveFactory): void {
+    this._perspectiveFactory = factory;
   }
 
   /** @internal. Called by `SymbolFactory` when the symbol is created. */

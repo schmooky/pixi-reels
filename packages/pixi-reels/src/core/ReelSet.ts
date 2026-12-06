@@ -53,7 +53,7 @@ import { V1_OPTION_KEYS, assertNoV1Keys } from '../config/v1Renames.js';
 import type { Cell } from '../cascade/tumbleAlgorithm.js';
 import { noticeError, noticeWarn } from '../utils/notify.js';
 import type { ReelClock } from '../utils/ReelClock.js';
-import { requireMethod } from './features.js';
+import { missingFeature, requireMethod } from './features.js';
 import type { FeatureMethods } from './features.js';
 
 /**
@@ -2472,6 +2472,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * reelSet.setCurve([0.2, 0.35, 0.5, 0.35, 0.2]);
    */
   setCurve(curve: ReelCurveInput | ReelCurveInput[]): void {
+    if (!this._methods.createCurve) throw missingFeature('reelSet.setCurve()', 'curve');
     if (Array.isArray(curve) && curve.length !== this._reels.length) {
       throw new Error(
         `setCurve(): per-reel array length (${curve.length}) must equal the reel count (${this._reels.length}).`,

@@ -3,7 +3,7 @@ import type { gsap } from 'gsap';
 
 import type { ReelCellInset, ReelCellQuad } from '../config/types.js';
 import { ReelSymbol } from './ReelSymbol.js';
-import { PerspectiveCell, textureCellInset } from './PerspectiveCell.js';
+import { textureCellInset, type PerspectiveCell } from './PerspectiveCell.js';
 
 export interface SpriteSymbolOptions {
   /** Map of symbolId → Texture. */
@@ -26,7 +26,8 @@ export class SpriteSymbol extends ReelSymbol {
   private _winTween: gsap.core.Tween | null = null;
   /** Settles the `playWin()` promise of the tween in flight. */
   private _winResolve: (() => void) | null = null;
-  private _perspective: PerspectiveCell;
+  /** Built the first time this symbol lands on a curved reel. */
+  private _perspective: PerspectiveCell | null = null;
   /**
    * The scale `resize()` fitted the sprite to its cell with: the sprite's rest
    * pose, which a win pulses around and `stopAnimation()` returns to.
@@ -40,7 +41,6 @@ export class SpriteSymbol extends ReelSymbol {
     this._sprite = new Sprite();
     this._sprite.anchor.set(anchor.x, anchor.y);
     this.view.addChild(this._sprite);
-    this._perspective = new PerspectiveCell(this.view, this._sprite);
   }
 
   protected onActivate(symbolId: string): void {
@@ -49,14 +49,14 @@ export class SpriteSymbol extends ReelSymbol {
       this._sprite.texture = texture;
       // The pool hands this instance a new identity without re-projecting, so
       // the mesh has to be told about the swap or it keeps drawing the old one.
-      this._perspective.syncTexture(texture);
+      this._perspective?.syncTexture(texture);
     }
   }
 
   protected onDeactivate(): void {
     this._killWinTween();
     this._sprite.scale.set(1, 1);
-    this._perspective.resetTransform();
+    this._perspective?.resetTransform();
   }
 
   override get cellInset(): ReelCellInset | null {
@@ -64,7 +64,10 @@ export class SpriteSymbol extends ReelSymbol {
   }
 
   override applyCellQuad(quad: ReelCellQuad | null): void {
-    if (this._perspective.apply(quad, this._sprite.texture)) {
+    if (quad && !this._perspective && this._perspectiveFactory) {
+      this._perspective = this._perspectiveFactory(this.view, this._sprite);
+    }
+    if (this._perspective?.apply(quad, this._sprite.texture)) {
       // The mesh's own corners carry the whole projection, so the view must
       // stay at identity. Anything else would apply the curve twice.
       this.view.scale.set(1, 1);
@@ -80,7 +83,7 @@ export class SpriteSymbol extends ReelSymbol {
     this._killWinTween();
     // Pulse whichever object is actually on screen. The mesh is pivoted on the
     // quad's centre, so it swells in place the same way the sprite does.
-    const target = this._perspective.isActive ? this._perspective.mesh : this._sprite;
+    const target = this._perspective?.isActive ? this._perspective.mesh : this._sprite;
     if (!target) return;
     // Pulse around the rest pose, and start from it, so a win that cuts an
     // earlier one short does not settle on that one's mid-pulse scale. The
@@ -109,7 +112,7 @@ export class SpriteSymbol extends ReelSymbol {
   stopAnimation(): void {
     this._killWinTween();
     this._sprite.scale.set(this._fitScale.x, this._fitScale.y);
-    this._perspective.resetTransform();
+    this._perspective?.resetTransform();
   }
 
   resize(width: number, height: number): void {
@@ -120,7 +123,7 @@ export class SpriteSymbol extends ReelSymbol {
 
   protected override onDestroy(): void {
     this._killWinTween();
-    this._perspective.destroy();
+    this._perspective?.destroy();
   }
 
   /** Kill the win tween in flight and settle its promise, so no `await playWin()` hangs on a stopped win. */
