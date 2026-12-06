@@ -736,6 +736,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
       },
       this._clock,
     );
+    this._spinController._methods = this._methods;
     this._spinController.defaultSkipMode = params.skipMode;
     this._spinController.tumbleHandover = params.tumbleHandover ?? 'board';
 

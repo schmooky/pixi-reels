@@ -41,6 +41,7 @@ import { DEFAULT_GSAP } from '../utils/gsap.js';
 import { coordinateBigSymbols } from './bigSymbolBlocks.js';
 import { noticeError, noticeWarn, noticeWarnOnce } from '../utils/notify.js';
 import type { ColumnTarget } from '../frame/ColumnTarget.js';
+import { missingFeature, requireMethod, type FeatureMethods } from '../core/features.js';
 
 
 /**
@@ -189,7 +190,8 @@ interface ResolvedSkip {
 /** The context the engine's own slams hand to phases: abort, timeout, error recovery, `slamStop()`. */
 const SLAM_CTX: SkipContext = { mode: 'slam' };
 
-function skipInfo(reels: number[], partial: boolean, ctx: SkipContext): SkipInfo {
+/** @internal What `skip:requested` / `skip:completed` carry. */
+export function skipInfo(reels: number[], partial: boolean, ctx: SkipContext): SkipInfo {
   return { reels, partial, ...skipContextOf(ctx) };
 }
 
@@ -204,6 +206,8 @@ export class SpinController implements Disposable {
   private _defaultSpinMode: 'standard' | 'cascade';
   /** @internal */ _currentSpinMode: 'standard' | 'cascade' = 'standard';
   private _hooks: SpinControllerHooks;
+  /** @internal The installed features' methods, which `ReelSet` hands over. */
+  _methods: Partial<FeatureMethods> = {};
 
   /** @internal */ _isSpinning = false;
   /** @internal */ _spinStartTime = 0;
@@ -294,10 +298,12 @@ export class SpinController implements Disposable {
    * Reel groups, or `null` when every reel is on its own. See
    * {@link setReelGroups}. Like `_stopDelayOverride` this PERSISTS across
    * spins: a group layout describes the board, not one round.
+   *
+   * @internal
    */
-  private _reelGroups: number[][] | null = null;
-  /** Reel index -> its group's position. Derived from `_reelGroups`. */
-  private _groupOfReel: number[] = [];
+  _reelGroups: number[][] | null = null;
+  /** @internal Reel index -> its group's position. Derived from `_reelGroups`. */
+  _groupOfReel: number[] = [];
   /** @internal */ _activePhases: Map<number, ReelPhase<any>> = new Map();
   /** @internal */ _landedReels = new Set<number>();
   /**
@@ -871,6 +877,7 @@ export class SpinController implements Disposable {
     // the raw boolean silently produced `'always'` behaviour: protection that
     // could never be spent and a tease no press could ever end.
     const protect = opts.protect ?? false;
+    if (protect && !this._methods.nextSlamGroup) throw missingFeature('setAnticipation(reels, { protect })', 'skip');
     this._anticipationProtect = protect === true ? 'once' : protect;
     this._protectSpent = false;
     this._teasingReels.clear();
@@ -917,60 +924,7 @@ export class SpinController implements Disposable {
    * reelSet.setAnticipation([2, 3], { stagger: 400, protect: 'stepwise' });
    */
   setReelGroups(groups: number[][] | null): void {
-    // A reel that has already passed the barrier cannot un-pass it, so a layout
-    // changed part-way through a round would only partly apply - and silently,
-    // since the reels still waiting would honour it perfectly. Setting groups
-    // BEFORE `setResult()` is the supported window (see the doc above) and is
-    // where the per-round case lives; this is only the incoherent one.
-    if (this._isSpinning && this._landedReels.size > 0) {
-      throw new Error(
-        'setReelGroups(): the group layout cannot change once reels have started landing ' +
-          `(reel${this._landedReels.size > 1 ? 's' : ''} ${[...this._landedReels]
-            .sort((a, b) => a - b)
-            .join(', ')} already down this round). Set groups before setResult(), which is ` +
-          'where the barrier is read.',
-      );
-    }
-    if (groups === null) {
-      this._reelGroups = null;
-      this._groupOfReel = [];
-      return;
-    }
-    if (!Array.isArray(groups) || groups.length === 0) {
-      throw new Error('setReelGroups(): expected a non-empty array of groups, or null to clear.');
-    }
-    const owner = new Array<number>(this._reels.length).fill(-1);
-    groups.forEach((group, g) => {
-      if (!Array.isArray(group) || group.length === 0) {
-        throw new Error(`setReelGroups(): group ${g} is empty. Every group needs at least one reel.`);
-      }
-      for (const i of group) {
-        if (!Number.isInteger(i) || i < 0 || i >= this._reels.length) {
-          throw new Error(
-            `setReelGroups(): group ${g} names reel ${String(i)}, which is not a reel index ` +
-              `(0..${this._reels.length - 1}).`,
-          );
-        }
-        if (owner[i] !== -1) {
-          throw new Error(
-            `setReelGroups(): reel ${i} appears in group ${owner[i]} and group ${g}. ` +
-              'A reel belongs to exactly one group.',
-          );
-        }
-        owner[i] = g;
-      }
-    });
-    const missing = owner.map((g, i) => (g === -1 ? i : -1)).filter((i) => i !== -1);
-    if (missing.length > 0) {
-      // Silently dropping the unlisted reels into a trailing group would make
-      // the barrier depend on something the caller never wrote down.
-      throw new Error(
-        `setReelGroups(): reel${missing.length > 1 ? 's' : ''} ${missing.join(', ')} ` +
-          'not in any group. List every reel, or pass null to clear.',
-      );
-    }
-    this._reelGroups = groups.map((g) => [...g]);
-    this._groupOfReel = owner;
+    return requireMethod(this._methods, 'setReelGroups', 'skip', 'reelSet')(this, groups);
   }
 
   /** The reel groups in force, or `null`. Copy; mutating it changes nothing. */
@@ -996,34 +950,9 @@ export class SpinController implements Disposable {
     }
   }
 
-  /** This reel's group position, or `-1` when no groups are configured. */
-  private _groupIndexOf(reelIndex: number): number {
+  /** @internal This reel's group position, or `-1` when no groups are configured. */
+  _groupIndexOf(reelIndex: number): number {
     return this._reelGroups ? (this._groupOfReel[reelIndex] ?? -1) : -1;
-  }
-
-  /**
-   * Hold a reel at full speed until every earlier group has landed.
-   *
-   * Returns `false` if the round moved on during the wait (a slam, or a new
-   * spin), exactly like `_awaitAnticipationOffset`.
-   */
-  private async _awaitGroupTurn(reelIndex: number, generation: number): Promise<boolean> {
-    const group = this._groupIndexOf(reelIndex);
-    if (group <= 0) return true;
-
-    const waits: Array<Promise<void>> = [];
-    for (let i = 0; i < this._reels.length; i++) {
-      if (this._groupIndexOf(i) >= group) continue;
-      // A reel that already landed, or that is held out of this spin entirely,
-      // is not something to wait for - and its deferred may already be spent.
-      if (this._landedReels.has(i) || this._heldReels.has(i)) continue;
-      const landed = this._reelLandedPromises.get(i);
-      if (landed) waits.push(landed);
-    }
-    if (waits.length === 0) return true;
-
-    await Promise.all(waits);
-    return !this._isStale(reelIndex, generation);
   }
 
   /** Is there a group still waiting for a press after the one just released? */
@@ -1036,29 +965,13 @@ export class SpinController implements Disposable {
   }
 
   /**
-   * The next group a press should land, walking the configured groups in
-   * order. `null` once every reel is down, which makes the press a plain slam.
-   *
-   * Within a group the unprotected reels come down first, so the board reads
-   * before the tease is touched; then `'stepwise'` releases the teasing ones
-   * one press at a time in TEASE order, and `'once'` / `'always'` hold them
-   * (an empty group is a no-op press, by design).
+   * Hold a reel at full speed until every earlier group has landed (the skip
+   * feature). `true` at once without groups. Returns `false` if the round
+   * moved on during the wait (a slam, or a new spin).
    */
-  private _nextReelGroupRelease(
-    teasing: Set<number>,
-    released: (reelIndex: number) => boolean,
-  ): number[] | null {
-    for (const group of this._reelGroups ?? []) {
-      const pending = group.filter((i) => !released(i));
-      if (pending.length === 0) continue;
-
-      const free = pending.filter((i) => !teasing.has(i));
-      if (free.length > 0) return free;
-      if (this._anticipationProtect !== 'stepwise') return [];
-      const next = this._anticipationReels.find((i) => pending.includes(i));
-      return next === undefined ? [] : [next];
-    }
-    return null;
+  private async _awaitGroupTurn(reelIndex: number, generation: number): Promise<boolean> {
+    // Groups exist only through the skip feature's `setReelGroups()`.
+    return this._reelGroups ? this._methods.awaitGroupTurn!(this, reelIndex, generation) : true;
   }
 
   /**
@@ -1150,6 +1063,7 @@ export class SpinController implements Disposable {
   /** Decide the mode and look the profile up; an unknown profile name throws at the call site. */
   private _resolveSkip(options?: SkipOptions): ResolvedSkip {
     const mode = options?.mode ?? this.defaultSkipMode;
+    if (mode === 'quicken' && !this._methods.quicken) throw missingFeature("skip mode 'quicken'", 'skip');
     let speed: SpeedProfile | null = null;
     if (options?.speed !== undefined) {
       const profile = this._speedManager.getProfile(options.speed);
@@ -1256,7 +1170,8 @@ export class SpinController implements Disposable {
       ? (i: number): boolean => this._isReleased(i) || this._quickenedReels.has(i)
       : this._isReleased;
     const free = (targets?: readonly number[]): void => {
-      if (quicken) this._quicken(targets, ctx);
+      // `_resolveSkip` refused a quicken press without the skip feature.
+      if (quicken) this._methods.quicken!(this, targets, ctx);
       else this._slam(targets, ctx);
     };
 
@@ -1320,41 +1235,13 @@ export class SpinController implements Disposable {
   }
 
   /**
-   * The reels the NEXT press should land, or `null` when no tease protection
-   * is in force and the press is a plain full slam.
-   *
-   * Groups come out in the order a player walks through them:
-   *
-   *   1. everything outside the tease. the trigger symbols and any filler
-   *      reel, landed together so the board reads at a glance,
-   *   2. under `'stepwise'`, one tease reel per press after that, in tease
-   *      order, so the tension steps forward instead of ending at once.
-   *
-   * `'once'` and `'always'` stop after group 1: `'once'` spends its
-   * protection there and the next press is a plain full slam, `'always'`
-   * returns an empty group forever (a no-op press, by design).
+   * The reels the NEXT press should land, or `null` for a plain full slam:
+   * always `null` without reel groups and tease protection, which only the
+   * skip feature sets.
    */
-  private _nextSlamGroup(released: (reelIndex: number) => boolean = this._isReleased): number[] | null {
-    const teasing = this._protectedTeaseReels(released);
-    // Configured groups replace the implicit "tease vs everything else" split:
-    // the caller has said what belongs together, so a press walks THAT order.
-    if (this._reelGroups) return this._nextReelGroupRelease(teasing, released);
-    if (teasing.size === 0) return null;
-
-    const rest: number[] = [];
-    for (let i = 0; i < this._reels.length; i++) {
-      if (teasing.has(i) || released(i)) continue;
-      rest.push(i);
-    }
-    if (rest.length > 0) return rest;
-
-    // Nothing left outside the tease. Only `'stepwise'` reaches into it.
-    if (this._anticipationProtect !== 'stepwise') return rest;
-
-    // Tease ORDER, not reel index: `setAnticipation([4, 2, 3])` releases 4
-    // first, matching the order the teases were staged in.
-    const next = this._anticipationReels.find((i) => teasing.has(i));
-    return next === undefined ? rest : [next];
+  private _nextSlamGroup(released: (reelIndex: number) => boolean): number[] | null {
+    if (!this._reelGroups && this._anticipationProtect === false) return null;
+    return this._methods.nextSlamGroup!(this, released);
   }
 
   /** Is any anticipation reel still un-landed, protected or not? */
@@ -1392,98 +1279,14 @@ export class SpinController implements Disposable {
   }
 
   /**
-   * The reels a skip press must NOT land right now, per the active
-   * {@link AnticipationProtect} mode. Empty (no protection in force) when:
-   *
-   *   - no `protect` was passed to `setAnticipation`,
-   *   - `'once'` protection was already spent by an earlier press
-   *     (`'stepwise'` and `'always'` are not spendable),
-   *   - the effective tease hold is `0` ms, so no tease would play anyway
-   *     (Turbo / SuperTurbo without a `duration` override). Protecting a
-   *     tease that never happens would stall the reels for nothing AND
-   *     reintroduce the response-time tell it exists to remove,
-   *   - every anticipation reel has already landed.
-   */
-  private _protectedTeaseReels(released: (reelIndex: number) => boolean): Set<number> {
-    const out = new Set<number>();
-    if (this._anticipationProtect === false) return out;
-    if (this._anticipationProtect === 'once' && this._protectSpent) return out;
-
-    // The profile THIS spin captured, not whatever is active now. `spin()`
-    // hands one `SpeedProfile` instance to every phase for the whole round, so
-    // reading the live one let a mid-spin `setSpeed('turbo')` declare
-    // protection inert while the tease actually on screen was still running on
-    // the old `anticipationDelay` - and the next press would end a tease the
-    // player could see playing.
-    // A live `setSpeed` does not move it either: teases keep the profile the
-    // round started on (`_startReel` decides them from it), so protection must
-    // read the same one.
-    const speed = this._roundSpeed ?? this._speedManager.active;
-    const hold = this._anticipationDuration ?? speed.anticipationDelay;
-    if (hold <= 0) return out;
-
-    for (const i of this._anticipationReels) {
-      if (released(i)) continue;
-      out.add(i);
-    }
-    return out;
-  }
-
-  /**
    * Is this reel out of the release walk's way: landed, or held out of the
    * spin entirely? What a slam press treats as "already down"; a quicken press
    * adds the reels it has already quickened. Bound, so it can be the default.
-   */
-  private readonly _isReleased = (reelIndex: number): boolean =>
-    this._landedReels.has(reelIndex) || this._heldReels.has(reelIndex);
-
-  /**
-   * The quicken path: mark the target reels, hand each active phase the
-   * press, and let the chains carry the rest. Nothing is placed and nothing
-   * is marked landed here; every quickened reel still lands through
-   * `spin:reelLanding` / `spin:reelLanded` when its stop settles, and the
-   * press's `skip:completed` fires as the last of them does.
    *
-   * With no argument it quickens every reel that is neither released nor
-   * already quickened. A press with nothing left to quicken emits nothing.
+   * @internal
    */
-  private _quicken(reels: readonly number[] | undefined, ctx: SkipContext): void {
-    const targets: number[] = [];
-    const candidates = reels ?? this._reels.map((_, i) => i);
-    for (const i of candidates) {
-      if (!Number.isInteger(i) || i < 0 || i >= this._reels.length) continue;
-      if (this._isReleased(i) || this._quickenedReels.has(i)) continue;
-      targets.push(i);
-    }
-    if (targets.length === 0) return;
-
-    // Reels this press left alone: not released, not already on their way.
-    let unfreed = 0;
-    for (let i = 0; i < this._reels.length; i++) {
-      if (!this._isReleased(i) && !this._quickenedReels.has(i)) unfreed++;
-    }
-    const partial = targets.length < unfreed;
-
-    this._wasSkipped = true;
-    this._skipMode = 'quicken';
-    this._skipCtx = skipContextOf(ctx);
-    for (const i of targets) {
-      this._quickenedReels.add(i);
-      this._quickenCtx.set(i, ctx);
-      // `speedNormalized` and profile-relative drive bounds follow the
-      // profile the reel now lands on, as they would after `setSpeed()`.
-      if (ctx.speed) this._reels[i].referenceSpeed = ctx.speed.spinSpeed;
-    }
-    this._quickenBatches.push({ pending: new Set(targets), reels: [...targets], partial, ctx });
-    this._events.emit('skip:requested', skipInfo([...targets], partial, ctx));
-
-    for (const i of targets) {
-      // The active phase advances itself where it can (a tease ends, a stop
-      // delay is cut). A phase that cannot be quickened keeps running, and the
-      // chain applies the rest at its next decision point.
-      this._activePhases.get(i)?.skip(ctx);
-    }
-  }
+  readonly _isReleased = (reelIndex: number): boolean =>
+    this._landedReels.has(reelIndex) || this._heldReels.has(reelIndex);
 
   /**
    * Hard slam-stop. Lands un-landed reels immediately regardless of stage,

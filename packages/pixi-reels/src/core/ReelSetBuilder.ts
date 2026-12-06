@@ -1216,6 +1216,7 @@ export class ReelSetBuilder<Id extends string = string> {
     }
 
     if (isMultiWays && !methods.setShape) throw missingFeature('multiways()', 'multiways');
+    if (this._skipMode === 'quicken' && !methods.quicken) throw missingFeature("skipMode('quicken')", 'skip');
     if ((this._curve !== undefined || this._curvePerReel !== undefined) && !methods.createCurve) {
       throw missingFeature('curve()', 'curve');
     }

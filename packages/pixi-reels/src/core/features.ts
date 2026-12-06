@@ -22,7 +22,8 @@ import type { ColumnTarget } from '../frame/ColumnTarget.js';
 import type { PhaseFactory } from '../spin/phases/PhaseFactory.js';
 import type { TumbleConfig } from '../cascade/TumbleConfig.js';
 import type { Cell } from '../cascade/tumbleAlgorithm.js';
-import type { MultiWaysConfig, SymbolPosition } from '../config/types.js';
+import type { MultiWaysConfig, SkipContext, SymbolPosition } from '../config/types.js';
+import type { SpinController } from '../spin/SpinController.js';
 import type { ReelAxis } from './ReelAxis.js';
 import type { ReelCurve, ReelCurveInput } from './ReelCurve.js';
 import type { ReelWarp } from './ReelWarp.js';
@@ -84,6 +85,12 @@ export interface FeatureMethods {
   pinOverlayTweens(set: ReelSet, reelIndex: number, targetCellMain: number): PinOverlayTween[];
   pinsSpinStart(set: ReelSet): void;
   pinsLanded(set: ReelSet): void;
+
+  // skip
+  setReelGroups(sc: SpinController, groups: number[][] | null): void;
+  awaitGroupTurn(sc: SpinController, reelIndex: number, generation: number): Promise<boolean>;
+  nextSlamGroup(sc: SpinController, released: (reelIndex: number) => boolean): number[] | null;
+  quicken(sc: SpinController, reels: readonly number[] | undefined, ctx: SkipContext): void;
 
   // swap, promote
   swapSymbols(set: ReelSet, swaps: ReadonlyArray<SymbolSwap>, opts?: SwapSymbolsOptions): Promise<void>;
