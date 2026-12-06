@@ -170,8 +170,8 @@ Measured on the production build (ADR 026):
 | Consumer | Minified | Gzipped |
 |---|---|---|
 | `pixi-reels`: `ReelSetBuilder` + `SpriteSymbol` | 181.5 KB | 52.5 KB |
-| `pixi-reels/core`: the same | 124.7 KB | 35.3 KB |
-| everything `pixi-reels` exports | 241.2 KB | 70.4 KB |
+| `pixi-reels/core`: the same | 124.8 KB | 35.4 KB |
+| everything `pixi-reels` exports | 241.3 KB | 70.4 KB |
 
 The size check also measures the core plus each feature.
 
@@ -187,8 +187,8 @@ What stayed in core, and why:
 
 - A line slot on `pixi-reels/core` was estimated at about 118 KB minified
   with every low and medium row moved; with the eleven moved in 5.2 it is
-  136.8 KB on the development build (39.6 KB gzipped) and 124.7 KB on the
-  production build (35.3 KB). Imports from `pixi-reels` do not change, so
+  136.8 KB on the development build (39.6 KB gzipped) and 124.8 KB on the
+  production build (35.4 KB). Imports from `pixi-reels` do not change, so
   this ships as a minor.
 - Each feature is a separate refactor of the three largest classes. The
   plan was one PR each; 5.2 moved eleven in one PR. The order was:
@@ -209,7 +209,7 @@ What stayed in core, and why:
 
 [ADR 026](./026-production-build.md): the package ships a production build
 with short error codes, which takes the core line slot from 39.6 KB to
-35.3 KB gzipped, close to the 33-35 KB estimated here.
+35.4 KB gzipped, close to the 33-35 KB estimated here.
 
 ## Alternatives considered
 

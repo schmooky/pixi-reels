@@ -57,7 +57,7 @@ same types, from the development build's `.d.ts`.
 
 ## Consequences
 
-- A line slot on `pixi-reels/core` goes from 39.6 KB to 35.3 KB gzipped, and
+- A line slot on `pixi-reels/core` goes from 39.6 KB to 35.4 KB gzipped, and
   `pixi-reels` from 59.5 KB to 52.5 KB. The size check now measures the
   production build, since that is what a game ships.
 - A production error is a code. To read it, reproduce on the development
