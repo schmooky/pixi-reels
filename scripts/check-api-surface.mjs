@@ -36,7 +36,8 @@ const ENTRIES = [
   'src/index.ts', 'src/spine/index.ts', 'src/testing/index.ts', 'src/debug/index.ts',
   // ADR 025: the featureless core and one entry per optional feature.
   'src/core/index.ts', 'src/cascade/index.ts', 'src/drive/index.ts', 'src/grow/index.ts',
-  'src/layout/index.ts', 'src/nudge/index.ts',
+  'src/layout/index.ts', 'src/nudge/index.ts', 'src/curve/index.ts', 'src/multiways/index.ts',
+  'src/pins/index.ts', 'src/promote/index.ts', 'src/skip/index.ts', 'src/swap/index.ts',
 ];
 const program = ts.createProgram(ENTRIES.map(e => `${ROOT}/${e}`), {
   target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext,

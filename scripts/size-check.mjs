@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// Bundles real consumers of the built dist/ with esbuild and compares their
-// gzipped size against ci/size-baseline.json.
+// Bundles real consumers of the built production build (dist/prod, what a
+// bundler in production mode resolves through the `production` export
+// condition, ADR 026) with esbuild and compares their gzipped size against
+// ci/size-baseline.json.
 //
 // Usage:
 //   node scripts/size-check.mjs                # report only
@@ -27,13 +29,13 @@ import { fileURLToPath } from 'node:url';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(here, '..');
 const pkgDir = path.join(repoRoot, 'packages/pixi-reels');
-const dist = path.join(pkgDir, 'dist');
+const dist = path.join(pkgDir, 'dist/prod');
 
 const fromPkg = createRequire(path.join(pkgDir, 'package.json'));
 const esbuild = createRequire(fromPkg.resolve('vite'))('esbuild');
 
 // Every feature entry. Keep in step with the `exports` map.
-const FEATURES = ['cascade', 'drive', 'grow', 'layout', 'nudge'];
+const FEATURES = ['cascade', 'curve', 'drive', 'grow', 'layout', 'multiways', 'nudge', 'pins', 'promote', 'skip', 'swap'];
 
 const lineSlot = (entry) =>
   `import { ReelSetBuilder, SpriteSymbol } from '${path.join(dist, entry)}';\n` +
@@ -85,7 +87,7 @@ function loadBaseline() {
 }
 
 if (!fs.existsSync(path.join(dist, 'core.js'))) {
-  console.error('size-check: packages/pixi-reels/dist is missing or stale. Run `pnpm build` first.');
+  console.error('size-check: packages/pixi-reels/dist/prod is missing or stale. Run `pnpm build` first.');
   process.exit(1);
 }
 
@@ -93,7 +95,7 @@ const baseline = loadBaseline();
 const next = {};
 let failed = false;
 
-console.log('\nBundle size report (minified, gzipped; pixi.js, gsap, pixi-marrow, pixi-silk external)');
+console.log('\nBundle size report (production build, minified, gzipped; pixi.js, gsap, pixi-marrow, pixi-silk external)');
 console.log('------------------');
 for (const [name, contents] of Object.entries(CONSUMERS)) {
   const m = await measure(contents);
