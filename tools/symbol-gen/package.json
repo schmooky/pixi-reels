@@ -8,7 +8,7 @@
     "clean": "rm -rf out/*"
   },
   "dependencies": {
-    "maxrects-packer": "^2.7.3",
+    "maxrects-packer": "^3.0.0",
     "skia-canvas": "^3.0.8"
   },
   "devDependencies": {
