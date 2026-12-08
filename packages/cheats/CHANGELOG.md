@@ -1,5 +1,13 @@
 # @pixi-reels/cheats
 
+## 0.0.17
+
+### Patch Changes
+
+- Updated dependencies [[`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`de67fd1`](https://github.com/schmooky/pixi-reels/commit/de67fd14fda9f110fddbe5e9f91df34eb25e57fe), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa), [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa)]:
+  - pixi-reels@6.0.0
+  - @pixi-reels/kit@0.2.2
+
 ## 0.0.16
 
 ### Patch Changes

@@ -1,5 +1,69 @@
 # pixi-reels
 
+## 6.0.0
+
+### Major Changes
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Change: a listener that throws no longer breaks the engine. `EventEmitter` catches it, runs the remaining listeners, and reports it: as `listener:error` on `reelSet.events` (with `reelIndex` for a `reel.events` listener), or logged with code `listener-threw` when nothing listens. `emitter.setErrorHandler(fn)` routes errors for any emitter. A `spin:start` listener that throws no longer rejects the spin. See [Migrating to 6.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-6-0/).
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: `setResult()` throws on the wrong number of columns, on a column whose visible length does not fit its reel, on more `data` entries than visible cells, and when no spin is in flight. A result that arrives after an aborted round warns (`late-result`) and is dropped instead of throwing from a stale server callback. See [Migrating to 6.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-6-0/).
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Change: every spin now has a watchdog. `ReelSetBuilder.spinTimeout(ms)` sets it (default 30 000 clock ms; `null` turns it off) and `SpinOptions.timeoutMs` overrides it per spin (`0` for none). A spin with no `setResult()` within it is voided and rejects with a `TimeoutError` instead of spinning forever. See [Migrating to 6.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-6-0/).
+
+### Minor Changes
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: `ColumnTarget.data`, one value per visible cell (a multiplier, a coin value, a mystery reveal). It lands with the result on `symbol.data`; a symbol class draws it in `onDataChange(data)`. `getTargets()` returns it, `initialFrame()` accepts it, and it is cleared when the symbol returns to the pool.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: sound cues know what landed. The `reelStop` context carries the reel's `symbols`, a new `symbolLand: { [id]: cue }` table plays once per reel for each listed id that landed, and the board `cellLanded` / `coinLocked` contexts carry `symbolId`.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: `pixi-reels/core` and eleven feature entries, `pixi-reels/skip`, `/pins`, `/cascade`, `/multiways`, `/grow`, `/layout`, `/nudge`, `/drive`, `/curve`, `/swap` and `/promote` (ADR 025). `pixi-reels/core` exports everything `pixi-reels` does, but its `ReelSetBuilder` installs no optional mechanic; add the ones a game calls with the new `builder.use(...features)`:
+  
+  ```ts
+  import { ReelSetBuilder } from 'pixi-reels/core';
+  import { skip } from 'pixi-reels/skip';
+  import { pins } from 'pixi-reels/pins';
+  
+  const reelSet = new ReelSetBuilder().use(skip, pins) /* ... */.build();
+  ```
+  
+  A line slot built this way bundles to about 35 KB gzipped instead of 53 KB (production build). Nothing changes for imports from `pixi-reels`: its builder installs every feature, and both entries build the same `ReelSet` class. On a set built without a feature, that feature's methods throw an error naming the import to add:
+  
+  - `skip`: `setReelGroups()`, `'quicken'` presses, `setAnticipation(reels, { protect })`. Most games want it; a plain skip press, `skipSpin()` and `slamStop()` work without it.
+  - `pins`: `pin()`, `unpin()`, `movePin()`, `refreshPinOverlaysForReel()`. Reading `pins` and `getPin()` works without it.
+  - `cascade`: `refill()`, `runCascade()`, `destroySymbols()`.
+  - `multiways`: `setShape()`.
+  - `grow`: `addReels()`, `addRows()`, `setColumn()`, `splitSymbol()`, `expand()` and the rest of growth.
+  - `layout`: `resize()`, `restore()`.
+  - `nudge`: `reelSet.nudge()`, `reel.nudge()`.
+  - `curve`: `setCurve()`.
+  - `swap`: `swapSymbols()`. `promote`: `promote()`.
+  
+  Builder options whose feature is missing throw at `build()`: `.tumble()`, `.multiways()`, `.curve()` / `.curvePerReel()`, `motionModel('drive')` and `skipMode('quicken')`.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: a production build with short error codes (ADR 026). Bundlers that set the `production` export condition (Vite and webpack in production mode) now get `dist/prod`, the same code with the message text taken out: an error reads `pixi-reels E1a2b3c [values]`, a console notice keeps its code and drops its text, and the v1 rename guards are gone. Every check still runs. A line slot is about 4 KB gzipped smaller. Development keeps every message, and `pixi-reels/messages.json` maps each code to its message. esbuild and Rollup get the production build once `production` is added to their conditions. Code that reads `error.message` or a notice's `message` at runtime sees the code, or an empty string, in a production bundle.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: one clock per reel set. `reelSet.pause()`, `resume()`, `isPaused` and `timeScale` freeze or scale everything the set runs: the ticker delta, its GSAP tweens, stop delays, gravity holds, win-cycle waits, and Spine and animated-sprite symbols. `reelSet.clock` exposes the clocked `gsap` and a pause-aware `wait(ms, signal?)`; symbols can react in `onClockChange(state)`. Fires `clock:changed`.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: `ReelSetLink` drives several reel sets as one round (a grid and a multiplier reel, a bonus strip above a grid). `spin()` resolves with every set's result, `setResult()` hands each set its grid together or in sequence, one `skip()` lands them all, and a failure in one set aborts the rest.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: `reelSet.resize({ symbolSize, gap })` lays the board out at a new cell size or gap at rest, keeping every symbol and its data, and fires `layout:changed`. `reelSet.restore({ grid, pins })` puts a saved board back in one call (grid, cell data, pins, and the MultiWays shape from the column lengths), validating everything before it changes anything.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: a defined recovery for a round that cannot finish. `reelSet.abortSpin(reason)` ends it; with no result yet the round is void and the reels go back to the board they started from (never onto symbols no server sent), with a result they land on it. `spin:aborted` (`{ cause, error, voided }`) fires instead of `spin:complete`, no skip events fire, and `spin()` rejects. The spin `signal` and the watchdog run the same path. `ReelSetLink.abortSpin()` does it for every linked set.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: `SpeedProfile.brake` (`{ perSymbol?, crawl?, response? }`), a built-in braking stop. The spin-out slows with the symbols it still has to feed in instead of running at full speed until the bounce. Replaces the `StopPhase` subclass the stop-brake recipe used to need.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: symbol hooks `onReelAnticipationEnd()` (the tease on this reel ended) and `onReelIdle()` (the round completed or a win presentation ended), and `applyDim(alpha)`, which `WinPresenter` now dims through instead of writing `view.alpha`. Override it for a tint or a Spine dim animation.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Add: typed symbol ids. `new ReelSetBuilder<Id>()` checks ids in `register`, `weights`, `symbolData` and `initialFrame`, and `build()` returns a `ReelSet<Id>` whose `setResult`, `setColumn`, `setSymbolAt`, `pin`, `getVisibleGrid`, `getTargets` and `spin()` result use the same union. The type parameter defaults to `string`, so existing code compiles unchanged.
+
+### Patch Changes
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Change: the v1 rename errors point at the "Renaming by hand" section of the 2.0 migration guide. The `pixi-reels-codemod` package is no longer maintained or published.
+
+- [#311](https://github.com/schmooky/pixi-reels/pull/311) [`1f488ff`](https://github.com/schmooky/pixi-reels/commit/1f488ff10d75439eb8fde9f20e428cace01c1baa) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - Fix: `expand()` starts a round of its own. Its steps used to continue the previous round, so after a slammed base round `skipStage` read `2` through the first press of the expansion and a group-by-group walk ended a press early.
+
+- [#312](https://github.com/schmooky/pixi-reels/pull/312) [`de67fd1`](https://github.com/schmooky/pixi-reels/commit/de67fd14fda9f110fddbe5e9f91df34eb25e57fe) Thanks [@lagatun54](https://github.com/lagatun54)! - Fixed recycled Spine symbols retaining their previous animation's scale, which made Hold & Win jackpot coins oversized on replay.
+
 ## 5.1.0
 
 ### Minor Changes
