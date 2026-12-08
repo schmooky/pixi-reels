@@ -1,4 +1,4 @@
-import { Container, FillGradient, Graphics, NineSliceSprite, Sprite, Texture } from 'pixi.js';
+import { Container, FillGradient, Graphics, NineSliceSprite, RendererType, Sprite, Texture } from 'pixi.js';
 import { gsap } from 'gsap';
 import { ReelSymbol, type ReelCellInset } from 'pixi-reels';
 import { playMotion, resetMotion, seconds, EASE, type MotionHandle, type MotionRig } from './motion.js';
@@ -91,6 +91,21 @@ export class StickerSymbol extends ReelSymbol {
     this._blick.addChild(this._blickMask, this._band);
     this._blick.mask = this._blickMask;
     this._band.alpha = 0;
+    // The shine is cut to the art by a sprite mask, which PixiJS's Canvas
+    // renderer cannot do: it draws the band whole, across the cell and past
+    // it. A symbol only meets its renderer when it is first drawn, so look
+    // then, once, and on Canvas take the shine out; the flash and the wow
+    // still play. Deferred, so the scene is not edited from inside a render.
+    this._blick.onRender = (renderer) => {
+      const onCanvas = (renderer.type & RendererType.CANVAS) !== 0;
+      queueMicrotask(() => {
+        if (this._blick.destroyed) return;
+        this._blick.onRender = null;
+        if (!onCanvas) return;
+        this._blick.mask = null;
+        this._blick.renderable = false;
+      });
+    };
     this._body.addChild(this._art, this._flash, this._blick);
     this._move.addChild(this._plate, this._body);
     this.view.addChild(this._move);

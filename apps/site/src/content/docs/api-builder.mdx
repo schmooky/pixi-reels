@@ -112,7 +112,7 @@ Most games want `skip`: a plain skip press, `skipSpin()` and `slamStop()` work w
 
 Everything else, `pixi-reels/core` exports exactly as `pixi-reels` does, and both build the same `ReelSet` class. A method whose feature is missing still exists and is typed; calling it throws an error that names the import to add. A builder option whose feature is missing (`.tumble()` without `cascade`) throws at `build()`.
 
-A line slot built from `pixi-reels/core` comes to about 35 KB gzipped against 53 KB from `pixi-reels` (the production build below, minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
+A line slot built from `pixi-reels/core` comes to about 35 KB gzipped against 54 KB from `pixi-reels` (the production build below, minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
 
 ## Development and production builds
 

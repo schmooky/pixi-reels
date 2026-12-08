@@ -3228,6 +3228,11 @@ everything inside the reel bends without any help from the symbols.
 `'symbol'` projects each cell on its own. It is sharper, but a `Container`
 transform is affine, so it can only bend content that is a single texture.
 
+On PixiJS's Canvas renderer, which draws no mesh, `'warp'` copies the reel
+texture onto the drum in thin bands on a 2D canvas and looks the same, and
+`'symbol'` keeps the scale and loses the keystone. Pass `renderer()` in both
+modes there. [Canvas renderer](/reference/canvas-renderer/) has the details.
+
 #### Lifted symbols stay flat
 
 Under `'warp'`, anything drawn outside the reel's texture is not bent:
@@ -3888,6 +3893,8 @@ snapshots each id once. With `spinTexture: 'blurred'`, the default, it also
 bakes a motion blur along the reel's travel and crossfades to it over
 `blurRampMs`. `spinTexture: 'static'` spins the sharp snapshot instead. No
 filter runs during the spin, and no skeleton updates while the strip moves.
+On PixiJS's [Canvas renderer](/reference/canvas-renderer/), which has no
+filters, the same blur is baked with 2D draws.
 
 `prewarmSpinTextures` bakes every id before the first spin. Without it, each
 id is baked the first time it is needed. If you have hand-drawn blur frames,
@@ -5681,7 +5688,7 @@ Most games want `skip`: a plain skip press, `skipSpin()` and `slamStop()` work w
 
 Everything else, `pixi-reels/core` exports exactly as `pixi-reels` does, and both build the same `ReelSet` class. A method whose feature is missing still exists and is typed; calling it throws an error that names the import to add. A builder option whose feature is missing (`.tumble()` without `cascade`) throws at `build()`.
 
-A line slot built from `pixi-reels/core` comes to about 35 KB gzipped against 53 KB from `pixi-reels` (the production build below, minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
+A line slot built from `pixi-reels/core` comes to about 35 KB gzipped against 54 KB from `pixi-reels` (the production build below, minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
 
 #### Development and production builds
 
@@ -6982,6 +6989,104 @@ await reelSet.runCascade({
   nextGrid:      (_, winners) => server.cascade(winners),
 });
 ```
+
+### Canvas renderer
+URL: https://pixi-reels.schmooky.dev/reference/canvas-renderer/
+What pixi-reels does on PixiJS's Canvas renderer, feature by feature. What works as it is, what takes another path, what loses something, and what is off.
+
+PixiJS 8 has a third renderer next to WebGL and WebGPU, drawn with the 2D canvas API. A game asks for it with `preference: 'canvas'`, and PixiJS falls back to it on a device where neither GPU renderer starts. It draws sprites, graphics and text, and it clips with a `Graphics` mask. It draws no mesh, runs no filter or shader, and applies no sprite mask.
+
+pixi-reels runs on it. Most of the engine is containers and sprites and needs nothing. The warp, the spin blur and the per-symbol curve reach for a mesh or a filter, so they take another path there. WebGL and WebGPU draw exactly as they did.
+
+```ts
+import { Application } from 'pixi.js';
+import { ReelSetBuilder } from 'pixi-reels';
+
+const app = new Application();
+await app.init({ preference: 'canvas' });
+
+const reelSet = new ReelSetBuilder()
+  // ...
+  .renderer(app.renderer)
+  .build();
+```
+
+`.renderer(app.renderer)` is how the builder learns what it is drawing on. A curved set needs it on Canvas in both curve modes. A flat set never reads it.
+
+#### What works
+
+| Feature | On Canvas | Notes |
+|---|---|---|
+| Spins, stops, bounce, anticipation, skip, speed modes | works | The same code path |
+| Reel masks: rect, rounded, silhouette, path, `inset`, `composeMasks` | works | Clipped with the mask's own path. See the two limits below |
+| Cascades, tumble, symbol destruction | works | |
+| `SpriteSymbol`, `AnimatedSpriteSymbol`, `StaticSpinSymbol` | works | |
+| Symbol spotlight | works | The dim is an overlay, and promoted symbols draw above the mask |
+| `BoardGrid`, Hold & Win boards, cell `dim()` | works | The cell dim is an overlay too |
+| Spin blur: `SpinTextureCache.captureBlurred()`, `prewarmSpinTextures()` | works, another path | Baked with 2D draws on the kernel `BlurFilter` runs. Same texture size. About 1% darker than the GPU bake, at most 5 levels of 255 on any pixel |
+| `curveMode('warp')` | works, another path | Each reel is drawn onto the drum in thin bands on a 2D canvas, within half a pixel of the mesh |
+| `curveMode('symbol')` | degrades | Cells follow the drum and shrink toward the rim, with no keystone. Use `'warp'` for the full bend |
+| `BoardGrid.dimSymbols()` with a fade | degrades | Draws correctly and costs memory. See below |
+| `StickerSymbol` win shine (`@pixi-reels/kit`) | off | The shine is clipped by a sprite mask. The flash and the win motion still play |
+| Spine symbols (`pixi-reels/spine`) | depends on pixi-marrow | pixi-marrow draws them. They show on Canvas when the pixi-marrow version in the game draws there |
+| Debug overlay and plaques (`pixi-reels/debug`) | depends on pixi-silk | pixi-silk draws them, on the same terms |
+
+Pins, big symbols, MultiWays, growing sets and nudges have no code of their own for Canvas and use nothing it lacks. They were not part of the browser check this table comes from, which ran a standard spin with anticipation, the spin blur, a cascade, the warp both ways up, the per-symbol curve, a board and the spotlight.
+
+#### Curved reels
+
+`'warp'` is the mode to use on Canvas. It renders each reel to a texture as it does on a GPU, then copies that texture onto a second canvas in bands of a few pixel rows, each one scaled and sheared to its place on the drum. A band is split until it sits within half a pixel of where the mesh would put it, so a steep drum gets one-row bands near its rim and a shallow one keeps four-row bands. Bands tile whole pixel rows of one canvas, so no seam shows between them.
+
+`'symbol'` mode gives a sprite a `PerspectiveMesh` on a GPU. The Canvas renderer cannot draw one, so every symbol gets the uniform scale that fits its cell on the drum, the same thing atlas frames and Spine symbols get on a GPU. The reels read as a drum from the spacing and the scale, without the lean. The builder says so once, in a `curve-flat-on-canvas` notice.
+
+Without `.renderer()` the builder cannot tell which renderer it has, and sprites take a mesh that the Canvas renderer skips: the symbols away from the middle of the drum are not drawn.
+
+#### Spin blur
+
+`BlurFilter` does nothing on Canvas, so a blurred snapshot used to come back sharp. `SpinTextureCache` now bakes it on a 2D canvas there: the static snapshot is drawn five times per pass with the filter's weights, and the passes halve their spacing as the filter's do. The result has the same size and the same falloff. It is a little darker because each draw rounds to 8 bits.
+
+The bake runs once per symbol and size, like the GPU bake. Spinning costs what any sprite costs.
+
+#### Tint and the symbol dim
+
+The Canvas renderer tints a sprite by building a tinted copy of its texture and keeping it, one copy per texture per colour, for as long as the texture lives. A fixed tint is one copy. A tint that animates is one copy per frame of the animation.
+
+`BoardGrid.dimSymbols()` fades symbols by tint, because a tint darkens the art without showing what is behind it. A 400 ms fade passes through about 25 greys, so it leaves about 25 copies of every dimmed symbol's texture behind, and later fades add the greys they land on, up to 255 per texture. Two ways around it on Canvas:
+
+```ts
+board.dimSymbols({ except: winners, amount: 0.65, fade: 0 }); // one grey, one copy
+board.dim({ except: winners, amount: 0.65 });                 // an overlay, no tint
+```
+
+`fade: 0` cuts to the dimmed state and back. `dim()` fades as before and darkens the whole cell, plate included. On a GPU a tint is a multiply and none of this applies.
+
+The same goes for a symbol of your own that animates `tint`. Fade an overlay or `alpha` on Canvas.
+
+#### Masks
+
+Two things the Canvas renderer does differently:
+
+- It clips with the path drawn into the mask `Graphics` itself and ignores that Graphics' children. Every built-in strategy draws into one Graphics. `composeMasks()` nests a child only for a custom strategy that has no `draw(g, ctx)` method, and that child is not clipped on Canvas. Give the strategy a `draw()`.
+- A mask that is a sprite, or an inverse mask, is not applied. PixiJS logs one warning and draws the content unclipped.
+
+#### With `pixi-reels/core`
+
+Nothing more to install. The warp's Canvas path is part of the `curve` feature, next to the mesh one, and the blur bake is part of `SpinTextureCache`. A game that uses neither ships neither.
+
+#### Frame cost
+
+Main-thread time per frame during a round, from the first ticker listener to the end of the render call. A 5x3 set of 84 px cells drawn with `Graphics` and `Text` symbols, in Chrome on an Apple M4 at one device pixel per unit, five rounds, measured twice. Both renderers held 60 frames a second in every scene.
+
+| Scene | WebGL, mean | Canvas, mean | Canvas, 95th percentile |
+|---|---|---|---|
+| Standard spin with anticipation | 0.65 to 0.69 ms | 1.8 to 1.9 ms | 2.9 ms |
+| Spin on baked blur textures | 0.74 to 0.97 ms | 1.3 to 1.8 ms | 3.1 ms |
+| Cascade | 0.51 to 0.60 ms | 1.3 to 1.6 ms | 2.7 ms |
+| `curveMode('warp')` | 0.60 to 0.84 ms | 1.8 to 2.1 ms | 3.3 ms |
+| `curveMode('warp')`, horizontal | 0.64 to 1.07 ms | 1.3 to 1.8 ms | 2.9 ms |
+| `curveMode('symbol')` | 0.43 to 0.49 ms | 0.8 to 1.2 ms | 2.8 ms |
+
+Canvas costs two to three times what WebGL does on the main thread, and the absolute figures moved by as much again between runs on the same machine, so read the ratio. The warp adds little to a Canvas frame: the warped scene, at 110 `drawImage` calls per reel, comes within a few tenths of a millisecond of the flat one. Neither column counts the time the browser spends rasterising after the call returns, and none of this was measured on a phone.
 
 ### Glossary
 URL: https://pixi-reels.schmooky.dev/reference/glossary/

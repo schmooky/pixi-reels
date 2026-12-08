@@ -27,6 +27,7 @@ import type { SpinController } from '../spin/SpinController.js';
 import type { ReelAxis } from './ReelAxis.js';
 import type { ReelCurve, ReelCurveInput } from './ReelCurve.js';
 import type { ReelWarp } from './ReelWarp.js';
+import type { CanvasReelWarp } from '../curve/CanvasReelWarp.js';
 import type { PerspectiveFactory } from '../symbols/PerspectiveCell.js';
 import type { CellCoord, CellPin, CellPinOptions, MovePinOptions } from '../pins/CellPin.js';
 import type { PinOverlayTween } from '../spin/phases/AdjustPhase.js';
@@ -98,7 +99,7 @@ export interface FeatureMethods {
 
   // curve
   createCurve(input: ReelCurveInput, axis: ReelAxis): ReelCurve;
-  createWarp(...args: ConstructorParameters<typeof ReelWarp>): ReelWarp;
+  createWarp(...args: ConstructorParameters<typeof ReelWarp>): ReelWarp | CanvasReelWarp;
   createPerspective: PerspectiveFactory;
 
   // drive

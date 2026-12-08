@@ -46,6 +46,7 @@ Every page under /mechanics/, /learn/, /reference/ and /faq/ is also served as m
 - [Events](https://pixi-reels.schmooky.dev/reference/api-events/): The typed events on reelSet.events and reel.events, when each one fires, and what its payload holds.
 - [Phases](https://pixi-reels.schmooky.dev/reference/api-phases/): START, SPIN, ANTICIPATION, STOP: the four lifecycle phases and how to extend them.
 - [ReelSet](https://pixi-reels.schmooky.dev/reference/api-reelset/): The PIXI.Container that runs the reels. Build it with ReelSetBuilder, then call its methods to spin, set results and run cascades.
+- [Canvas renderer](https://pixi-reels.schmooky.dev/reference/canvas-renderer/): What pixi-reels does on PixiJS's Canvas renderer, feature by feature. What works as it is, what takes another path, what loses something, and what is off.
 - [Glossary](https://pixi-reels.schmooky.dev/reference/glossary/): Definitions of slot vocabulary and of the names pixi-reels gives its parts.
 - [Migrating to 1.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-1-0/): Mechanical changes to move from 0.x to 1.0.0. Every breaking change with a before and after.
 - [Migrating to 2.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-2-0/): Every breaking change in 2.0.0, with a before and after. Rows became cells, above/below became start/end, and most of it is a rename.

@@ -1,6 +1,8 @@
 import { BlurFilter, Container, Rectangle, Sprite, type Texture } from 'pixi.js';
 import type { Disposable } from '../utils/Disposable.js';
 import type { ReelSymbol } from '../symbols/ReelSymbol.js';
+import { isCanvasRenderer } from '../utils/isCanvasRenderer.js';
+import { bakeBlurOnCanvas } from './canvasBlur.js';
 
 /**
  * The slice of a PixiJS renderer the cache needs. `Renderer` (WebGL or
@@ -219,6 +221,24 @@ export class SpinTextureCache implements Disposable {
       blur?.strength ?? this._blurDefaults.strength ?? (axis === 'y' ? height : width) * 0.2;
     const quality = blur?.quality ?? this._blurDefaults.quality ?? 4;
     const padding = blur?.padding ?? this._blurDefaults.padding ?? Math.ceil(strength);
+
+    // PixiJS's Canvas renderer skips `BlurFilter`, which would cache the sharp
+    // snapshot as the blur. Bake it with 2D draws there (ADR 027).
+    if (isCanvasRenderer(this._renderer)) {
+      const baked = bakeBlurOnCanvas({
+        renderer: this._renderer,
+        texture: staticTex,
+        width,
+        height,
+        axis,
+        strength,
+        quality,
+        padding,
+        resolution: this._resolution,
+      });
+      store(this._blurred, symbolId, sizeKey(width, height, axis), baked);
+      return baked;
+    }
 
     const wrap = new Container();
     const sprite = new Sprite(staticTex);

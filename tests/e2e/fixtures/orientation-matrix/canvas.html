@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>pixi-reels - Canvas renderer scenes</title>
+  <!-- No favicon: a 404 for one would read as a console error to the e2e spec. -->
+  <link rel="icon" href="data:," />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #12121f; overflow: hidden; font-family: system-ui, sans-serif; }
+    canvas { display: block; }
+    #ui { position: fixed; left: 12px; bottom: 12px; display: flex; gap: 8px; align-items: center; }
+    #ui span { color: #9f9fc0; font: 13px ui-monospace, monospace; }
+    button {
+      padding: 8px 14px; border: 0; border-radius: 6px; cursor: pointer;
+      background: #6c5ce7; color: #fff; font: 600 13px system-ui, sans-serif;
+    }
+    button:disabled { opacity: .5; cursor: default; }
+  </style>
+</head>
+<body>
+  <div id="ui">
+    <button id="spin">Spin</button>
+    <button id="dim">Dim board</button>
+    <span id="info"></span>
+  </div>
+  <script type="module" src="/src/canvas.ts"></script>
+</body>
+</html>

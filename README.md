@@ -426,7 +426,7 @@ debugOverlay(reelSet, { layers: 'all', live: true, ticker: app.ticker });
 
 `ReelSetBuilder` from `pixi-reels` installs every feature, so nothing above is needed to use
 them. A game that skips some can build from `pixi-reels/core` and install only what it calls:
-a line slot comes to about 35 KB gzipped that way instead of 53 KB. Most games want `skip`
+a line slot comes to about 35 KB gzipped that way instead of 54 KB. Most games want `skip`
 (reel groups, quicken presses, tease protection).
 
 Production bundles get a quieter build of the same code through the `production` export
