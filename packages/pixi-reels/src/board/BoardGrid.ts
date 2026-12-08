@@ -1,6 +1,7 @@
 import { Container, Graphics, RenderLayer } from 'pixi.js';
 import type { Ticker } from 'pixi.js';
 import { ReelSetBuilder } from '../core/ReelSetBuilder.js';
+import { skip } from '../skip/feature.js';
 import type { Direction, Orientation } from '../core/ReelAxis.js';
 import type { ReelSet } from '../core/ReelSet.js';
 import { SharedRectMaskStrategy } from '../core/ReelViewport.js';
@@ -322,7 +323,10 @@ export class BoardGrid implements Disposable {
         const cell: BoardCell = { reel, cell: rowIdx };
         const origin = this._origin(cell);
 
+        // A cell is a one-reel set; the skip feature is what `skipSpinning()`
+        // needs for a `'quicken'` press.
         const builder = new ReelSetBuilder()
+          .use(skip)
           .reels(1)
           .visibleCells(1)
           .symbolSize(this.cellWidth, this.cellHeight)

@@ -200,3 +200,30 @@ describe('attachBoardSounds', () => {
     ticker.destroy();
   });
 });
+
+describe('attachReelSounds: symbol ids', () => {
+  it('fires a symbolLand cue once per reel and id, with the id and the reel symbols', async () => {
+    const { reelSet, destroy } = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: ['a', 'b', 'scatter'] });
+    const { port, calls } = recordingPort();
+    const seen: unknown[] = [];
+    const handle = attachReelSounds(reelSet, port, {
+      symbolLand: {
+        scatter: { play: 'scatter-land', pitch: ({ reelIndex }) => 1 + reelIndex! * 0.1 },
+      },
+      reelStop: { play: 'reel-stop', when: (ctx) => (seen.push(ctx.symbols), true) },
+    });
+
+    await spinAndLand(reelSet, [
+      { visible: ['scatter', 'a', 'scatter'] },
+      { visible: ['a', 'b', 'a'] },
+      { visible: ['b', 'scatter', 'b'] },
+    ]);
+
+    const scatters = calls.filter((c) => c.name === 'scatter-land');
+    expect(scatters.map((c) => c.opts.pitch)).toEqual([1, 1.2]);
+    expect(seen[1]).toEqual(['a', 'b', 'a']);
+
+    handle.destroy();
+    destroy();
+  });
+});

@@ -21,7 +21,7 @@ vi.mock('pixi.js', async (importOriginal) => {
   };
 });
 
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { SpinTextureCache, type SnapshotRenderer } from '../../src/snapshot/SpinTextureCache.js';
 import { StaticSpinSymbol } from '../../src/snapshot/StaticSpinSymbol.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';

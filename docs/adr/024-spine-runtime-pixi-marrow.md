@@ -1,6 +1,6 @@
 # ADR 024: Spine symbols are drawn by pixi-marrow
 
-## Status: Accepted, implemented on `feat/pixi-marrow-runtime` (5.0.0)
+## Status: Accepted, shipped in 5.0.0
 
 ## Context
 

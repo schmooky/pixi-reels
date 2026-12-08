@@ -1,6 +1,6 @@
 # ADR 022: The visual debug tools are a subpath drawn with pixi-silk
 
-## Status: Accepted, implemented on `feat/debug-pixi-silk`
+## Status: Accepted, shipped in 4.0.0
 
 ## Context
 

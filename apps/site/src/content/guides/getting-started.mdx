@@ -21,6 +21,8 @@ pnpm add pixi-reels pixi.js gsap
 pnpm add pixi-marrow
 ```
 
+Everything below imports from `pixi-reels`, which installs every optional mechanic. When bundle size matters, the same code works from `pixi-reels/core` plus the features you call: see [Smaller bundles](/reference/api-builder/#smaller-bundles-pixi-reelscore).
+
 ## Boot Pixi, build a ReelSet
 
 ```ts

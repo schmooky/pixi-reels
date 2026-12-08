@@ -4,6 +4,7 @@ import type { SymbolPosition, ReelSetEvents } from '../events/ReelEvents.js';
 import { EventEmitter } from '../events/EventEmitter.js';
 import type { ReelSymbol } from '../symbols/ReelSymbol.js';
 import type { Disposable } from '../utils/Disposable.js';
+import type { ReelClock } from '../utils/ReelClock.js';
 
 export interface SpotlightOptions {
   /** Opacity of the dim overlay (0-1). Default: 0.5. */
@@ -66,10 +67,14 @@ export class SymbolSpotlight implements Disposable {
   private _cycleAbort: AbortController | null = null;
   private _events: EventEmitter<ReelSetEvents>;
 
-  constructor(reels: Reel[], viewport: ReelViewport, events: EventEmitter<ReelSetEvents>) {
+  private _clock: ReelClock | null;
+
+  /** `clock` is the owning set's; the spotlight's display and gap waits run on it. */
+  constructor(reels: Reel[], viewport: ReelViewport, events: EventEmitter<ReelSetEvents>, clock?: ReelClock) {
     this._reels = reels;
     this._viewport = viewport;
     this._events = events;
+    this._clock = clock ?? null;
   }
 
   get isActive(): boolean {
@@ -235,6 +240,7 @@ export class SymbolSpotlight implements Disposable {
   }
 
   private _wait(ms: number, signal: AbortSignal): Promise<void> {
+    if (this._clock) return this._clock.wait(ms, signal);
     return new Promise((resolve) => {
       if (signal.aborted) {
         resolve();

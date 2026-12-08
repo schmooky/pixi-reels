@@ -12,7 +12,7 @@ interface RegistryEntry {
  *
  * Used by the builder and SymbolFactory to create symbols on demand.
  */
-export class SymbolRegistry {
+export class SymbolRegistry<Id extends string = string> {
   private _entries = new Map<string, RegistryEntry>();
 
   /**
@@ -23,7 +23,7 @@ export class SymbolRegistry {
    * ```
    */
   register<T extends ReelSymbol>(
-    symbolId: string,
+    symbolId: Id,
     SymbolClass: new (options: any) => T,
     options: T extends { constructor: (options: infer O) => any } ? O : any,
   ): void {

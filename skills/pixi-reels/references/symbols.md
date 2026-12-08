@@ -71,6 +71,15 @@ Rules:
 - Animate with `this.gsap`, the instance the set drives.
 - Optional overrides: `playDestroy({ delay, signal })` (cascade burst), `playOut` / `playIn`,
   `onDestroy()` for resources you own. Respect `signal` so a skip can abort.
+- Reel hooks, all no-ops by default: `onReelSpinStart()`, `onReelSpinEnd()`, `onReelLanded(ctx)`,
+  `onReelAnticipationStart()` / `onReelAnticipationEnd()` (the tease on this reel), `onReelIdle()`
+  (round over or win presentation ended: start an idle loop here).
+- `applyDim(alpha)`: how the win presenter dims this symbol. Default `view.alpha = alpha`;
+  override for a tint or a Spine "dim" animation.
+- `this.data` is the per-cell value a result carried (`ColumnTarget.data`); override
+  `onDataChange(data)` to draw it (a multiplier label, a coin value). Cleared on deactivate.
+- `onClockChange({ paused, timeScale })` for animation that runs on its own time; the built-in
+  Spine and animated-sprite symbols already follow `reelSet.pause()` and `timeScale`.
 
 ## Spine
 

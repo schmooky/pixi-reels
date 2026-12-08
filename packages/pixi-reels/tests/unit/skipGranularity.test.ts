@@ -453,7 +453,10 @@ describe('skip granularity', () => {
       const t0 = performance.now();
       await p;
 
-      expect(h.landedAt.get(4)! - t0).toBeLessThan(200);
+      // The bare profile lands in ~150ms; the cleared 500ms override would
+      // land past 400. A tighter bound fails on a loaded CI runner, where the
+      // 16ms pump interval drifts (200.2ms seen on GitHub Actions).
+      expect(h.landedAt.get(4)! - t0).toBeLessThan(400);
     });
 
     it('a slam still lands instantly under a high floor', async () => {

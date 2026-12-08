@@ -1,7 +1,7 @@
 import type { Ticker } from 'pixi.js';
 import type { ReelSet } from '../core/ReelSet.js';
 import type { SkipMode } from '../config/types.js';
-import type { SkipInfo, SpinResult } from '../events/ReelEvents.js';
+import type { SkipInfo, SpinAbortCause, SpinAbortInfo, SpinResult } from '../events/ReelEvents.js';
 import type { Disposable } from '../utils/Disposable.js';
 import { TickerRef } from '../utils/TickerRef.js';
 
@@ -72,6 +72,8 @@ export interface DebugRound {
   /** `SpinResult.duration`, once `spin:complete` fires. */
   duration: number | null;
   wasSkipped: boolean;
+  /** What ended the round early (`spin:aborted`), or `null`. */
+  aborted: SpinAbortCause | null;
   skips: DebugSkipMark[];
   /** A `requestSkip()` that came before the result (`skip:queued`). */
   queuedSkipAt: number | null;
@@ -101,6 +103,8 @@ export interface DebugMetricsTotals {
   rounds: number;
   /** Rounds in the kept window that were skipped. */
   skipped: number;
+  /** Rounds in the kept window that ended through `spin:aborted`. */
+  aborted: number;
   /** Mean `duration` of the completed rounds in the kept window, ms. `null` when none completed. */
   averageDuration: number | null;
 }
@@ -148,6 +152,7 @@ const ROUND_EVENTS = new Set([
   'anticipation:reelEnd',
   'spin:allLanded',
   'spin:complete',
+  'spin:aborted',
   'skip:requested',
   'skip:completed',
   'skip:queued',
@@ -251,6 +256,7 @@ export class SpinMetrics implements Disposable {
     return {
       rounds: this._total,
       skipped: this._rounds.filter((r) => r.wasSkipped).length,
+      aborted: this._rounds.filter((r) => r.aborted !== null).length,
       averageDuration: done.length
         ? done.reduce((sum, r) => sum + (r.duration ?? 0), 0) / done.length
         : null,
@@ -294,6 +300,7 @@ export class SpinMetrics implements Disposable {
       completeAt: null,
       duration: null,
       wasSkipped: false,
+      aborted: null,
       skips: [],
       queuedSkipAt: null,
       boosted: false,
@@ -407,9 +414,12 @@ export class SpinMetrics implements Disposable {
         round.wasSkipped = result.wasSkipped;
         break;
       }
+      case 'spin:aborted':
+        round.aborted = (args[0] as SpinAbortInfo).cause;
+        break;
       case 'skip:requested': {
         const info = args[0] as SkipInfo;
-        // Set here too: an aborted spin slams and never reaches `spin:complete`.
+        // Set here too, so a round still in flight shows its press.
         round.wasSkipped = true;
         round.skips.push({
           at: t,

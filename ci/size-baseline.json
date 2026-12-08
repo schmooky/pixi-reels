@@ -1,6 +1,58 @@
 {
-  "pixi-reels": {
-    "raw": 108459,
-    "gz": 30880
+  "core": {
+    "raw": 127763,
+    "gz": 36217
+  },
+  "root": {
+    "raw": 185896,
+    "gz": 53804
+  },
+  "core + cascade": {
+    "raw": 144937,
+    "gz": 40905
+  },
+  "core + curve": {
+    "raw": 133641,
+    "gz": 38334
+  },
+  "core + drive": {
+    "raw": 129456,
+    "gz": 36795
+  },
+  "core + grow": {
+    "raw": 140816,
+    "gz": 40284
+  },
+  "core + layout": {
+    "raw": 132856,
+    "gz": 37945
+  },
+  "core + multiways": {
+    "raw": 130190,
+    "gz": 36886
+  },
+  "core + nudge": {
+    "raw": 132204,
+    "gz": 37693
+  },
+  "core + pins": {
+    "raw": 133543,
+    "gz": 38120
+  },
+  "core + promote": {
+    "raw": 128788,
+    "gz": 36529
+  },
+  "core + skip": {
+    "raw": 130521,
+    "gz": 37018
+  },
+  "core + swap": {
+    "raw": 128958,
+    "gz": 36630
+  },
+  "everything": {
+    "raw": 247053,
+    "gz": 72095
   }
 }

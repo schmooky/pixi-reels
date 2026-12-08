@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import {
   MASK_STRATEGY_VERSION,
   RectMaskStrategy,

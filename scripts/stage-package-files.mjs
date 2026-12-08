@@ -19,8 +19,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const clean = process.argv.includes('--clean');
 
 // `--pkg <dir>` selects the package; `--files a,b` narrows what to stage.
-// The codemod ships its OWN README (the root one documents the library, not
-// the transform), so it stages LICENSE only.
 const pkgArg = process.argv.indexOf('--pkg');
 const PKG = join(ROOT, pkgArg === -1 ? 'packages/pixi-reels' : process.argv[pkgArg + 1]);
 const filesArg = process.argv.indexOf('--files');

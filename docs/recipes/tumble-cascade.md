@@ -392,7 +392,7 @@ reelSet.events.on('cascade:dropIn:symbol', ({ view, duration, cellIndex }) => {
 
 In tumble slots, the gap between fall-out and drop-in is the server roundtrip. possibly long. Five things you can do with it.
 
-### 5a. Spinner overlay (the example default)
+### 5a. Spinner overlay
 
 Show a loading ring once **all** reels finish falling, hide it the moment the **first** reel begins drop-in.
 

@@ -6,6 +6,9 @@ to `main` as a single release.
 This document is the operational plan. The reasoning lives in ADR 016 (axis + direction), ADR 017
 (facing/travel split, `ReelStage`), ADR 018 (the motion contract).
 
+2.0.0 shipped from this plan; it is kept as a record. The rename transform it mentions was removed in
+6.0. The renames are listed in the 2.0 migration guide (`apps/site/src/content/docs/migrating-to-2-0.mdx`).
+
 ---
 
 ## 1. Workflow — decided
@@ -39,7 +42,7 @@ Two tooling notes:
 
 - `.changeset/config.json` has `"baseBranch": "main"`. Pre-release mode is the supported way to run a
   breaking line off a branch — do **not** repoint `baseBranch`.
-- Publish `2.0.0-next.N` early and often. It is the only way to test the codemod against a real install
+- Publish `2.0.0-next.N` early and often. It is the only way to test the migration against a real install
   rather than a local link, and the only way to get consumer feedback before the rename is irreversible.
 
 ---
@@ -64,7 +67,7 @@ Three lanes. **Lane B and Lane C have no dependency on the axis work** and can s
 | **A10** | `ReelSet` accessors, pin overlays, MultiWays reshape gap axis; injectable `StopScheduler` | A1, A5 |
 | **A11** | Drop the dead `direction`/`row` args from the wrap callback | A4 |
 | **A11b** | **`debugOverlay` — axis layers** (travel arrow, feed edge, wrap thresholds, HUD). See §7 | A5, C3 |
-| **A12** | **The rename pass + codemod + loud throws on v1 keys** | **B1**, A4–A11 |
+| **A12** | **The rename pass + rename transform + loud throws on v1 keys** | **B1**, A4–A11 |
 | **A13** | `SymbolPosition` gains `setId`; `getSymbolFootprint`'s `size` aligned with `SymbolData.size` | A12 |
 | **A14** | `MaskStrategy` v2 — carries the axis, so a strategy cannot silently transpose | A9, A12 |
 | **A15** | Fold `AdjustPhase` into `SpinController`, remove from `PhaseFactory` | A7, A10 |
@@ -142,7 +145,7 @@ Plus, from A5 onward: the no-raw-position lint rule (ADR 018 §5.4).
       platform-dependent, so one recorded on a dev machine fails on CI's ubuntu
       runner for reasons unrelated to the engine. These assert engine state via
       the debug snapshot, which is why that snapshot exists
-- [x] Codemod run against `examples/` and `apps/site/` with zero manual fixups -
+- [x] Rename transform run against `examples/` and `apps/site/` with zero manual fixups -
       verified against the 112 site recipes at their pre-rename revision
       (`5a9d059`); output carries zero v1 API names in code
 - [ ] **At least one external consumer has upgraded from a `2.0.0-next.N`

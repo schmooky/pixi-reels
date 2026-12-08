@@ -12,7 +12,7 @@
  */
 import type { Ticker } from 'pixi.js';
 import { describe, it, expect } from 'vitest';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 import { ReelPhase } from '../../src/spin/phases/ReelPhase.js';
