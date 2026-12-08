@@ -226,9 +226,9 @@
   },
   "peerDependencies": {
     "gsap": "^3.15.0",
-    "pixi.js": "^8.23.0",
+    "pixi-marrow": "^0.3.1",
     "pixi-silk": "^1.0.1",
-    "pixi-marrow": "^0.3.1"
+    "pixi.js": "^8.23.0"
   },
   "peerDependenciesMeta": {
     "pixi-silk": {
@@ -239,16 +239,16 @@
     }
   },
   "devDependencies": {
+    "@pixi-reels/cheats": "workspace:*",
+    "fast-check": "^4.11.0",
+    "gsap": "^3.15.1",
     "pixi-marrow": "^0.3.1",
-    "fast-check": "^4.9.0",
-    "gsap": "^3.15.0",
-    "pixi-silk": "^1.4.0",
+    "pixi-silk": "^1.5.2",
     "pixi.js": "^8.23.0",
     "typescript": "^6.0.3",
-    "vite": "^8.2.2",
-    "vite-plugin-dts": "^5.1.0",
-    "vitest": "^5.0.0",
-    "@pixi-reels/cheats": "workspace:*"
+    "vite": "^8.4.2",
+    "vite-plugin-dts": "^5.1.2",
+    "vitest": "^5.1.2"
   },
   "license": "MIT",
   "author": "schmooky",

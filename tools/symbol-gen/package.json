@@ -8,11 +8,11 @@
     "clean": "rm -rf out/*"
   },
   "dependencies": {
-    "maxrects-packer": "^2.7.3",
-    "skia-canvas": "^3.0.8"
+    "maxrects-packer": "^3.0.0",
+    "skia-canvas": "^4.0.2"
   },
   "devDependencies": {
-    "tsx": "^4.23.13",
+    "tsx": "^4.23.15",
     "typescript": "^6.0.3"
   }
 }
