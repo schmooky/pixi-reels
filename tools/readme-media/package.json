@@ -14,11 +14,11 @@
     "gsap": "^3.15.0",
     "pixi-marrow": "^0.3.1",
     "pixi-reels": "workspace:*",
-    "pixi-silk": "^1.4.0",
+    "pixi-silk": "^1.5.1",
     "pixi.js": "^8.23.0"
   },
   "devDependencies": {
-    "vite": "^8.2.2",
+    "vite": "^8.4.1",
     "typescript": "^6.0.3"
   }
 }
