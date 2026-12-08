@@ -1,6 +1,6 @@
 {
   "name": "@pixi-reels/readme-media",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "private": true,
   "type": "module",
   "description": "Records the README and release clips: mounts a docs recipe or a pixi-silk scene in Chrome, records the canvas, encodes MP4 and GIF with ffmpeg.",
