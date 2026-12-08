@@ -49,10 +49,10 @@
   },
   "dependencies": {
     "@schmooky/zvuk": "^2.0.0",
-    "gsap": "^3.15.0",
+    "gsap": "^3.15.1",
     "pixi-marrow": "^0.3.1",
     "pixi-reels": "workspace:*",
-    "pixi-silk": "^1.5.1",
+    "pixi-silk": "^1.5.2",
     "pixi.js": "^8.23.0"
   },
   "devDependencies": {

@@ -11,14 +11,14 @@
   },
   "dependencies": {
     "@pixi-reels/kit": "workspace:*",
-    "gsap": "^3.15.0",
+    "gsap": "^3.15.1",
     "pixi-marrow": "^0.3.1",
     "pixi-reels": "workspace:*",
-    "pixi-silk": "^1.5.1",
+    "pixi-silk": "^1.5.2",
     "pixi.js": "^8.23.0"
   },
   "devDependencies": {
-    "vite": "^8.4.1",
-    "typescript": "^6.0.3"
+    "typescript": "^6.0.3",
+    "vite": "^8.4.2"
   }
 }

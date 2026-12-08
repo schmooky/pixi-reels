@@ -11,8 +11,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1184.0",
-    "@aws-sdk/lib-storage": "^3.1184.0",
+    "@aws-sdk/client-s3": "^3.1186.0",
+    "@aws-sdk/lib-storage": "^3.1186.0",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "express": "^5.3.0",
