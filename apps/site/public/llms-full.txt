@@ -8483,6 +8483,124 @@ A profile's `spinSpeed` still sets its acceleration and its rank (a skip boost
 picks the fastest profile), so Turbo and SuperTurbo stay faster through their
 delays and their stop.
 
+### Migrating to 6.0.0
+URL: https://pixi-reels.schmooky.dev/reference/migrating-to-6-0/
+The API of 5.x works unchanged. Four things the engine does by default change - a spin times out after 30 seconds without a result, setResult() outside a round throws, a listener that throws no longer stops the engine, and production bundles get short error codes.
+
+6.0.0 removes no public method and renames nothing. Code that builds a set
+from `pixi-reels` compiles and runs as before: its `ReelSetBuilder` still
+installs every mechanic. What changes is four things the engine does by
+default, each of which a running game can notice. Each section says how to
+get the 5.x behaviour back where that makes sense.
+
+New in 6.0, and none of it a migration step: `pixi-reels/core` and the
+feature entries for a smaller bundle (see
+[Development and production builds](/reference/api-builder/#development-and-production-builds)),
+cell data, typed symbol ids, one clock per set, `resize()` / `restore()`, a
+braking stop, `ReelSetLink` and `abortSpin()`.
+
+#### A spin times out without a result
+
+A spin that never got a `setResult()` used to spin forever. Every spin now
+has a watchdog: after 30 seconds without a result the round is void, the
+reels go back to the board they started from, `spin:aborted` fires with
+`cause: 'timeout'` instead of `spin:complete`, and the `spin()` promise
+rejects with an error named `TimeoutError`.
+
+The 30 seconds run on the set's clock, so a paused set (a hidden tab, a
+`reelSet.pause()`) does not count down. Once a result arrives the watchdog is
+off for the rest of the round, however long the landing takes.
+
+A game that awaits `spin()` should catch the rejection:
+
+```ts
+try {
+  await reelSet.spin();
+} catch (e) {
+  if ((e as Error).name !== 'TimeoutError') throw e;
+  // The server never answered: the board is back where it was. Show an error, offer a retry.
+}
+```
+
+To change the limit, or turn it off as in 5.x:
+
+```ts
+builder.spinTimeout(60_000); // a minute
+builder.spinTimeout(null); // no watchdog, as in 5.x
+
+reelSet.spin({ timeoutMs: 0 }); // no watchdog for this one spin
+```
+
+#### `setResult()` outside a round throws
+
+`setResult()` with no spin in flight did nothing in 5.x. It now throws, so a
+duplicate call or a result handed to the wrong set shows up at the call. A
+result that arrives after its round was aborted (by the watchdog or the
+spin's `signal`) is the one exception: it logs a `late-result` warning and is
+ignored, because a server callback that lost the race is not a bug in the
+game.
+
+`setResult()` also checks the grid before anything moves. It throws on the
+wrong number of columns, on a column whose visible length does not fit its
+reel, and on more `data` entries than a column has visible cells. Those
+grids used to fail later, inside the landing.
+
+If your game can call `setResult()` after a round ended, check first:
+
+```ts
+if (reelSet.isSpinning) reelSet.setResult(grid);
+```
+
+#### A listener that throws no longer stops the engine
+
+An error thrown in an event listener used to propagate into the engine code
+that emitted the event, so a bug in a HUD or a sound handler could stop a
+spin halfway, and a `spin:start` listener that threw rejected the spin. Now
+the emitter catches it, runs the remaining listeners, and carries on. The
+error is reported as `listener:error` on `reelSet.events` (with `reelIndex`
+for a listener on `reel.events`), and logged with the code `listener-threw`
+when nothing listens to that.
+
+Report listener errors the way your game reports others:
+
+```ts
+reelSet.events.on('listener:error', ({ event, error, reelIndex }) => {
+  reportError(error, { event, reelIndex });
+});
+```
+
+A game that threw from a listener on purpose, to stop a round, calls
+`reelSet.abortSpin(reason)` instead.
+
+#### Production bundles get short error codes
+
+The package now ships two builds. Bundlers that set the `production` export
+condition, which Vite and webpack do in a production build, get the
+production build: the same checks, without the message text. An error reads
+`pixi-reels E1a2b3c [values]`, a notice keeps its `code` and has an empty
+`message`, and the v1 rename guards are gone. Development builds keep every
+message. `pixi-reels/messages.json` maps each code to its message, and the
+values in the brackets are the ones the full message would have shown.
+
+Code that reads `error.message` or a notice's `message` at runtime sees the
+code or an empty string in a production bundle. Match on a notice's `code`
+instead. To ship the full messages anyway, leave `production` out of your
+bundler's conditions, in Vite with
+`resolve: { conditions: ['module', 'browser'] }`, in webpack with a
+`resolve.conditionNames` list that does not name it.
+
+The production build has no source maps. See
+[Development and production builds](/reference/api-builder/#development-and-production-builds)
+for which bundlers pick which build.
+
+#### Spine symbols follow the set's clock
+
+`SpineReelSymbol` sets its skeleton's `timeScale` to the set's
+`reelSet.timeScale` (1 unless you change it) when it shows a skeleton, and
+pauses it with the set. A skeleton handed back to a shared pool gets
+`timeScale` 1. If your game set `spine.timeScale` on a symbol's skeleton to
+slow or speed every symbol, set `reelSet.timeScale` instead.
+
 ### Changelog
 URL: https://pixi-reels.schmooky.dev/reference/changelog/
 Per-release notes for the pixi-reels engine. Latest published version: v5.1.0.

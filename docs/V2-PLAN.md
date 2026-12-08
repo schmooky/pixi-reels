@@ -7,7 +7,7 @@ This document is the operational plan. The reasoning lives in ADR 016 (axis + di
 (facing/travel split, `ReelStage`), ADR 018 (the motion contract).
 
 2.0.0 shipped from this plan; it is kept as a record. The rename transform it mentions was removed in
-5.2. The renames are listed in the 2.0 migration guide (`apps/site/src/content/docs/migrating-to-2-0.mdx`).
+6.0. The renames are listed in the 2.0 migration guide (`apps/site/src/content/docs/migrating-to-2-0.mdx`).
 
 ---
 

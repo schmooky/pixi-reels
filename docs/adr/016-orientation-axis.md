@@ -634,7 +634,7 @@ and deltas rarely reach the cap. And `_onSymbolWrapped`'s `direction` and `row` 
 a refactor whose entire subject is direction.
 
 **10.8 Migration ergonomics.** Per CLAUDE.md's fail-loud rule: **no silent deprecated aliases.** Ship
-a jscodeshift rename transform over §5 (removed in 5.2; the 2.0 migration guide lists the renames), and
+a jscodeshift rename transform over §5 (removed in 6.0; the 2.0 migration guide lists the renames), and
 have `build()` throw a named error on any v1 key it still sees, naming its replacement
 (`"visibleRows was renamed to visibleCells in v2"`). A quiet alias layer would let a `bufferAbove` that now means something
 subtly different reach production, which is the exact failure mode the stability rules exist to prevent.

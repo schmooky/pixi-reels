@@ -1,6 +1,6 @@
 # ADR 026: A production build with short error codes
 
-## Status: Accepted (5.2)
+## Status: Accepted (6.0)
 
 ## Context
 

@@ -1,11 +1,11 @@
 # ADR 025: Optional mechanics live on subpaths of the one package
 
-## Status: Accepted (5.2: cascade, grow, layout, nudge, drive, swap, promote, curve, multiways, pins, skip)
+## Status: Accepted (6.0: cascade, grow, layout, nudge, drive, swap, promote, curve, multiways, pins, skip)
 
 ## Context
 
 A game that spins plain line reels pays for every mechanic the engine has.
-Measured on 5.2 with esbuild (minified, `pixi.js` / `gsap` external):
+Measured on 6.0 with esbuild (minified, `pixi.js` / `gsap` external):
 
 | Consumer | Minified | Gzipped |
 |---|---|---|
@@ -61,7 +61,7 @@ const reelSet = new ReelSetBuilder().use(cascade).tumble({ fall, dropIn }).build
 await reelSet.runCascade({ detectWinners, nextGrid }); // same method as today
 ```
 
-- **Entries.** `pixi-reels/core` plus one entry per feature. 5.2 ships
+- **Entries.** `pixi-reels/core` plus one entry per feature. 6.0 ships
   `/cascade`, `/grow`, `/layout`, `/nudge` and `/drive`; `/curve`, `/pins`,
   `/multiways`, `/pools` and `/skip` are planned (see Implementation). Each
   feature entry exports one feature object.
@@ -84,7 +84,7 @@ await reelSet.runCascade({ detectWinners, nextGrid }); // same method as today
 - **Size check.** It bundles real consumers with esbuild: core-minimal,
   everything, and core plus each feature, each with a budget.
 
-## Implementation (5.2)
+## Implementation (6.0)
 
 Five features moved. Measured by `scripts/size-check.mjs` on the built
 `dist/` (esbuild, minified; `pixi.js`, `gsap`, `pixi-marrow`, `pixi-silk`
@@ -186,12 +186,12 @@ What stayed in core, and why:
 ## Consequences
 
 - A line slot on `pixi-reels/core` was estimated at about 118 KB minified
-  with every low and medium row moved; with the eleven moved in 5.2 it is
+  with every low and medium row moved; with the eleven moved in 6.0 it is
   136.8 KB on the development build (39.6 KB gzipped) and 124.8 KB on the
   production build (35.4 KB). Imports from `pixi-reels` do not change, so
   this ships as a minor.
 - Each feature is a separate refactor of the three largest classes. The
-  plan was one PR each; 5.2 moved eleven in one PR. The order was:
+  plan was one PR each; 6.0 moved eleven in one PR. The order was:
   1. cascade (the largest, and the most separate)
   2. growth
   3. nudge

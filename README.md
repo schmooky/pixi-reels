@@ -470,7 +470,8 @@ Each major version has a migration guide with every breaking change and a before
 [2.0](https://pixi-reels.schmooky.dev/reference/migrating-to-2-0/),
 [3.0](https://pixi-reels.schmooky.dev/reference/migrating-to-3-0/),
 [4.0](https://pixi-reels.schmooky.dev/reference/migrating-to-4-0/),
-[5.0](https://pixi-reels.schmooky.dev/reference/migrating-to-5-0/).
+[5.0](https://pixi-reels.schmooky.dev/reference/migrating-to-5-0/),
+[6.0](https://pixi-reels.schmooky.dev/reference/migrating-to-6-0/).
 The [changelog](https://pixi-reels.schmooky.dev/reference/changelog/) has the notes for every release.
 
 ## Partners
