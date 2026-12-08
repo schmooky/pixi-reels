@@ -39,6 +39,7 @@ export const REFERENCE_NAV: NavSection[] = [
       { label: 'Builder', href: '/reference/api-builder/' },
       { label: 'Events', href: '/reference/api-events/' },
       { label: 'Phases', href: '/reference/api-phases/' },
+      { label: 'Canvas renderer', href: '/reference/canvas-renderer/' },
     ],
   },
   {

@@ -14,6 +14,7 @@ import type { ReelAxis } from './ReelAxis.js';
 import { VERTICAL_FORWARD } from './ReelAxis.js';
 import type { ReelCurve, ReelCurveInput } from './ReelCurve.js';
 import type { ReelWarp } from './ReelWarp.js';
+import type { CanvasReelWarp } from '../curve/CanvasReelWarp.js';
 import { StopSequencer } from './StopSequencer.js';
 import { EventEmitter } from '../events/EventEmitter.js';
 import type { ReelEvents } from '../events/ReelEvents.js';
@@ -322,7 +323,7 @@ export class Reel implements Disposable {
    * displaced mesh instead of being drawn directly, and symbols are left
    * completely alone - the warp bends all of them at once.
    */
-  private _warp?: ReelWarp;
+  private _warp?: ReelWarp | CanvasReelWarp;
   /** True when this reel is drawn through a whole-reel warp. */
   private readonly _warping: boolean;
   private readonly _mainCell: number;

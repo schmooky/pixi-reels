@@ -30,11 +30,12 @@ ADRs for pixi-reels. Each one captures a decision that shapes how the code is wr
 | [024](./024-spine-runtime-pixi-marrow.md) | Spine symbols are drawn by pixi-marrow | Accepted, shipped in 5.0.0 |
 | [025](./025-feature-subpaths.md) | Optional mechanics live on subpaths of the one package | Accepted |
 | [026](./026-production-build.md) | A production build with short error codes | Accepted |
+| [027](./027-canvas-renderer.md) | On the Canvas renderer the warp is drawn in bands and the blur is baked in 2D | Accepted |
 
 ## Writing a new ADR
 
 1. Copy an existing file as a template.
-2. Number it sequentially (the next is 026).
+2. Number it sequentially (the next is 028).
 3. Status is one of: `Proposed` / `Accepted` / `Superseded by #NNN`.
 4. Mark it **load-bearing** if reversing the decision would break consumers or invalidate tests.
 5. Link it in the table above.

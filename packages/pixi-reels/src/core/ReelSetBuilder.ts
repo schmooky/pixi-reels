@@ -52,6 +52,7 @@ import { missingFeature } from './features.js';
 import type { FeatureMethods, ReelSetFeature } from './features.js';
 import { coordinateBigSymbols } from '../spin/bigSymbolBlocks.js';
 import { noticeInfo, noticeWarnOnce } from '../utils/notify.js';
+import { isCanvasRenderer } from '../utils/isCanvasRenderer.js';
 
 /**
  * The configurator you call before every reel set.
@@ -411,7 +412,14 @@ export class ReelSetBuilder<Id extends string = string> {
 
   /**
    * The renderer `curveMode('warp')` draws each reel's texture with. Required
-   * for warp mode and unused otherwise.
+   * for warp mode.
+   *
+   * On PixiJS's Canvas renderer, pass it for any curved set, `'symbol'` mode
+   * included. That renderer draws no meshes, and the builder reads this to
+   * know it: warp mode then bends the reel in bands on a 2D canvas, and
+   * symbol mode fits each cell with a plain scale in place of the
+   * perspective mesh. A curved set on Canvas that was never
+   * given its renderer draws nothing where a mesh would be.
    *
    * @example
    * builder.renderer(app.renderer)
@@ -1240,7 +1248,10 @@ export class ReelSetBuilder<Id extends string = string> {
       clock.gsap,
       setAxis.mainProp,
       clock,
-      methods.createPerspective,
+      // No perspective mesh on the Canvas renderer, which cannot draw one.
+      // A symbol without it takes the scale fit it already uses for an atlas
+      // frame: on the drum, not keystoned.
+      isCanvasRenderer(this._renderer) ? undefined : methods.createPerspective,
     );
     const randomProvider = new RandomSymbolProvider(symbolsData, this._rng, {
       bufferStart: this._bufferStart,
@@ -1302,6 +1313,19 @@ export class ReelSetBuilder<Id extends string = string> {
         'so they render FLAT above a curved board. The same applies to the win ' +
         'spotlight and pin overlays. Use curveMode(\'symbol\') if those have to follow ' +
         'the drum.',
+      );
+    }
+
+    // The per-symbol curve keystones a sprite through a mesh, which the
+    // Canvas renderer cannot draw. The cells still follow the drum with a
+    // scale; say what is missing and which mode has it.
+    const curved = this._curve !== undefined || this._curvePerReel !== undefined;
+    if (curved && this._curveMode !== 'warp' && isCanvasRenderer(this._renderer)) {
+      noticeInfo(
+        'curve-flat-on-canvas',
+        "curveMode('symbol') does not keystone symbols on PixiJS's Canvas renderer, " +
+        'which draws no mesh: each cell is scaled to its place on the drum and stays ' +
+        "rectangular. Use curveMode('warp') for the full bend.",
       );
     }
 

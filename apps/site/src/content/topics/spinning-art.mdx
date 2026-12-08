@@ -22,6 +22,8 @@ snapshots each id once. With `spinTexture: 'blurred'`, the default, it also
 bakes a motion blur along the reel's travel and crossfades to it over
 `blurRampMs`. `spinTexture: 'static'` spins the sharp snapshot instead. No
 filter runs during the spin, and no skeleton updates while the strip moves.
+On PixiJS's [Canvas renderer](/reference/canvas-renderer/), which has no
+filters, the same blur is baked with 2D draws.
 
 `prewarmSpinTextures` bakes every id before the first spin. Without it, each
 id is baked the first time it is needed. If you have hand-drawn blur frames,

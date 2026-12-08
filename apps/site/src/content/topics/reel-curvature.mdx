@@ -40,6 +40,11 @@ everything inside the reel bends without any help from the symbols.
 `'symbol'` projects each cell on its own. It is sharper, but a `Container`
 transform is affine, so it can only bend content that is a single texture.
 
+On PixiJS's Canvas renderer, which draws no mesh, `'warp'` copies the reel
+texture onto the drum in thin bands on a 2D canvas and looks the same, and
+`'symbol'` keeps the scale and loses the keystone. Pass `renderer()` in both
+modes there. [Canvas renderer](/reference/canvas-renderer/) has the details.
+
 <a id="what-bites"></a>
 
 ## Lifted symbols stay flat
