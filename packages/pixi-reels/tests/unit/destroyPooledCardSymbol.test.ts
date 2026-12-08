@@ -11,7 +11,7 @@
  */
 import type { Ticker } from 'pixi.js';
 import { describe, it, expect } from 'vitest';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import { CardSymbol } from '../../src/symbols/CardSymbol.js';
 import type { SpeedProfile } from '../../src/config/types.js';

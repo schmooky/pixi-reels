@@ -284,7 +284,7 @@ describe('unmask through the stop bounce', () => {
 // re-mask at the start of the refill pipeline, an unmask symbol arriving
 // via drop-in is lifted at place time and then parked at the wrong Y
 // (off by the reel container offset). floating above its cell.
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import type { Ticker } from 'pixi.js';

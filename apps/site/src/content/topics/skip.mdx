@@ -130,6 +130,12 @@ path, so the win presenter needs no second code path.
 press that ended it, and 1 while a protected tease is still running (see
 below). Drive the button's look from it.
 
+On a set built from `pixi-reels/core`, the three calls work as they are. Reel
+groups (`setReelGroups()`), `'quicken'` presses and tease protection
+(`setAnticipation(reels, { protect })`) need the `skip` feature:
+`import { skip } from 'pixi-reels/skip'` and `.use(skip)` on the builder.
+Most games want it. `ReelSetBuilder` from `pixi-reels` already has it.
+
 <a id="skip-granularity"></a>
 
 ## Skip granularity

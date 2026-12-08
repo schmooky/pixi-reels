@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Container } from 'pixi.js';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { ReelSymbol } from '../../src/symbols/ReelSymbol.js';
 import { FakeTicker } from '../../src/testing/index.js';
 

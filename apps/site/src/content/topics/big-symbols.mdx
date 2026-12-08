@@ -365,6 +365,8 @@ reelSet.setResult(serverGrid);          // serverGrid[i].visible.length === shap
 await promise;
 ```
 
+On a set built from `pixi-reels/core`, `.multiways()` and `setShape()` need the `multiways` feature: `import { multiways } from 'pixi-reels/multiways'` and `.use(multiways)` on the builder, or `build()` throws. `ReelSetBuilder` from `pixi-reels` already has it.
+
 <a id="order-matters"></a>
 
 ## Call order

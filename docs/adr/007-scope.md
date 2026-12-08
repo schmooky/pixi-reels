@@ -1,6 +1,8 @@
 # ADR 007: Scope — what pixi-reels is, and what it is not
 
-## Status: Accepted (load-bearing)
+## Status: Accepted (load-bearing), amended 2026-12
+
+**Amended 2026-12.** Two rows moved into scope since this was written, both exported from the main barrel and used only by a game that imports them. Audio cue wiring (`attachReelSounds`, `attachBoardSounds`, `CuePlayer`, `zvukPort`) maps the engine's events to cues through a two-method port; the sounds and the audio engine stay the game's. The Hold & Win board (`BoardGrid`, `HoldAndWinBoard`, `HoldAndWinBuilder`, `HoldAndWinState`) owns the cell grid, the locks, the respin counter and the feature phase, and nothing about coin value. Free spins and other bonus state machines stay out. The tables below are corrected in place, and the bundle-size claim now names what CI measures.
 
 ## Context
 
@@ -15,16 +17,18 @@
 | Concern | API surface |
 |---|---|
 | Reel construction + configuration | `ReelSetBuilder` |
-| Spin lifecycle orchestration | `ReelSet.spin() / .setResult() / .setAnticipation() / .skip()` |
+| Spin lifecycle orchestration | `ReelSet.spin() / .setResult() / .setAnticipation() / .skipSpin()` |
 | Per-reel spin phases | `ReelPhase`, `StartPhase`, `SpinPhase`, `AnticipationPhase`, `StopPhase` + `PhaseFactory` |
-| Symbol rendering contract | `ReelSymbol` (abstract) + `SpriteSymbol` / `AnimatedSpriteSymbol` / `SpineSymbol` / `HeadlessSymbol` |
-| Symbol pooling + recycling | `SymbolFactory` + `ObjectPool<T>` |
+| Symbol rendering contract | `ReelSymbol` (abstract) + `SpriteSymbol` / `AnimatedSpriteSymbol`; `SpineSymbol` / `SpineReelSymbol` from `pixi-reels/spine`; `HeadlessSymbol` from `pixi-reels/testing` |
+| Symbol pooling + recycling | `ObjectPool<T>` (`SymbolFactory` internally); `SpinePool` for Spine instances |
 | Speed profiles (timing + easing) | `SpeedManager` + `SpeedPresets` |
 | Typed domain events | `reelSet.events`, `reel.events` (typed `EventEmitter<T>`) |
 | Frame-preparation pipeline | `FrameBuilder` + `FrameMiddleware` |
 | Win visual choreography | `SymbolSpotlight` (dim losers, promote winners, cycle lines) |
-| Deterministic testing | `FakeTicker` + `HeadlessSymbol` + `createTestReelSet` + `spinAndLand` + `expectGrid` + `captureEvents` |
-| Debug introspection | `debugSnapshot`, `debugGrid`, `enableDebug` |
+| Deterministic testing (`pixi-reels/testing` subpath) | `FakeTicker` + `HeadlessSymbol` + `createTestReelSet` + `spinAndLand` + `expectGrid` + `captureEvents` |
+| Debug introspection | `debugSnapshot`, `debugGrid`, `enableDebug`; drawn overlays in the `pixi-reels/debug` subpath (`debugOverlay`, `WinLines`, `SpinMetrics`) |
+| Hold & Win board (amended 2026-12) | `BoardGrid` (a grid of independently spinning 1x1 cells), `HoldAndWinBoard` / `HoldAndWinBuilder` / `HoldAndWinState` (locks, respin counter, feature phase) |
+| Audio cue wiring (amended 2026-12) | `attachReelSounds`, `attachBoardSounds`, `CuePlayer`, `zvukPort`: engine events mapped to cues through a two-method audio port |
 | Spine integration (optional subpath) | `pixi-reels/spine` — `SpineReelSymbol` with `idle / landing / win / disintegration / reactions/react_*` vocabulary |
 
 ### Out of scope — the library does not do these
@@ -35,8 +39,8 @@
 | **Paytable math** | Money math is regulated, localized, and product-specific. The library has no currency, no bet, no multiplier. | Game server. |
 | **Multiplier / RTP logic** | Same as above — math. The library treats multipliers as cosmetic symbols if they land. | Game server. |
 | **RNG / outcome selection** | The library does not decide outcomes. Outcomes arrive via `setResult(grid)`. | Game server, or the `CheatEngine` in `packages/cheats` for demos. |
-| **Audio** | Slot audio is heavily branded. Hooks are trivially wired from the typed event stream (`spin:reelLanded`, etc.). | Consumer's audio layer, listening on the event stream. |
-| **Bonus round state machines** (Free Spins, Hold & Win, mini-games) | Bonus state is a game-level concern. The library supplies *the primitives* — `spin:complete`, `setResult`, symbol pooling — that a bonus controller is built from. | Game code; see `apps/site/src/components/demos/ScatterFsDemo.tsx` for a primitive example. |
+| **Audio playback and sound design** | Slot audio is heavily branded. The library only maps its events to cues (`attachReelSounds`, above); it loads and plays nothing itself. | Consumer's audio engine, behind the cue port (`zvukPort` for `@schmooky/zvuk`). |
+| **Bonus round state machines** (Free Spins, pick games, mini-games) | Bonus state is a game-level concern. The library supplies *the primitives* (`spin:complete`, `setResult`, symbol pooling, and the Hold & Win board above) that a bonus controller is built from. | Game code; the `hold-and-win-base-to-feature` recipe is a primitive example. |
 | **UI / HUD** | No spin button, no balance readout, no bet selector, no FS counter. The library is a `PIXI.Container`. You place it in your scene. | Game code. |
 | **i18n / localization** | No user-facing strings in the library. | Game code. |
 | **Accessibility** (ARIA, screen readers, reduced motion) | The library runs inside a canvas; a11y is a concern of the surrounding DOM UI. Consumers can honour `prefers-reduced-motion` by swapping speed profiles. | Consumer's DOM UI + custom `SpeedProfile`. |
@@ -53,7 +57,7 @@
 ### Positive
 
 - Zero ambiguity when triaging feature requests. "Does it spin, stop, or show symbols?" — in scope. Anything else — declined, with a pointer to where it belongs.
-- Bundle size stays small (published ESM index is under 11 kB gzipped). The Spine runtime, cheats, server mocks, and win detection all live outside the library and tree-shake out for consumers who don't use them.
+- Bundle size is tracked, not promised: CI's `pnpm size:check` fails when `dist/index.js` + `dist/index.cjs` grow more than 10% past `ci/size-baseline.json` (about 31 kB gzipped for the two together). The Spine runtime, cheats, server mocks, and win detection all live outside the library and tree-shake out for consumers who don't use them.
 - Downstream games can adopt pixi-reels without being forced into its opinions about money, audio, or bonus state.
 - Tests never need to mock game logic that isn't there.
 

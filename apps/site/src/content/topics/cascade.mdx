@@ -140,6 +140,8 @@ you can check your server output against it offline.
 
 A cascade game needs three calls:
 
+On a set built from `pixi-reels/core`, `.tumble()` and these calls need the `cascade` feature: `import { cascade } from 'pixi-reels/cascade'` and `.use(cascade)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it.
+
 ```ts
 // 1. Fall, wait, drop. Symmetric to a normal spin.
 const spinDone = reelSet.spin();                  // or spin({ mode: 'cascade' }) if you also use standard mode

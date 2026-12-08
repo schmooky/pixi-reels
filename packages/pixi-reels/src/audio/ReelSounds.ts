@@ -41,9 +41,24 @@ export interface ReelCues {
   spin?: Cue;
   /**
    * A reel landing on its result (`spin:reelLanding`), on every landing path:
-   * an animated stop, a slam, a cascade refill. `ctx.reelIndex` is the reel.
+   * an animated stop, a slam, a cascade refill. `ctx.reelIndex` is the reel
+   * and `ctx.symbols` what it landed, so `when` can pick a sound by symbol.
    */
   reelStop?: Cue;
+  /**
+   * A cue per symbol id, fired when a reel lands that id in view: a
+   * scatter's thud, a wild's sting. Once per reel and id, however many cells
+   * show it, and alongside `reelStop`. `ctx.symbolId` is the id,
+   * `ctx.reelIndex` the reel, `ctx.symbols` the reel's visible ids.
+   *
+   * ```ts
+   * symbolLand: {
+   *   scatter: { play: 'scatter-land', pitch: ({ reelIndex }) => 1 + 0.06 * (reelIndex ?? 0) },
+   *   wild: { play: 'wild-land' },
+   * }
+   * ```
+   */
+  symbolLand?: Partial<Record<string, Cue>>;
   /**
    * A reel teasing, from `anticipation:reel` until its `anticipation:reelEnd`.
    * `ctx.order` / `ctx.total` say where the reel sits in the tease, so a
@@ -96,7 +111,17 @@ export function attachReelSounds(
   }
   if (cues.reelStop) {
     const cue = cues.reelStop;
-    on('spin:reelLanding', (reelIndex) => player.fire(cue, `reelStop:${reelIndex}`, ctxFor({ reelIndex })));
+    on('spin:reelLanding', (reelIndex, symbols) =>
+      player.fire(cue, `reelStop:${reelIndex}`, ctxFor({ reelIndex, symbols })));
+  }
+  if (cues.symbolLand) {
+    const table = cues.symbolLand;
+    on('spin:reelLanding', (reelIndex, symbols) => {
+      for (const symbolId of new Set(symbols)) {
+        const cue = table[symbolId];
+        if (cue) player.fire(cue, `symbolLand:${reelIndex}:${symbolId}`, ctxFor({ reelIndex, symbolId, symbols }));
+      }
+    });
   }
   if (cues.anticipation) {
     const cue = cues.anticipation;

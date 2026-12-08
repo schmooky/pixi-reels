@@ -13,10 +13,8 @@ import type {
   SymbolPosition,
   SkipContext,
 } from '../config/types.js';
-import { Z_INDEX_BUDGET } from '../config/types.js';
 import { EventEmitter } from '../events/EventEmitter.js';
-import type { ReelSetEvents, SpinResult, SkipInfo, RunCascadeResult as RunCascadeResultBase } from '../events/ReelEvents.js';
-import { skipContextOf } from '../events/ReelEvents.js';
+import type { ReelSetEvents, SpinResult, RunCascadeResult as RunCascadeResultBase } from '../events/ReelEvents.js';
 import { Reel, } from './Reel.js';
 import type { NudgeOptions } from './Reel.js';
 import type { ReelCurveInput } from './ReelCurve.js';
@@ -27,12 +25,9 @@ import type {
   AddRowsOptions,
   ExpandOptions,
   ExpandResult,
-  ExpandStep,
-  ExpandStepLanded,
   SetColumnOptions,
 } from './expand.js';
-import { planExpandSteps } from './expand.js';
-import { SpinController, assertAnticipationOptions } from '../spin/SpinController.js';
+import { SpinController } from '../spin/SpinController.js';
 import { SpeedManager } from '../speed/SpeedManager.js';
 import { SymbolSpotlight, } from '../spotlight/SymbolSpotlight.js';
 import type { SymbolFactory } from '../symbols/SymbolFactory.js';
@@ -40,7 +35,7 @@ import type { ReelSymbol } from '../symbols/ReelSymbol.js';
 import type { FrameBuilder } from '../frame/FrameBuilder.js';
 import type { PhaseFactory } from '../spin/phases/PhaseFactory.js';
 import type { SpinningMode } from '../spin/modes/SpinningMode.js';
-import type { CellPin, CellPinOptions, PinExpireReason, MovePinOptions, CellCoord } from '../pins/CellPin.js';
+import type { CellPin, CellPinOptions, MovePinOptions, CellCoord } from '../pins/CellPin.js';
 import { pinKey } from '../pins/CellPin.js';
 
 import type { FrameMiddleware } from '../frame/FrameBuilder.js';
@@ -49,14 +44,14 @@ import type { RandomSymbolControl } from '../frame/SymbolPool.js';
 import {
   assertBufferCountsInRange,
   assertColumnTargets,
-  clearTargetSlot,
   cloneColumnTarget,
-  columnTargetToStrip,
-  setTargetSlot,
 } from '../frame/ColumnTarget.js';
 import { V1_OPTION_KEYS, assertNoV1Keys } from '../config/v1Renames.js';
 import type { Cell } from '../cascade/tumbleAlgorithm.js';
-import { noticeError, noticeWarn, noticeWarnOnce } from '../utils/notify.js';
+import { noticeError, noticeWarn } from '../utils/notify.js';
+import type { ReelClock } from '../utils/ReelClock.js';
+import { missingFeature, requireMethod } from './features.js';
+import type { FeatureMethods } from './features.js';
 
 /**
  * How a `ReelSet` builds a reel after construction, exactly the way the
@@ -84,6 +79,16 @@ export interface ReelFactory {
     tallest: number,
   ): Reel;
   maskRect(reelIndex: number, extent: number, tallest: number): ReelMaskRect;
+  /** The screen cell size and gaps reels are built at now. */
+  readonly geometry: { symbolWidth: number; symbolHeight: number; gapX: number; gapY: number };
+  /**
+   * Build reels at a new cell size and gap from now on (`ReelSet.resize()`).
+   * Boxes given in pixels (`reelExtents`, a MultiWays `reelExtent`) scale
+   * with the main-axis cell.
+   */
+  setGeometry(symbolWidth: number, symbolHeight: number, gapX: number, gapY: number): void;
+  /** The cross coordinate reel `reelIndex`'s perspective converges on, per `curveFocus`. */
+  curveFocus(reelIndex: number): number | undefined;
   /** Where a reel of `extent` sits along the main axis, per the builder's `reelAnchor`. */
   mainOffset(extent: number, tallest: number): number;
   viewportSize(reelCount: number, tallest: number): { width: number; height: number };
@@ -105,7 +110,20 @@ export interface ReelSetParams {
   skipMode: SkipMode;
   /** When a tumble reel drops in. See `TumbleConfig.handover`. */
   tumbleHandover?: 'board' | 'reel';
+  /** The set's clock, shared with its reels and symbols. */
+  clock: ReelClock;
+  /** Default `SpinOptions.timeoutMs`; `null` for none. See `ReelSetBuilder.spinTimeout`. */
+  spinTimeout?: number | null;
+  /**
+   * The methods of the features `ReelSetBuilder.use()` installed. Shared with the reels.
+   *
+   * @internal
+   */
+  methods?: Partial<FeatureMethods>;
 }
+
+/** The watchdog a spin gets when the builder does not say. */
+export const DEFAULT_SPIN_TIMEOUT_MS = 30_000;
 
 /**
  * The runtime-mutable frame-builder pipeline exposed on `reelSet.frame`.
@@ -119,6 +137,29 @@ export interface FrameAPI {
   remove(name: string): void;
   /** Current middleware list in registration order. */
   readonly middleware: ReadonlyArray<FrameMiddleware>;
+}
+
+/** Options for {@link ReelSet.resize}. Whatever is left out stays as it is. */
+export interface ResizeOptions {
+  /** The cell's screen size, as `ReelSetBuilder.symbolSize(width, height)` takes it. */
+  symbolSize?: { width: number; height: number };
+  /** The gap between cells, as `ReelSetBuilder.symbolGap(x, y)` takes it. */
+  gap?: { x: number; y: number };
+}
+
+/**
+ * A saved board for {@link ReelSet.restore}: what a game stores to put the
+ * reels back after a reload or a reconnect. `getTargets()` and `pins` give
+ * both halves, and the whole thing survives JSON.
+ */
+export interface RestoreState<Id extends string = string> {
+  /** One column per reel, buffers and per-cell `data` included. */
+  grid: ColumnTarget<Id>[];
+  /**
+   * The pins to put back, replacing any the set has. A `CellPin` from
+   * `reelSet.pins` goes in as it is.
+   */
+  pins?: ReadonlyArray<{ reel: number; cell: number; symbolId: Id } & CellPinOptions>;
 }
 
 /**
@@ -537,45 +578,23 @@ export interface RunCascadeOptions {
  *
  * Teardown cascades: one `reelSet.destroy()` disposes every child.
  */
-export class ReelSet extends Container implements Disposable {
-  /**
-   * zIndex applied to pin overlays so they render above the reel strip.
-   *
-   * **The library's z-index budget**, for reference if you author symbols
-   * that need to layer above defaults:
-   *
-   * | Layer | zIndex | Source |
-   * |---|---|---|
-   * | 1×1 symbol, default | `0 * 100 + arrayIndex` (~0–10) | `symbolData.zIndex ?? 0` |
-   * | 1×1 symbol, elevated (`zIndex: 1` on `symbolData`) | `1 * 100 + arrayIndex` (~100) | `symbolData.zIndex` |
-   * | Big-symbol anchor, default registration | `5 * 100 + arrayIndex` (~500) | recipe convention |
-   * | Pin overlay (sticky/expanding wild during spin) | `10000` | `Z_INDEX_BUDGET.pinOverlay` |
-   *
-   * The 100× multiplier on `symbolData.zIndex` leaves room for per-cell
-   * stacking inside a layer (bottom cells render in front of top cells on
-   * the same layer). The 10000 ceiling on pin overlays is set very high
-   * so a consumer who sets `symbolData.zIndex: 50` (= 5000) still sits
-   * below pins. If you need to stack ABOVE pin overlays. e.g. a win-
-   * presenter symbol promotion. re-parent the symbol to
-   * `viewport.spotlightContainer`, which is its own DisplayObject layer
-   * above pin overlays.
-   */
-  private static readonly PIN_OVERLAY_Z_INDEX = Z_INDEX_BUDGET.pinOverlay;
+export class ReelSet<Id extends string = string> extends Container implements Disposable {
 
   // Not `_events`: that is the PixiJS Container's own listener store, and
   // `super.destroy()` resets it, so a `finally` that unsubscribed from a
   // field of that name after `destroy()` threw.
-  private _bus = new EventEmitter<ReelSetEvents>();
-  private _reels: Reel[];
-  private _viewport: ReelViewport;
-  private _spinController: SpinController;
+  /** @internal */ _bus = new EventEmitter<ReelSetEvents>();
+  private _spinTimeout: number | null;
+  /** @internal */ _reels: Reel[];
+  /** @internal */ _viewport: ReelViewport;
+  /** @internal */ _spinController: SpinController;
   private _speedManager: SpeedManager;
-  private _spotlight: SymbolSpotlight;
-  private _symbolFactory: SymbolFactory;
-  private _frameBuilder: FrameBuilder;
+  /** @internal */ _spotlight: SymbolSpotlight;
+  /** @internal */ _symbolFactory: SymbolFactory;
+  /** @internal */ _frameBuilder: FrameBuilder;
   private _frameAPI: FrameAPI;
-  private _isDestroyed = false;
-  private _pins = new Map<string, CellPin>();
+  /** @internal */ _isDestroyed = false;
+  /** @internal */ _pins = new Map<string, CellPin>();
   /**
    * Visual overlays rendered above the reel viewport while a spin is in
    * motion. Each overlay is a pooled ReelSymbol sitting in the viewport's
@@ -584,15 +603,17 @@ export class ReelSet extends Container implements Disposable {
    * spin:start, destroyed on spin:allLanded. The pin is co-stored so
    * _destroyPinOverlay always has it available even after the pin is
    * removed from `_pins` (e.g. during unpin()).
+   *
+   * @internal
    */
-  private _pinOverlays = new Map<string, { pin: CellPin; overlay: ReelSymbol }>();
+  _pinOverlays = new Map<string, { pin: CellPin; overlay: ReelSymbol }>();
 
   /**
    * MultiWays: target cell counts for the next AdjustPhase. Recorded by
    * `setShape()`, consumed by `SpinController` when it builds AdjustPhase
    * configs. `null` means "no shape change pending".
    */
-  private _targetShape: number[] | null = null;
+  /** @internal */ _targetShape: number[] | null = null;
 
   /**
    * True once `setResult()` has been called for the current spin. Reset on
@@ -601,10 +622,10 @@ export class ReelSet extends Container implements Disposable {
    * cached frames (pins were applied at their pre-migration cells; a later
    * setShape would migrate them but the frames are already built).
    */
-  private _resultSetForCurrentSpin = false;
+  /** @internal */ _resultSetForCurrentSpin = false;
 
   /** Set at construction by the builder when `.multiways(...)` was called. */
-  private _isMultiWaysSlot: boolean;
+  /** @internal */ _isMultiWaysSlot: boolean;
 
   /**
    * Number of `nudge()` calls currently in flight. Reference-counted (not a
@@ -612,46 +633,52 @@ export class ReelSet extends Container implements Disposable {
    * first to settle would otherwise let spin/setResult/pin/setShape race a
    * still-live nudge. Used by those methods to throw while any nudge runs.
    */
-  private _nudgesInFlight = 0;
-  private _multiwaysMinCells = 0;
-  private _multiwaysMaxCells = 0;
-  private _multiwaysReelExtent = 0;
+  /** @internal */ _nudgesInFlight = 0;
+  /** @internal */ _multiwaysMinCells = 0;
+  /** @internal */ _multiwaysMaxCells = 0;
+  /** @internal */ _multiwaysReelExtent = 0;
 
   /** Resolved per-symbol metadata (size, zIndex, etc). */
-  private _symbolsData: Record<string, SymbolData>;
+  /** @internal */ _symbolsData: Record<string, SymbolData>;
 
   /** Builds reels after construction. See `addReels()`. */
-  private _reelFactory: ReelFactory;
+  /** @internal */ _reelFactory: ReelFactory;
   /** True while `expand()` runs: the board is mid-chain, so nothing else may resize it. */
-  private _expanding = false;
+  /** @internal */ _expanding = false;
   /**
    * True from a `refill()` call until its landing: a refill is a stage of the
    * round its spin started, so it spends no pin turns and keeps `'eval'` pins.
    */
-  private _refilling = false;
+  /** @internal */ _refilling = false;
   /**
    * True from the moment an `expand()` step adds its reels until they land:
    * the step's columns were sized for the rows the board had, so the rows may
    * only change between steps.
    */
-  private _expandStepPending = false;
+  /** @internal */ _expandStepPending = false;
   /** Rows `addRows()` added since `build()`, net of `removeRows()`. */
-  private _addedRows = 0;
+  /** @internal */ _addedRows = 0;
   /** Reels the builder made. `removeReels()` with no count goes back to it. */
-  private _builtReelCount: number;
+  /** @internal */ _builtReelCount: number;
   /**
    * Each reel's cells and cell size as built or added, and the rows
    * `addRows()` had added by then; `resetColumns()` goes back to them.
    */
-  private _baseCells: { cells: number; cellMain: number; rows: number }[];
+  /** @internal */ _baseCells: { cells: number; cellMain: number; rows: number }[];
   /** The last `setCurve()`, which reels added after it take instead of the builder's curve. */
-  private _runtimeCurve: ReelCurveInput | ReelCurveInput[] | null = null;
+  /** @internal */ _runtimeCurve: ReelCurveInput | ReelCurveInput[] | null = null;
 
-  /** Horizontal symbol gap (px). Used by `getBlockBounds` for big symbols. */
+  /** @internal */ readonly _clock: ReelClock;
+
+  /** The installed features' methods, which the feature stubs below call. */
+  /** @internal */ readonly _methods: Partial<FeatureMethods>;
 
   constructor(params: ReelSetParams) {
     super();
 
+    this._methods = params.methods ?? {};
+
+    this._clock = params.clock;
     this._reels = params.reels;
     this._builtReelCount = params.reels.length;
     this._baseCells = params.reels.map((reel) => ({ cells: reel.visibleCells, cellMain: reel.cellMain, rows: 0 }));
@@ -667,7 +694,12 @@ export class ReelSet extends Container implements Disposable {
       this._multiwaysReelExtent = params.config.grid.multiways.reelExtent;
     }
 
-    for (const reel of this._reels) this._wireCrossReelResolver(reel);
+    this._spinTimeout = params.spinTimeout === undefined ? DEFAULT_SPIN_TIMEOUT_MS : params.spinTimeout;
+    this._bus.setErrorHandler((error, event) => this._onListenerError(error, event));
+    for (const reel of this._reels) {
+      this._wireCrossReelResolver(reel);
+      this._wireListenerErrors(reel);
+    }
 
     const fb = this._frameBuilder;
     this._frameAPI = {
@@ -695,18 +727,21 @@ export class ReelSet extends Container implements Disposable {
         symbolsData: this._symbolsData,
         peekTargetShape: () => this.peekTargetShape(),
         clearTargetShape: () => this.clearTargetShape(),
-        multiwaysReelExtent: this._multiwaysReelExtent,
-        getPinsOnReel: (reelIndex) => this._pinsOnReel(reelIndex),
-        migratePinsForReel: (reelIndex, newCells) => this._migratePinsForReel(reelIndex, newCells),
-        refreshPinOverlaysForReel: (reelIndex) => this.refreshPinOverlaysForReel(reelIndex),
+        boardTargets: () => this.getTargets(),
+        multiwaysReelExtent: () => this._multiwaysReelExtent,
+        // A set holds pins only when the pins feature is installed.
+        refreshPinOverlaysForReel: (reelIndex) => this._methods.refreshPinOverlaysForReel?.(this, reelIndex),
         buildPinOverlayTweens: (reelIndex, targetCellMain) =>
-          this._buildPinOverlayTweens(reelIndex, targetCellMain),
+          this._methods.pinOverlayTweens?.(this, reelIndex, targetCellMain) ?? [],
       },
+      this._clock,
     );
+    this._spinController._methods = this._methods;
     this._spinController.defaultSkipMode = params.skipMode;
     this._spinController.tumbleHandover = params.tumbleHandover ?? 'board';
 
-    this._spotlight = new SymbolSpotlight(params.reels, params.viewport, this._bus);
+    this._spotlight = new SymbolSpotlight(params.reels, params.viewport, this._bus, this._clock);
+    this._clock.subscribe((state) => this._bus.emit('clock:changed', state));
 
     this.addChild(this._viewport);
 
@@ -714,6 +749,19 @@ export class ReelSet extends Container implements Disposable {
     // pins when the next spin starts.
     this._bus.on('spin:allLanded', () => this._onSpinLanded());
     this._bus.on('spin:start', () => this._onSpinStart());
+    this._bus.on('spin:complete', () => {
+      for (const reel of this._reels) reel.notifyIdle();
+    });
+  }
+
+  /**
+   * The installed implementation of a feature method; throws, naming the
+   * import, when the set was built without that feature.
+   *
+   * @internal
+   */
+  _method<K extends keyof FeatureMethods>(name: K, feature: string): FeatureMethods[K] {
+    return requireMethod(this._methods, name, feature, 'reelSet');
   }
 
   // ─── Event system ──────────────────────────────────────────
@@ -758,10 +806,40 @@ export class ReelSet extends Container implements Disposable {
    * See {@link SpinOptions} for the full contract (event behaviour,
    * setResult interaction, setAnticipation filtering).
    */
-  async spin(options?: SpinOptions): Promise<SpinResult> {
+  async spin(options?: SpinOptions): Promise<SpinResult<Id>> {
     this._assertNoNudgeInFlight('spin');
     this._assertNotExpanding('spin');
-    return this._spinController.spin(options);
+    const withTimeout =
+      this._spinTimeout !== null && options?.timeoutMs === undefined
+        ? { ...options, timeoutMs: this._spinTimeout }
+        : options;
+    return this._spinController.spin(withTimeout) as Promise<SpinResult<Id>>;
+  }
+
+  /**
+   * End the round in flight because the game cannot finish it: the server
+   * request failed, the connection dropped. With no result yet the round is
+   * void and the reels go back to the board they started from, never onto
+   * symbols no server sent; with a result they land on it at once. Either
+   * way `spin:aborted` fires and `spin()` rejects with `reason` (an `Error`
+   * as is, anything else wrapped in an `AbortError`).
+   *
+   * The same recovery runs when the spin's `signal` aborts or its watchdog
+   * (`ReelSetBuilder.spinTimeout`, `SpinOptions.timeoutMs`) runs out. A result
+   * that arrives afterwards is dropped with a `late-result` warning. Returns
+   * `false`, doing nothing, when no round is in flight.
+   *
+   * @example
+   * const round = reelSet.spin();
+   * try {
+   *   reelSet.setResult(await server.spin());
+   * } catch (error) {
+   *   reelSet.abortSpin(error);
+   * }
+   * await round.catch(() => ui.showError());
+   */
+  abortSpin(reason?: unknown): boolean {
+    return this._spinController.abortSpin(reason);
   }
 
   /**
@@ -783,11 +861,23 @@ export class ReelSet extends Container implements Disposable {
    *   { visible: ['A','B','C'] },
    * ]);
    */
-  setResult(symbols: ColumnTarget[]): void {
+  setResult(symbols: ColumnTarget<Id>[]): void {
     this._assertNoNudgeInFlight('setResult');
-    // Before anything else: a `string[][]` here used to blow up deep in the
-    // frame pipeline, AFTER the reels were moving, so the spin never settled.
     this._assertGrid(symbols, 'setResult()');
+    this._assertGridShape(symbols, 'setResult()');
+    if (!this._spinController.isSpinning) {
+      if (this._spinController.lastRoundAborted) {
+        noticeWarn(
+          'late-result',
+          'setResult(): the round this result was for was aborted (signal or timeoutMs) before it ' +
+            'arrived. Ignored; call spin() for a new round.',
+        );
+        return;
+      }
+      throw new Error(
+        'setResult(): no spin in flight. Call spin() first, then setResult() with that round\'s grid.',
+      );
+    }
     const withPins = this._applyPinsToGrid(this._cloneTargets(symbols));
     this._resultSetForCurrentSpin = true;
     this._spinController.setResult(withPins);
@@ -818,6 +908,8 @@ export class ReelSet extends Container implements Disposable {
    * {@link ReelSet.runCascade}. it composes refill, destroySymbols, and
    * win-detection with the same cancellation semantics.
    *
+   * Needs the `cascade` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * const winners = detectWins(currentGrid);
    * await reelSet.destroySymbols(winners);
@@ -834,84 +926,9 @@ export class ReelSet extends Container implements Disposable {
    * });
    */
   async refill(opts: RefillOptions): Promise<RefillResult> {
-    // Same gate as `setResult`. A cascade grid arrives straight off a server
-    // response, so it is the LEAST type-checked input the engine takes: a
-    // stale `bufferAbove` used to sail through here and get silently
-    // random-filled on every stage of the chain.
-    this._assertGrid(opts.grid, 'refill(): grid');
-    const startTime = performance.now();
-    let wasSkipped = false;
-    let skipContext: SkipContext | null = null;
-
-    const onSkip = (info: SkipInfo): void => {
-      wasSkipped = true;
-      skipContext = skipContextOf(info);
-    };
-    this._bus.on('skip:requested', onSkip);
-
-    const onAbort = (): void => {
-      wasSkipped = true;
-      if (this._spinController.isSpinning) {
-        this._spinController.abortSlam();
-      }
-    };
-    // Start the refill first: `abortSlam()` only acts on a refill in flight, so
-    // an already-aborted signal checked before this point slammed nothing and
-    // the whole animation played. `refill()` marks the round as spinning
-    // synchronously, before its first await.
-    this._refilling = true;
-    const refilling = this._spinController.refill(opts);
-    if (opts.signal) {
-      if (opts.signal.aborted) onAbort();
-      else opts.signal.addEventListener('abort', onAbort, { once: true });
-    }
-
-    try {
-      const spinResult = await refilling;
-      return {
-        winnersRefilled: opts.winners.length,
-        finalGrid: spinResult.symbols,
-        wasSkipped: wasSkipped || spinResult.wasSkipped,
-        skipContext: skipContext ?? spinResult.skipContext,
-        duration: performance.now() - startTime,
-      };
-    } finally {
-      // Cleared at the landing already; a refill that never lands (aborted,
-      // destroyed) clears it here.
-      this._refilling = false;
-      this._bus.off('skip:requested', onSkip);
-      if (opts.signal) {
-        opts.signal.removeEventListener('abort', onAbort);
-      }
-    }
+    return this._method('refill', 'cascade')(this, opts);
   }
 
-  /**
-   * Destroy a batch of cells in parallel, deferring to each symbol's own
-   * `playDestroy()` so subclasses (Spine, particles, custom sprites) can
-   * provide art-appropriate disintegration without the spin handler caring.
-   *
-   * This is the canonical "fade out the winners" step in a cascade chain:
-   * call it between win-detection and `refill()`. Every cell's view is
-   * lifted with a high zIndex so the destroy animation isn't clipped by
-   * neighbours. The default `playDestroy` is a brief scale/fade implode;
-   * override it per symbol class for art-appropriate destruction.
-   *
-   *   - Empty `cells` resolves immediately, no work.
-   *   - Out-of-range cells throw. the contract is that you've already
-   *     run win detection on the visible grid, so coords must be valid.
-   *
-   * @example
-   * const winners = detectWinners(reelSet.getVisibleGrid());
-   * await reelSet.destroySymbols(winners);
-   * await reelSet.refill({ winners, grid: nextGrid });
-   *
-   * @example
-   * // Per-cell stagger. disintegrate left-to-right with a 30 ms beat.
-   * await reelSet.destroySymbols(winners, {
-   *   delay: (cell, i) => i * 0.03,
-   * });
-   */
   /**
    * Re-skin cells in place: animate the current symbols out, swap their
    * identities, animate the new ones in.
@@ -933,6 +950,8 @@ export class ReelSet extends Container implements Disposable {
    *
    * Only valid at rest - `setSymbolAt` throws mid-motion.
    *
+   * Needs the `swap` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * // Mystery reveal: the reel peels away, then one symbol arrives late.
    * await reelSet.swapSymbols(
@@ -945,195 +964,39 @@ export class ReelSet extends Container implements Disposable {
    * await reelSet.swapSymbols([{ reel: 1, cell: 1, id: 'GOLD_K' }], { skipOut: true });
    */
   async swapSymbols(swaps: ReadonlyArray<SymbolSwap>, opts?: SwapSymbolsOptions): Promise<void> {
-    if (swaps.length === 0) return;
-
-    for (const swap of swaps) {
-      if (swap.reel < 0 || swap.reel >= this._reels.length) {
-        throw new RangeError(
-          `swapSymbols: reel ${swap.reel} out of range [0, ${this._reels.length})`,
-        );
-      }
-      const reel = this._reels[swap.reel];
-      if (swap.cell < 0 || swap.cell >= reel.visibleCells) {
-        throw new RangeError(
-          `swapSymbols: cell ${swap.cell} out of range [0, ${reel.visibleCells}) ` +
-            `for reel ${swap.reel}`,
-        );
-      }
-    }
-
-    const signal = opts?.signal;
-    const z = opts?.zIndex === undefined ? 1000 : opts.zIndex;
-    const resolveDelay = (
-      spec: number | ((swap: SymbolSwap, index: number) => number) | undefined,
-      swap: SymbolSwap,
-      i: number,
-    ): number => (typeof spec === 'function' ? spec(swap, i) : (spec ?? 0));
-
-    const symbolFor = (swap: SymbolSwap): ReelSymbol => {
-      const reel = this._reels[swap.reel];
-      const sym = reel.getSymbolAt(swap.cell);
-      if (!sym) {
-        throw new Error(
-          `swapSymbols: reel ${swap.reel} has no symbol at visible cell ${swap.cell} ` +
-            `(strip length ${reel.symbols.length}, visibleCells ${reel.visibleCells}). ` +
-            'The reel was torn down or reshaped while a swap was in flight.',
-        );
-      }
-      return sym;
-    };
-
-    // Bumped and restored PER BEAT, not once around the whole call. The swap
-    // recycles the view: `setSymbolAt` may hand the cell a different pooled
-    // instance, and re-activation assigns the new symbol's own zIndex from the
-    // registry. A single restore at the end would push the OLD instance's value
-    // onto the new symbol and quietly override what the registry said.
-    //
-    // Captured rather than assumed to be 0, because a game may have promoted a
-    // symbol itself and a reveal should not silently demote it.
-    const promote = (): Array<[ReelSymbol, number]> => {
-      if (z === null) return [];
-      return swaps.map((swap) => {
-        const sym = symbolFor(swap);
-        const prev = sym.view.zIndex;
-        sym.view.zIndex = z;
-        return [sym, prev] as [ReelSymbol, number];
-      });
-    };
-    const demote = (saved: Array<[ReelSymbol, number]>): void => {
-      for (const [sym, prev] of saved) {
-        if (!sym.isDestroyed) sym.view.zIndex = prev;
-      }
-    };
-
-    let saved: Array<[ReelSymbol, number]> = [];
-    try {
-      if (!opts?.skipOut) {
-        saved = promote();
-        await Promise.all(
-          swaps.map((swap, i) =>
-            symbolFor(swap).playOut({ delay: resolveDelay(opts?.outDelay, swap, i), signal }),
-          ),
-        );
-        demote(saved);
-        saved = [];
-      }
-
-      // The swap itself is NOT skippable and NOT abortable. An aborted reveal
-      // still has to land on the new symbols, or the board disagrees with the
-      // result the server sent.
-      for (const swap of swaps) {
-        this.setSymbolAt(swap.reel, swap.cell, swap.id);
-      }
-      // `setSymbolAt` re-activates the view, which resets it to fully visible.
-      // Hide it again, always: the midpoint of a swap is a dark board, and the
-      // IN beat is what brings it back. Without this the new art pops for a
-      // frame before its entrance begins. Under `skipIn` the board stays dark
-      // and revealing it is the caller's job, which is the point of the flag.
-      for (const swap of swaps) symbolFor(swap).view.alpha = 0;
-
-      if (opts?.holdMs && opts.holdMs > 0 && !signal?.aborted) {
-        await new Promise<void>((r) => setTimeout(r, opts.holdMs));
-      }
-      if (opts?.onSwapped) await opts.onSwapped();
-
-      if (!opts?.skipIn) {
-        saved = promote();
-        await Promise.all(
-          swaps.map((swap, i) =>
-            symbolFor(swap).playIn({ delay: resolveDelay(opts?.inDelay, swap, i), signal }),
-          ),
-        );
-      }
-    } finally {
-      demote(saved);
-    }
+    return this._method('swapSymbols', 'swap')(this, swaps, opts);
   }
 
-  async destroySymbols(
-    cells: ReadonlyArray<Cell>,
-    opts?: DestroySymbolsOptions,
-  ): Promise<void> {
-    if (cells.length === 0) return;
-
-    const resolveDelay = (cell: Cell, i: number): number => {
-      const d = opts?.delay;
-      if (typeof d === 'function') return d(cell, i);
-      return d ?? 0;
-    };
-
-    // Validate up-front so partial work doesn't leave the grid in a half-
-    // destroyed state. Cheap O(n) walk; fails loud with the bad coord.
-    for (const cell of cells) {
-      if (cell.reel < 0 || cell.reel >= this._reels.length) {
-        throw new RangeError(
-          `destroySymbols: cell.reel ${cell.reel} out of range [0, ${this._reels.length})`,
-        );
-      }
-      const reel = this._reels[cell.reel];
-      if (cell.cell < 0 || cell.cell >= reel.visibleCells) {
-        throw new RangeError(
-          `destroySymbols: cell.cell ${cell.cell} out of range [0, ${reel.visibleCells}) ` +
-          `for reel ${cell.reel}`,
-        );
-      }
-    }
-
-    const dim = opts?.dim;
-    if (dim) {
-      this._viewport.showDim(typeof dim === 'number' ? dim : 0.35);
-    }
-
-    const z = opts?.zIndex === undefined ? 1000 : opts.zIndex;
-
-    const signal = opts?.signal;
-    this._bus.emit('cascade:destroy:start', { cells });
-    try {
-      // allSettled (not all) so a single misbehaving playDestroy doesn't
-      // strand its siblings mid-animation. Failed cells are surfaced via
-      // the `failed` field on `cascade:destroy:end` so listeners can log
-      // / replay-mark / alarm; the cell stays at whatever pose its tween
-      // left it in (typically still visible). the next `refill()` resets
-      // it via `_replaceSymbol` regardless.
-      const results = await Promise.allSettled(cells.map((cell, i) => {
-        const reel = this._reels[cell.reel];
-        const sym = reel.getSymbolAt(cell.cell);
-        // The range check above proves `cell.cell` is a legal visible cell, so
-        // a miss here means the strip itself is short or holed - a torn-down
-        // reel still being driven, not a bad coordinate from the caller.
-        // Without this it surfaced as `Cannot read properties of undefined
-        // (reading 'view')` from inside an Array.map, naming neither the cell
-        // nor the reel.
-        if (!sym) {
-          throw new Error(
-            `destroySymbols: reel ${cell.reel} has no symbol at visible cell ` +
-            `${cell.cell} (strip length ${reel.symbols.length}, bufferStart ` +
-            `${reel.bufferStart}, visibleCells ${reel.visibleCells}). The reel ` +
-            'was torn down or reshaped while a cascade was in flight.',
-          );
-        }
-        if (z !== null) sym.view.zIndex = z;
-        return sym.playDestroy({
-          delay: resolveDelay(cell, i),
-          signal,
-        });
-      }));
-      const failed: Cell[] = [];
-      for (let i = 0; i < results.length; i++) {
-        if (results[i].status === 'rejected') {
-          failed.push(cells[i]);
-          noticeWarn(
-            'destroy-rejected',
-            `destroySymbols: cell (${cells[i].reel}, ${cells[i].cell}) playDestroy rejected:`,
-            (results[i] as PromiseRejectedResult).reason,
-          );
-        }
-      }
-      this._bus.emit('cascade:destroy:end',
-        failed.length > 0 ? { cells, failed } : { cells });
-    } finally {
-      if (dim) this._viewport.hideDim();
-    }
+  /**
+   * Destroy a batch of cells in parallel, deferring to each symbol's own
+   * `playDestroy()` so subclasses (Spine, particles, custom sprites) can
+   * provide art-appropriate disintegration without the spin handler caring.
+   *
+   * This is the canonical "fade out the winners" step in a cascade chain:
+   * call it between win-detection and `refill()`. Every cell's view is
+   * lifted with a high zIndex so the destroy animation isn't clipped by
+   * neighbours. The default `playDestroy` is a brief scale/fade implode;
+   * override it per symbol class for art-appropriate destruction.
+   *
+   *   - Empty `cells` resolves immediately, no work.
+   *   - Out-of-range cells throw. the contract is that you've already
+   *     run win detection on the visible grid, so coords must be valid.
+   *
+   * Needs the `cascade` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
+   * @example
+   * const winners = detectWinners(reelSet.getVisibleGrid());
+   * await reelSet.destroySymbols(winners);
+   * await reelSet.refill({ winners, grid: nextGrid });
+   *
+   * @example
+   * // Per-cell stagger. disintegrate left-to-right with a 30 ms beat.
+   * await reelSet.destroySymbols(winners, {
+   *   delay: (cell, i) => i * 0.03,
+   * });
+   */
+  async destroySymbols(cells: ReadonlyArray<Cell>, opts?: DestroySymbolsOptions): Promise<void> {
+    return this._method('destroySymbols', 'cascade')(this, cells, opts);
   }
 
   /**
@@ -1177,151 +1040,11 @@ export class ReelSet extends Container implements Disposable {
    *   when it's done.
    *
    * Requires `.tumble(...)` on the builder (same as `refill()`).
+   *
+   * Needs the `cascade` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   async runCascade(opts: RunCascadeOptions): Promise<RunCascadeResult> {
-    const pauseMs = opts.pauseAfterDestroyMs ?? 250;
-    const maxChain = opts.maxChain ?? 32;
-    let wasSkipped = false;
-    let skipContext: SkipContext | null = null;
-    const onSkip = (info: SkipInfo): void => {
-      // A refill landing at once for a press made before the chain began (in
-      // the opening spin) is that press carried forward, not a new one: the
-      // cascade fast-forwards instead of ending.
-      if (this._spinController.isAutoSlamming) return;
-      wasSkipped = true;
-      skipContext = skipContextOf(info);
-    };
-    this._bus.on('skip:requested', onSkip);
-
-    const onAbort = (): void => {
-      wasSkipped = true;
-      // If a refill is currently animating, slam it so the await unblocks
-      // immediately rather than after the full drop-in. slamStop is a no-op
-      // when the engine is idle (between refills), so we only need this
-      // guard for in-flight cancellation.
-      if (this._spinController.isSpinning) {
-        this._spinController.abortSlam();
-      }
-    };
-    if (opts.signal) {
-      if (opts.signal.aborted) onAbort();
-      else opts.signal.addEventListener('abort', onAbort, { once: true });
-    }
-
-    let chainLength = 0;
-    let totalWinners = 0;
-    let current = this.getVisibleGrid();
-    // A skip press ends the chain, and so does `destroy()`: every await below
-    // can settle after the set is gone (a symbol's exit settles when it is
-    // destroyed), and the next step would move reels that no longer exist.
-    const stopped = (): boolean => wasSkipped || this._isDestroyed;
-
-    try {
-      while (chainLength < maxChain && !stopped()) {
-        const winners = await opts.detectWinners(current, chainLength);
-        if (stopped() || winners.length === 0) break;
-        totalWinners += winners.length;
-
-        const stage = chainLength + 1;
-        this._bus.emit('cascade:chain:start', {
-          chain: stage,
-          winners,
-          currentGrid: current,
-        });
-
-        // Win presentation FIRST. the winners are still on the board.
-        // Awaited so the destroy waits for the presenter pass.
-        if (opts.presentWinners) {
-          await opts.presentWinners({ chain: stage, winners, currentGrid: current });
-          if (stopped()) break;
-        }
-
-        // Forward the round-level abort signal into destroySymbols so a
-        // mid-destroy abort kills the in-flight tweens immediately instead
-        // of letting them run their full ~300 ms. The opts.destroyOptions
-        // signal (if any) takes precedence to honor explicit per-batch
-        // overrides; otherwise we use the cascade-level one.
-        const destroyOpts = opts.destroyOptions?.signal
-          ? opts.destroyOptions
-          : { ...opts.destroyOptions, signal: opts.signal };
-        await this.destroySymbols(winners, destroyOpts);
-        if (stopped()) break;
-
-        if (opts.onCascade) {
-          await opts.onCascade({ chain: stage, winners, currentGrid: current });
-          if (stopped()) break;
-        }
-
-        if (pauseMs > 0) {
-          // Abort-cancellable wait. A plain `setTimeout` would run to
-          // completion regardless of `signal.aborted`, adding up to
-          // `pauseMs` of dead air between an abort and the loop exit.
-          // We race the timer against `signal.aborted` so an abort mid-
-          // pause unblocks the loop within a microtask.
-          await new Promise<void>((resolve) => {
-            const timer = setTimeout(resolve, pauseMs);
-            if (!opts.signal) return;
-            const onAbortPause = (): void => {
-              clearTimeout(timer);
-              resolve();
-            };
-            if (opts.signal.aborted) onAbortPause();
-            else opts.signal.addEventListener('abort', onAbortPause, { once: true });
-          });
-          if (stopped()) break;
-        }
-
-        const next = await opts.nextGrid(current, winners, chainLength);
-        if (stopped()) break;
-
-        const refillMode = opts.refillMode ?? 'combined';
-        // Wrap `opts.gravityHold` in a FACTORY so the user's builder is
-        // invoked at gravity-end (inside `_refillTwoStage`), not at
-        // refill-start. This matters when the builder has side effects.
-        // e.g. `multiplier.bumpTo(chain + 1); return multiplier.done`.
-        // that the player should see synchronized with the gravity-end
-        // beat. Without the wrapping the bump would fire ~the duration
-        // of the gravity stage too early.
-        // Checked here so a bad `nextGrid` names ITSELF rather than surfacing
-        // as a `refill()` error two frames later. `nextGrid` is the callback
-        // that returns a raw server response, so it is where v1 keys arrive.
-        this._assertGrid(next, 'runCascade(): nextGrid');
-        await this.refill({
-          winners: [...winners],
-          grid: next,
-          mode: refillMode,
-          gravityHoldMs: opts.gravityHoldMs,
-          gravityHold: opts.gravityHold
-            ? () => opts.gravityHold!({ chain: stage, winners })
-            : undefined,
-          onGravityComplete: opts.onGravityComplete
-            ? () => opts.onGravityComplete!({ chain: stage, winners })
-            : undefined,
-        });
-        chainLength += 1;
-        current = this.getVisibleGrid();
-
-        this._bus.emit('cascade:chain:end', {
-          chain: stage,
-          winners,
-          nextGrid: current,
-        });
-      }
-    } finally {
-      this._bus.off('skip:requested', onSkip);
-      if (opts.signal) {
-        opts.signal.removeEventListener('abort', onAbort);
-      }
-    }
-
-    const summary: RunCascadeResult = {
-      chainLength,
-      totalWinners,
-      finalGrid: current,
-      wasSkipped,
-      skipContext,
-    };
-    return summary;
+    return this._method('runCascade', 'cascade')(this, opts);
   }
 
   /**
@@ -1363,6 +1086,8 @@ export class ReelSet extends Container implements Disposable {
    * per-step tension SFX / a pitch ramp, and `anticipation:reelEnd` to stop it.
    * For a pitch ramp that tracks the actual slow-down rather than just its
    * start and end, sample `reelSet.reels[i].speedNormalized` from your ticker.
+   *
+   * `protect` needs the `skip` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    *
    * @example
    * // Classic "2 scatters showing" sweep across the last three reels:
@@ -1472,6 +1197,8 @@ export class ReelSet extends Container implements Disposable {
    * says to. Changing the layout after reels have begun landing throws: a reel
    * that already passed the barrier cannot un-pass it, so the new layout would
    * apply to some reels and not others, silently.
+   *
+   * Needs the `skip` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    *
    * @example
    * // Reels 1-2 land together; 3-4 tease, one press each; 5 outlasts them all.
@@ -1670,7 +1397,7 @@ export class ReelSet extends Container implements Disposable {
    * await reelSet.spin(); // landed
    * reelSet.setSymbolAt(2, 1, 'wild'); // swap centre cell to wild
    */
-  setSymbolAt(reel: number, cell: number, symbolId: string): void {
+  setSymbolAt(reel: number, cell: number, symbolId: Id): void {
     if (reel < 0 || reel >= this._reels.length) {
       throw new RangeError(`setSymbolAt: reel ${reel} out of range [0, ${this._reels.length})`);
     }
@@ -1715,6 +1442,8 @@ export class ReelSet extends Container implements Disposable {
    * Rejects with an `AbortError` if `options.signal` aborts or the reel
    * is destroyed mid-tween. `nudge:cancelled` fires on the bus in that case.
    *
+   * Needs the `nudge` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * await reelSet.spin(); // landed
    * await reelSet.nudge(2, { distance: 1, direction: 'forward', incoming: ['wild'] });
@@ -1739,67 +1468,7 @@ export class ReelSet extends Container implements Disposable {
    *   .catch((e) => { if (e.name !== 'AbortError') throw e; });
    */
   async nudge(reel: number, options: NudgeOptions): Promise<{ symbols: string[] }> {
-    if (this._spinController.isSpinning) {
-      throw new Error('nudge: cannot nudge while a spin or refill is in progress.');
-    }
-    if (!Number.isInteger(reel) || reel < 0 || reel >= this._reels.length) {
-      throw new RangeError(`nudge: reel ${reel} out of range [0, ${this._reels.length}).`);
-    }
-    if (this._reels[reel].bufferEnd === 0) {
-      throw new Error(
-        'nudge: requires bufferEnd >= 1. a downward nudge shifts the bottom ' +
-          'visible symbol through the below-window buffer. This reel set was ' +
-          'built with bufferSymbols({ end: 0 }) for tumble-only use.',
-      );
-    }
-    // Pin overlap detection lives at the ReelSet layer (Reel can't see pins).
-    // Nudges would shift symbols out from under a pinned cell visually but
-    // leave the pin record stale: fail loudly instead.
-    for (const pin of this._pins.values()) {
-      if (pin.reel === reel) {
-        throw new Error(
-          `nudge: reel ${reel} has an active pin at cell ${pin.cell}. ` +
-          `Call unpin(${reel}, ${pin.cell}) first if you intend to nudge through it.`,
-        );
-      }
-    }
-
-    this._nudgesInFlight++;
-    try {
-      const result = await this._reels[reel].nudge(options, () => {
-        // Fires after Reel.nudge has validated, pre-placed, and snapped:
-        // right before the GSAP tween starts. Now the bus event matches
-        // observable state.
-        this._bus.emit('nudge:start', {
-          reelIndex: reel,
-          distance: options.distance,
-          direction: options.direction,
-        });
-      });
-      this._bus.emit('nudge:complete', {
-        reelIndex: reel,
-        distance: options.distance,
-        direction: options.direction,
-        symbols: result.symbols,
-      });
-      return result;
-    } catch (err) {
-      const isAbort = err instanceof Error && err.name === 'AbortError';
-      // A set destroyed mid-nudge has already emptied its bus; nobody is left
-      // to hear the cancel. The consumer's `nudge()` await still sees the
-      // AbortError via the re-throw below.
-      if (isAbort && !this._isDestroyed) {
-        this._bus.emit('nudge:cancelled', {
-          reelIndex: reel,
-          distance: options.distance,
-          direction: options.direction,
-          reason: err.message,
-        });
-      }
-      throw err;
-    } finally {
-      this._nudgesInFlight--;
-    }
+    return this._method('nudge', 'nudge')(this, reel, options);
   }
 
   /**
@@ -1812,7 +1481,7 @@ export class ReelSet extends Container implements Disposable {
    * reach `columnTargetToStrip`, come back `undefined`, and get silently
    * random-filled on every stage of a cascade.
    */
-  private _assertGrid(grid: ColumnTarget[], context: string): void {
+  /** @internal */ _assertGrid(grid: ColumnTarget[], context: string): void {
     assertColumnTargets(grid, context);
     const columnKeys = V1_OPTION_KEYS['initialFrame() / setResult() column'];
     for (let i = 0; i < grid.length; i++) {
@@ -1826,6 +1495,37 @@ export class ReelSet extends Container implements Disposable {
     );
   }
 
+  /**
+   * One column per reel, each as long as the reel it lands on: the shape
+   * `setShape()` asked for on a MultiWays round, the reel's own cells
+   * otherwise. A held reel keeps its symbols, so its column is not read.
+   */
+  private _assertGridShape(grid: ColumnTarget[], context: string): void {
+    if (grid.length !== this._reels.length) {
+      throw new RangeError(
+        `${context}: grid has ${grid.length} column(s) but the reel set has ${this._reels.length} reel(s). ` +
+          'Pass one ColumnTarget per reel.',
+      );
+    }
+    for (let i = 0; i < grid.length; i++) {
+      if (this._spinController.isSpinning && this._spinController.isHeld(i)) continue;
+      const expected = this._targetShape?.[i] ?? this._reels[i].visibleCells;
+      if (grid[i].visible.length !== expected) {
+        throw new RangeError(
+          `${context}: column ${i} has ${grid[i].visible.length} visible cell(s) but reel ${i} lands ` +
+            `${expected}.`,
+        );
+      }
+      const data = grid[i].data;
+      if (data && data.length > expected) {
+        throw new RangeError(
+          `${context}: column ${i} has ${data.length} data entries but ${expected} visible cell(s). ` +
+            'data is indexed like visible.',
+        );
+      }
+    }
+  }
+
   private _assertNotExpanding(method: string): void {
     if (this._expanding) {
       throw new Error(
@@ -1835,7 +1535,7 @@ export class ReelSet extends Container implements Disposable {
     }
   }
 
-  private _assertCanResize(method: string): void {
+  /** @internal */ _assertCanResize(method: string): void {
     if (this._spinController.isSpinning) {
       throw new Error(`ReelSet.${method}: cannot change the reel count while the reels spin. Await the spin first.`);
     }
@@ -1849,7 +1549,23 @@ export class ReelSet extends Container implements Disposable {
    * different reel. Without this, per-reel surface returns the sentinel for
    * cross-reel cells. making it inconsistent with `ReelSet.getVisibleGrid()`.
    */
-  private _wireCrossReelResolver(reel: Reel): void {
+  /** A throwing listener on this reel's events reports through the set. */
+  /** @internal */ _wireListenerErrors(reel: Reel): void {
+    reel.events.setErrorHandler((error, event) => this._onListenerError(error, event, reel.reelIndex));
+  }
+
+  private _onListenerError(error: unknown, event: string, reelIndex?: number): void {
+    // Nobody listening, or a `listener:error` listener threw: the log.
+    const own = event === 'listener:error' && reelIndex === undefined;
+    if (own || this._bus.listenerCount('listener:error') === 0) {
+      const where = reelIndex === undefined ? '' : ` on reel ${reelIndex}`;
+      noticeError('listener-threw', `a "${event}" listener${where} threw; the engine carried on:`, error);
+      return;
+    }
+    this._bus.emit('listener:error', reelIndex === undefined ? { event, error } : { event, error, reelIndex });
+  }
+
+  /** @internal */ _wireCrossReelResolver(reel: Reel): void {
     reel.setCrossReelResolver((reelIndex, cell) => {
       const fp = this.getSymbolFootprint(reelIndex, cell);
       const anchorReel = this._reels[fp.anchor.reel];
@@ -1859,7 +1575,8 @@ export class ReelSet extends Container implements Disposable {
     });
   }
 
-  private _assertNoNudgeInFlight(method: string): void {
+  /** @internal */
+  _assertNoNudgeInFlight(method: string): void {
     if (this._nudgesInFlight > 0) {
       throw new Error(
         `ReelSet.${method}: cannot be called while nudge() is in flight. ` +
@@ -1962,6 +1679,58 @@ export class ReelSet extends Container implements Disposable {
     return this._isMultiWaysSlot;
   }
 
+  // ─── Layout and saved boards ───────────────────────────────
+
+  /**
+   * Lay the board out at a new cell size and gap, without rebuilding it: the
+   * symbols, pins, per-cell data and big-symbol blocks stay, every cell is
+   * resized and re-placed, and the mask and viewport follow. For a game that
+   * changes layout with the screen (portrait and landscape) instead of
+   * scaling the whole set.
+   *
+   * A reel at its natural height takes the natural height of the new cell.
+   * A reel the game sized in pixels (`reelExtents()`, a MultiWays
+   * `reelExtent`, a `setColumn()` with `height: 'keep'`) scales with the
+   * cell along the strip. Reels added later are built at the new size.
+   * Emits `layout:changed`. Throws while the reels spin, a nudge runs or
+   * `expand()` runs, and on a size that is not above zero or a negative gap.
+   *
+   * Needs the `layout` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
+   * @example
+   * window.addEventListener('resize', () => {
+   *   const portrait = innerHeight > innerWidth;
+   *   reelSet.resize({ symbolSize: portrait ? { width: 120, height: 120 } : { width: 160, height: 140 } });
+   * });
+   */
+  resize(options: ResizeOptions): void {
+    return this._method('resize', 'layout')(this, options);
+  }
+
+  /**
+   * Put a saved board back in one call, at rest: every column (buffers and
+   * per-cell `data` included) and the pins, which replace any the set has.
+   * What a game does after a reload or a reconnect, before the next spin.
+   *
+   * Save with `{ grid: reelSet.getTargets(), pins: [...reelSet.pins.values()] }`.
+   * On MultiWays each column's length is its reel's shape, so the shape comes
+   * back too. Elsewhere each column must be as long as its reel: grow the
+   * board first (`addReels()`, `addRows()`, `setColumn()`) if the save is of
+   * a grown one. A big symbol gets its whole block.
+   *
+   * Throws, changing nothing, while the reels spin, a nudge runs or
+   * `expand()` runs, and on a grid or pin that does not fit the board.
+   *
+   * Needs the `layout` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
+   * @example
+   * const saved = JSON.parse(localStorage.board);
+   * reelSet.restore(saved);
+   */
+  restore(state: RestoreState<Id>): void {
+    return this._method('restore', 'layout')(this, state);
+  }
+
   // ─── Growing the board ─────────────────────────────────────
 
   /**
@@ -1991,13 +1760,14 @@ export class ReelSet extends Container implements Disposable {
    *
    * Throws while the reels spin, a nudge runs, or `expand()` runs.
    *
+   * Needs the `grow` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * reelSet.addReels(2);                      // two reels at the set's cell count
    * reelSet.addReels(1, { visibleCells: 3 }); // a short reel on a jagged set
    */
   addReels(count: number, options: AddReelsOptions = {}): readonly Reel[] {
-    this._assertCanResize('addReels');
-    return this._addReels(count, options);
+    return this._method('addReels', 'grow')(this, count, options);
   }
 
   /**
@@ -2016,6 +1786,8 @@ export class ReelSet extends Container implements Disposable {
    *
    * Throws while the reels spin, a nudge runs, or `expand()` runs.
    *
+   * Needs the `grow` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * // Start of a round on an Infinity Reels board: back to the built five.
    * reelSet.removeReels();
@@ -2023,32 +1795,7 @@ export class ReelSet extends Container implements Disposable {
    * reelSet.removeReels(2);
    */
   removeReels(count?: number): void {
-    this._assertCanResize('removeReels');
-    const total = this._reels.length;
-    if (count === undefined) {
-      count = total - this._builtReelCount;
-      if (count <= 0) return;
-    }
-    if (!Number.isInteger(count) || count < 1 || count >= total) {
-      throw new RangeError(
-        `removeReels: count must be a whole number from 1 to ${total - 1} (the set has ${total} reels ` +
-          `and keeps at least one), got ${String(count)}.`,
-      );
-    }
-    const from = total - count;
-    for (const pin of [...this._pins.values()]) {
-      if (pin.reel >= from) this.unpin(pin.reel, pin.cell);
-    }
-    if (this._spotlight.isActive) this._spotlight.hide();
-
-    const removed = this._reels.splice(from, count);
-    for (const reel of removed) reel.destroy();
-    this._baseCells.length = from;
-    // A shape recorded for the next landing drops the reels that are gone.
-    if (this._targetShape) this._targetShape.length = from;
-    this._afterBoardChange();
-    this._spinController.onReelsRemoved();
-    this._bus.emit('reels:removed', { from, count });
+    return this._method('removeReels', 'grow')(this, count);
   }
 
   /**
@@ -2068,53 +1815,13 @@ export class ReelSet extends Container implements Disposable {
    * `setShape()` or by an `expand()` column's length. Throws while the reels
    * spin, a nudge runs, or an `expand()` step is in flight.
    *
+   * Needs the `grow` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * reelSet.addRows(1, { cells: res.newRow.map((id) => [id]) }); // 5x3 becomes 5x4
    */
   addRows(count: number, options: AddRowsOptions = {}): void {
-    this._assertCanChangeRows('addRows');
-    if (!Number.isInteger(count) || count < 1) {
-      throw new RangeError(`addRows: count must be a whole number of rows, at least 1 (got ${String(count)}).`);
-    }
-    const cells = options.cells;
-    const rows = this._reels.map((reel) => reel.visibleCells + count);
-    if (cells) {
-      if (cells.length !== this._reels.length) {
-        throw new RangeError(`addRows: cells has ${cells.length} columns for ${this._reels.length} reels.`);
-      }
-      cells.forEach((column, r) => {
-        if (column.length !== count) {
-          throw new RangeError(`addRows: cells column ${r} has ${column.length} ids for ${count} new rows.`);
-        }
-      });
-      this._assertKnownIds(cells.map((column) => ({ visible: [...column] })), 'addRows cells');
-      // A big symbol in the new rows has to fit, as in a landing.
-      this._spinController.coordinateBoard(
-        cells.map((column, r) => ({ visible: [...new Array(rows[r] - count), ...column] })),
-        (r) => rows[r],
-        'land',
-      );
-    }
-    if (this._spotlight.isActive) this._spotlight.hide();
-
-    // Through the big-symbol coordinator, so a block stays one block. The old
-    // buffer below is left out: the new rows sit between it and the window.
-    const board = this._spinController.coordinateBoard(
-      this._reels.map((reel, r) => {
-        const { bufferStart, visible } = reel.getTarget();
-        // A missing id is random-filled, which is what no `cells` asks for.
-        return { bufferStart, visible: [...visible, ...(cells?.[r] ?? new Array(count))] };
-      }),
-      (r) => rows[r],
-      'rest',
-    );
-    this._reels.forEach((reel, r) => {
-      reel.reshape(rows[r], reel.cellMain, reel.bufferStart, reel.bufferEnd);
-      reel.placeSymbols(board[r]);
-    });
-    this._addedRows += count;
-    this._afterBoardChange();
-    this._bus.emit('rows:added', { count, rows: this._reels.map((reel) => reel.visibleCells) });
+    return this._method('addRows', 'grow')(this, count, options);
   }
 
   /**
@@ -2128,53 +1835,17 @@ export class ReelSet extends Container implements Disposable {
    * block still fits the buffer below; a taller one is replaced by random
    * symbols. Throws where `addRows()` does.
    *
+   * Needs the `grow` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * reelSet.removeRows(); // next round: back to the rows the builder made
    */
   removeRows(count?: number): void {
-    this._assertCanChangeRows('removeRows');
-    if (count === undefined) {
-      count = this._addedRows;
-      if (count <= 0) return;
-    }
-    const shortest = Math.min(...this._reels.map((reel) => reel.visibleCells));
-    if (!Number.isInteger(count) || count < 1 || count >= shortest) {
-      throw new RangeError(
-        `removeRows: count must be a whole number from 1 to ${shortest - 1} (the shortest reel has ` +
-          `${shortest} rows and keeps at least one), got ${String(count)}.`,
-      );
-    }
-    for (const pin of [...this._pins.values()]) {
-      if (pin.cell >= this._reels[pin.reel].visibleCells - count) this.unpin(pin.reel, pin.cell);
-    }
-    if (this._spotlight.isActive) this._spotlight.hide();
-
-    const rows = this._reels.map((reel) => reel.visibleCells - count);
-    const board = this._spinController.coordinateBoard(
-      this._reels.map((reel, r) => {
-        const { bufferStart, visible } = reel.getTarget();
-        return { bufferStart, visible: visible.slice(0, rows[r]) };
-      }),
-      (r) => rows[r],
-      'rest',
-    );
-    this._reels.forEach((reel, r) => {
-      reel.reshape(rows[r], reel.cellMain, reel.bufferStart, reel.bufferEnd);
-      reel.placeSymbols(board[r]);
-    });
-    this._addedRows = Math.max(0, this._addedRows - count);
-    this._afterBoardChange();
-    this._bus.emit('rows:removed', { count, rows: this._reels.map((reel) => reel.visibleCells) });
-  }
-
-  /** `addRows()` / `removeRows()` guard: not on MultiWays, and {@link _assertAtRest}. */
-  private _assertCanChangeRows(method: string): void {
-    if (this._isMultiWaysSlot) this._throwMultiWaysRows(method);
-    this._assertAtRest(method);
+    return this._method('removeRows', 'grow')(this, count);
   }
 
   /** At rest, and only between `expand()` steps. */
-  private _assertAtRest(method: string): void {
+  /** @internal */ _assertAtRest(method: string): void {
     if (this._spinController.isSpinning) {
       throw new Error(`ReelSet.${method}: cannot change the board while the reels spin. Await the spin first.`);
     }
@@ -2185,13 +1856,6 @@ export class ReelSet extends Container implements Disposable {
           'the board had when it started. Change the rows between steps, in onStepLanded.',
       );
     }
-  }
-
-  private _throwMultiWaysRows(method: string): never {
-    throw new Error(
-      `ReelSet.${method}: a MultiWays set's rows are its reels' shapes. Land more of them with ` +
-        "setShape() on a spin, or with an expand() column's length.",
-    );
   }
 
   /**
@@ -2217,24 +1881,14 @@ export class ReelSet extends Container implements Disposable {
    * geometry), while the reels spin, a nudge runs, or an `expand()` step is
    * in flight; between steps, in `onStepLanded`, is fine.
    *
+   * Needs the `grow` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * reelSet.setColumn(0, { visible: ['Q', 'Q', 'Q', 'Q', 'Q', 'Q', 'wheat'] }); // reel 0 grows to 7
    * reelSet.setColumn(2, { visible: ['A', 'K', 'K', 'J', 'A'] }, { height: 'keep' }); // 5 smaller cells
    */
-  setColumn(reel: number, column: ColumnTarget, options: SetColumnOptions = {}): void {
-    this._assertAtRest('setColumn');
-    this._assertReelInRange(reel, 'setColumn');
-    assertColumnTargets([column], 'setColumn()');
-    assertNoV1Keys(column, V1_OPTION_KEYS['initialFrame() / setResult() column'], 'setColumn() column');
-    if (column.visible.length < 1) {
-      throw new RangeError('setColumn: a reel needs at least one visible cell.');
-    }
-    const first = this._reels[0];
-    assertBufferCountsInRange([column], [first.bufferStart], [first.bufferEnd], 'setColumn');
-    this._assertKnownIds([column], 'setColumn');
-    this._assertNoWideBlock(reel, column, 'setColumn');
-    const geometry = this._columnGeometry(reel, column.visible.length, options, 'setColumn');
-    this._setColumn(reel, column, { check: column, ...geometry });
+  setColumn(reel: number, column: ColumnTarget<Id>, options: SetColumnOptions = {}): void {
+    return this._method('setColumn', 'grow')(this, reel, column, options);
   }
 
   /**
@@ -2255,6 +1909,8 @@ export class ReelSet extends Container implements Disposable {
    * The server decides the ids; this places them. The new cells are `from`
    * to `from + count - 1` on the reel, for animating the split.
    *
+   * Needs the `grow` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * const { from, count } = reelSet.splitSymbol(0, 0, ['Q', 'Q', 'Q', 'Q', 'Q', 'Q']); // a 1x3 Q into six
    * reelSet.splitSymbol(3, 2, ['A', 'A'], { height: 'keep' }); // one A into two, the reel as tall as before
@@ -2265,66 +1921,7 @@ export class ReelSet extends Container implements Disposable {
     ids: readonly string[],
     options: SetColumnOptions = {},
   ): { reelIndex: number; from: number; count: number } {
-    this._assertAtRest('splitSymbol');
-    this._assertReelInRange(reel, 'splitSymbol');
-    const target = this._reels[reel];
-    if (!Number.isInteger(cell) || cell < 0 || cell >= target.visibleCells) {
-      throw new RangeError(`splitSymbol: cell ${String(cell)} out of range [0, ${target.visibleCells}).`);
-    }
-    const { anchor, size } = this.getSymbolFootprint(reel, cell);
-    if (size.reels !== 1) {
-      throw new Error(
-        `splitSymbol: (reel ${reel}, cell ${cell}) is part of a ${size.reels}x${size.cells} block. ` +
-          'Only a symbol one reel wide splits.',
-      );
-    }
-    const end = anchor.cell + size.cells;
-    if (anchor.cell < 0 || end > target.visibleCells) {
-      throw new Error(
-        `splitSymbol: the symbol at (reel ${reel}, cell ${anchor.cell}) runs past the reel's window; ` +
-          'only a symbol in full view splits.',
-      );
-    }
-    if (ids.length < 1) {
-      throw new RangeError('splitSymbol: ids must name at least one symbol.');
-    }
-    this._assertKnownIds([{ visible: [...ids] }], 'splitSymbol ids');
-    // Past the ids are the cells below, which keep their symbols.
-    for (let k = 0; k < ids.length; ) {
-      const span = this._symbolsData[ids[k]]?.size?.cells ?? 1;
-      if (k + span > ids.length) {
-        throw new RangeError(
-          `splitSymbol: '${ids[k]}' at ids[${k}] covers ${span} cells, but the ids end ${ids.length - k} ` +
-            'cells on. A big symbol in ids has to end inside them.',
-        );
-      }
-      k += span;
-    }
-    for (let c = anchor.cell; c < end; c++) {
-      const pin = this._pins.get(pinKey(reel, c));
-      if (pin) {
-        throw new Error(
-          `splitSymbol: (reel ${reel}, cell ${c}) is pinned to '${pin.symbolId}'. Unpin it before it ` +
-            'splits, or pin the new cells after.',
-        );
-      }
-    }
-
-    const { bufferStart, visible, bufferEnd } = target.getTarget();
-    const after = visible.length - end;
-    const column: ColumnTarget = {
-      bufferStart,
-      visible: [...visible.slice(0, anchor.cell), ...ids, ...visible.slice(end)],
-      bufferEnd,
-    };
-    this._assertNoWideBlock(reel, column, 'splitSymbol');
-    this._setColumn(reel, column, {
-      // Only the new cells are new: what the reel already shows fit as it was.
-      check: { visible: [...new Array<string>(anchor.cell), ...ids, ...new Array<string>(after)] },
-      shift: { from: end, by: ids.length - size.cells },
-      ...this._columnGeometry(reel, column.visible.length, options, 'splitSymbol'),
-    });
-    return { reelIndex: reel, from: anchor.cell, count: ids.length };
+    return this._method('splitSymbol', 'grow')(this, reel, cell, ids, options);
   }
 
   /**
@@ -2336,197 +1933,14 @@ export class ReelSet extends Container implements Disposable {
    * after `removeReels()`. Not on MultiWays, where the next `setShape()` sets
    * every reel's cells; otherwise throws where `setColumn()` does.
    *
+   * Needs the `grow` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * reelSet.removeReels();  // next round: back to the builder's reels
    * reelSet.resetColumns(); // and to their cells
    */
   resetColumns(): void {
-    this._assertCanChangeRows('resetColumns');
-    this._reels.forEach((reel, r) => {
-      const base = this._baseCells[r];
-      // A reel added after addRows() was built with those rows; they go too.
-      const cells = base.cells - base.rows;
-      if (reel.visibleCells === cells && Math.abs(reel.cellMain - base.cellMain) < 1e-9) return;
-      const { bufferStart, visible, bufferEnd } = reel.getTarget();
-      const kept = visible.length > cells ? visible.slice(0, cells) : [...visible, ...new Array<string>(cells - visible.length)];
-      this._setColumn(r, { bufferStart, visible: kept, bufferEnd }, { cellMain: base.cellMain });
-    });
-    this._addedRows = 0;
-  }
-
-  /**
-   * The cell size `reel` takes at `cells` cells under `options.height`: its
-   * own for `'grow'`; for `'keep'`, its height shared out, with that height
-   * passed on so it does not drift by rounding through the cell size.
-   */
-  private _columnGeometry(
-    reel: number,
-    cells: number,
-    options: SetColumnOptions,
-    method: string,
-  ): { cellMain: number; extent?: number } {
-    const height = options.height ?? (this._isMultiWaysSlot ? 'keep' : 'grow');
-    const target = this._reels[reel];
-    if (height === 'grow') {
-      if (this._isMultiWaysSlot) {
-        throw new Error(
-          `ReelSet.${method}: a MultiWays reel's height is fixed (multiways reelExtent), so it cannot ` +
-            "grow. Use height: 'keep', the default there.",
-        );
-      }
-      return { cellMain: target.cellMain };
-    }
-    if (height !== 'keep') {
-      throw new RangeError(`ReelSet.${method}: height must be 'grow' or 'keep', got ${String(height)}.`);
-    }
-    if (this._isMultiWaysSlot && (cells < this._multiwaysMinCells || cells > this._multiwaysMaxCells)) {
-      throw new RangeError(
-        `ReelSet.${method}: ${cells} cells is outside the MultiWays range ` +
-          `[${this._multiwaysMinCells}, ${this._multiwaysMaxCells}]. Raise the builder's multiways({ maxCells }) ` +
-          'to split further.',
-      );
-    }
-    const extent = this._isMultiWaysSlot ? this._multiwaysReelExtent : target.extent;
-    const cellMain = (extent - (cells - 1) * target.mainGap) / cells;
-    if (!(cellMain > 0)) {
-      throw new RangeError(
-        `ReelSet.${method}: ${cells} cells with ${target.mainGap}px gaps do not fit reel ${reel}'s ${extent}px.`,
-      );
-    }
-    return { cellMain, extent };
-  }
-
-  /**
-   * `setColumn()` past its argument checks. `check` is the content that is
-   * new to the board, held to a landing's rule that a big symbol fits, and
-   * to the rule that a pin keeps its symbol; `shift` moves the pins at and
-   * after a cell along with their symbols; `cellMain` (and `extent`, for a
-   * kept height) is the reel's geometry after.
-   */
-  private _setColumn(
-    reel: number,
-    column: ColumnTarget,
-    opts: { check?: ColumnTarget; shift?: { from: number; by: number }; cellMain: number; extent?: number },
-  ): void {
-    const cells = column.visible.length;
-    const rows = this._reels.map((r, i) => (i === reel ? cells : r.visibleCells));
-    const cellsFor = (r: number): number => rows[r];
-    const shift = opts.shift;
-    const pins = [...this._pins.values()].filter((p) => p.reel === reel);
-    const cellAfter = (pin: CellPin): number => (shift && pin.cell >= shift.from ? pin.cell + shift.by : pin.cell);
-    if (opts.check) {
-      const check = opts.check;
-      this._spinController.coordinateBoard(
-        this._reels.map((r, i) => (i === reel ? check : { visible: new Array<string>(r.visibleCells) })),
-        cellsFor,
-        'land',
-      );
-      for (const pin of pins) {
-        const cell = cellAfter(pin);
-        if (cell < cells && column.visible[cell] !== pin.symbolId) {
-          throw new Error(
-            `ReelSet.setColumn: (reel ${reel}, cell ${cell}) is pinned to '${pin.symbolId}', but the column ` +
-              `shows '${String(column.visible[cell])}' there. Unpin it first, or keep the pinned symbol.`,
-          );
-        }
-      }
-    }
-
-    const target = this._reels[reel];
-    const fromCells = target.visibleCells;
-    const moved: { pin: CellPin; from: number }[] = [];
-    if (shift && shift.by !== 0) {
-      const riding = pins.filter((p) => p.cell >= shift.from);
-      for (const pin of riding) this._pins.delete(pinKey(reel, pin.cell));
-      for (const pin of riding) {
-        const next: CellPin = { ...pin, cell: pin.cell + shift.by, originCell: pin.originCell + shift.by };
-        this._pins.set(pinKey(reel, next.cell), next);
-        moved.push({ pin: next, from: pin.cell });
-      }
-    }
-    for (const pin of [...this._pins.values()]) {
-      if (pin.reel === reel && pin.cell >= cells) this.unpin(pin.reel, pin.cell);
-    }
-    if (this._spotlight.isActive) this._spotlight.hide();
-
-    // The rest of the board is replayed through the coordinator. On this reel
-    // only the cells that change are replaced; the other reels keep theirs
-    // unless the replay changed them.
-    const board = this._spinController.coordinateBoard(
-      this._reels.map((r, i) => (i === reel ? column : r.getTarget())),
-      cellsFor,
-      'rest',
-    );
-    target.editStrip(columnTargetToStrip(board[reel], target.bufferStart), cells, opts.cellMain, opts.extent);
-    this._reels.forEach((r, i) => {
-      if (i !== reel && !this._showsTarget(r, board[i])) r.placeSymbols(board[i]);
-    });
-    this._afterBoardChange();
-    if (this._maskShowsBuffers()) {
-      noticeWarnOnce(
-        'shared-mask-jagged',
-        'ReelSet.setColumn: the reels now differ in height, but the mask covers the board as one box, so a ' +
-          "shorter reel shows the buffer cells past its window. Use a per-reel mask: RectMaskStrategy, or " +
-          "RoundedRectMaskStrategy({ scope: 'reel' }).",
-      );
-    }
-    this._bus.emit('column:set', { reelIndex: reel, fromCells, toCells: cells });
-    for (const { pin, from } of moved) this._bus.emit('pin:moved', pin, { reel, cell: from });
-  }
-
-  /**
-   * Whether the mask shows anything just past a shorter reel's window, where
-   * its buffer cells sit: what one box over reels of different heights does,
-   * whichever strategy drew it.
-   */
-  private _maskShowsBuffers(): boolean {
-    const mask = this._viewport.maskGraphics;
-    const tallest = this._tallestExtent();
-    return this._reels.some((reel) => {
-      if (tallest - reel.extent < 1) return false;
-      const cross = reel.axis.getCross(reel.container) + reel.cellCross / 2;
-      return [reel.mainOffset - 1, reel.mainOffset + reel.extent + 1]
-        .filter((main) => main > 0 && main < tallest)
-        .some((main) => mask.containsPoint(reel.axis.toScreen(cross, main)));
-    });
-  }
-
-  /**
-   * A block wider than one reel spans reels that share one cell size and one
-   * offset; one of them changing alone would cut it out of line with the rest.
-   */
-  private _assertNoWideBlock(reel: number, column: ColumnTarget, method: string): void {
-    for (let cell = 0; cell < this._reels[reel].visibleCells; cell++) {
-      const { anchor, size } = this.getSymbolFootprint(reel, cell);
-      if (size.reels > 1) {
-        throw new Error(
-          `ReelSet.${method}: reel ${reel} is covered by a ${size.reels}x${size.cells} block anchored at ` +
-            `(reel ${anchor.reel}, cell ${anchor.cell}). A reel a block spans cannot change on its own, ` +
-            "or the block's reels stop lining up.",
-        );
-      }
-    }
-    for (const id of [...(column.bufferStart ?? []), ...column.visible, ...(column.bufferEnd ?? [])]) {
-      const size = id === undefined ? undefined : this._symbolsData[id]?.size;
-      if (size && size.reels > 1) {
-        throw new Error(
-          `ReelSet.${method}: '${id}' (${size.reels}x${size.cells}) spans ${size.reels} reels; a column ` +
-            'set on one reel holds only symbols one reel wide.',
-        );
-      }
-    }
-  }
-
-  /** Whether `reel` already shows `target`, slot for slot. */
-  private _showsTarget(reel: Reel, target: ColumnTarget): boolean {
-    const strip = columnTargetToStrip(target, reel.bufferStart);
-    return strip.length === reel.symbols.length && strip.every((id, i) => id === reel.symbols[i].symbolId);
-  }
-
-  private _assertReelInRange(reel: number, method: string): void {
-    if (!Number.isInteger(reel) || reel < 0 || reel >= this._reels.length) {
-      throw new RangeError(`${method}: reel ${String(reel)} out of range [0, ${this._reels.length}).`);
-    }
+    return this._method('resetColumns', 'grow')(this);
   }
 
   /**
@@ -2591,143 +2005,11 @@ export class ReelSet extends Container implements Disposable {
    * Resolves with the final board. Throws while the reels spin, a nudge runs
    * or another `expand()` runs, and `spin()`, `addReels()`, `removeReels()`
    * throw while it runs.
+   *
+   * Needs the `grow` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   async expand(options: ExpandOptions): Promise<ExpandResult> {
-    this._assertCanResize('expand');
-    const columns = options.columns as ColumnTarget[];
-    assertColumnTargets(columns, 'expand() columns');
-    const columnKeys = V1_OPTION_KEYS['initialFrame() / setResult() column'];
-    for (let i = 0; i < columns.length; i++) {
-      assertNoV1Keys(columns[i], columnKeys, `expand() column ${i}`);
-    }
-    const bufferStart = this._reels[0].bufferStart;
-    const bufferEnd = this._reels[0].bufferEnd;
-    assertBufferCountsInRange(
-      columns,
-      columns.map(() => bufferStart),
-      columns.map(() => bufferEnd),
-      'expand() columns',
-    );
-    const shapes = columns.map((c) => c.visible.length);
-    const start = this._reels.length;
-    // Heights are checked again per step, against the board as it is then: an
-    // `addRows()` between steps makes room for a taller column.
-    shapes.forEach((cells, i) => this._assertAddableCells(start + i, cells, `expand() column ${i}`, false));
-    this._assertKnownIds(columns, 'expand()');
-    // An options object is the same for every step: check it before any reel
-    // exists. A function's answer is checked per step, before that step's reels.
-    const anticipation = options.anticipation;
-    if (typeof anticipation === 'object') assertAnticipationOptions(anticipation, 'expand() anticipation');
-    const plan = planExpandSteps(columns, options.step, this._symbolsData, bufferStart, bufferEnd, start);
-    this._spinController.resolveSpinMode(options.mode);
-
-    const result: ExpandResult = {
-      from: start,
-      reelCount: start,
-      steps: 0,
-      symbols: this.getVisibleGrid(),
-      wasSkipped: false,
-    };
-    if (columns.length === 0) return result;
-
-    const signal = options.signal;
-    // Lands the step in flight when the caller aborts. Never on a destroyed
-    // set: the caller's own teardown may abort after destroying it.
-    const slam = (): void => {
-      if (!this._isDestroyed && this._spinController.isSpinning) this.slamStop();
-    };
-    // A set destroyed mid-step rejects that step's spin, and the `finally`
-    // below runs on a torn-down set: let go of the caller's signal here.
-    const onDestroyed = (): void => signal?.removeEventListener('abort', slam);
-    if (signal) this._bus.on('destroyed', onDestroyed);
-    this._expanding = true;
-    let completed = false;
-    this._bus.emit('expand:start', { from: start, to: start + columns.length, steps: plan.length });
-    try {
-      for (let k = 0, index = 0; k < columns.length; index++) {
-        // A hook may have started a nudge and not awaited it. Say so here,
-        // not from inside the setResult() this step makes on its behalf.
-        if (this._nudgesInFlight > 0) {
-          throw new Error(
-            'expand(): a nudge() is still running as the next step starts. Await the ' +
-              'nudge() promise inside the onStepAdded / onStepLanded hook that started it.',
-          );
-        }
-        const fastForward = signal?.aborted === true;
-        const count = fastForward ? columns.length - k : plan[index];
-        const from = this._reels.length;
-        const step: ExpandStep = { index, from, count, reelCount: from + count, fastForward };
-        // The step's tease is decided before its reels exist, so a bad answer
-        // from an `anticipation` function throws on the board as it stands.
-        const tease = fastForward ? false : typeof anticipation === 'function' ? anticipation(step) : anticipation;
-        if (typeof anticipation === 'function' && typeof tease === 'object') {
-          assertAnticipationOptions(tease, `expand() anticipation for step ${index}`);
-        }
-        // Reels are added at the spin-time geometry; a MultiWays reel takes
-        // its landed shape from the step's setShape() like any other reel.
-        this._expandStepPending = true;
-        this._addReels(
-          count,
-          this._isMultiWaysSlot ? {} : { visibleCells: shapes.slice(k, k + count) },
-          (i) => `expand() column ${k + i}`,
-        );
-        this._bus.emit('expand:stepAdded', step);
-        await options.onStepAdded?.(step);
-
-        const held = Array.from({ length: from }, (_, i) => i);
-        // Everything below was validated up front, so nothing should throw
-        // between starting the spin and handing it its result. If something
-        // does, abort the spin rather than leave the new reels spinning.
-        const failsafe = new AbortController();
-        const spinDone = this._spinController.spin(
-          { holdReels: held, mode: options.mode, signal: failsafe.signal },
-          { continueRound: true, stagger: 'spinning' },
-        );
-        try {
-          if (this._isMultiWaysSlot) {
-            this.setShape(this._reels.map((r, i) => (i < from ? r.visibleCells : shapes[k + i - from])));
-          }
-          if (tease) {
-            this.setAnticipation(Array.from({ length: count }, (_, i) => from + i), tease === true ? 0 : tease);
-          }
-          // Held columns are never read; the board's own targets keep the grid
-          // valid for the big-symbol coordinator and the pin overlay.
-          this.setResult([...this.getTargets().slice(0, from), ...columns.slice(k, k + count)]);
-        } catch (err) {
-          failsafe.abort(err);
-          await spinDone.catch(() => undefined);
-          throw err;
-        }
-
-        // Checked again here: the signal may have aborted while `onStepAdded` ran.
-        if (fastForward || signal?.aborted) slam();
-        else signal?.addEventListener('abort', slam, { once: true });
-        // Removed however the step ends, so a rejected step leaves nothing on
-        // the caller's signal to slam a later, unrelated spin.
-        const spun = await spinDone.finally(() => signal?.removeEventListener('abort', slam));
-        this._expandStepPending = false;
-
-        if (spun.wasSkipped || fastForward || signal?.aborted) result.wasSkipped = true;
-        const landed: ExpandStepLanded = { ...step, result: spun };
-        this._bus.emit('expand:stepLanded', landed);
-        await options.onStepLanded?.(landed);
-        result.steps++;
-        k += count;
-      }
-      completed = true;
-    } finally {
-      this._bus.off('destroyed', onDestroyed);
-      this._expanding = false;
-      this._expandStepPending = false;
-      // A press during the last step's `onStepLanded` has no step left to land.
-      this._spinController.clearCarriedSkip();
-      if (!completed) this._bus.emit('expand:end', 'failed');
-    }
-    result.reelCount = this._reels.length;
-    result.symbols = this.getVisibleGrid();
-    this._bus.emit('expand:complete', result);
-    this._bus.emit('expand:end', 'complete');
-    return result;
+    return this._method('expand', 'grow')(this, options);
   }
 
   /**
@@ -2740,97 +2022,8 @@ export class ReelSet extends Container implements Disposable {
     return this._expanding;
   }
 
-  /** `addReels()` without the idle guard, for `expand()`, which names its columns. */
-  private _addReels(
-    count: number,
-    options: AddReelsOptions,
-    label: (k: number) => string = (k) => `addReels: reel ${k}`,
-  ): Reel[] {
-    if (!Number.isInteger(count) || count < 1) {
-      throw new RangeError(`addReels: count must be a whole number of reels, at least 1 (got ${String(count)}).`);
-    }
-    const cellsOption = options.visibleCells;
-    if (Array.isArray(cellsOption) && cellsOption.length !== count) {
-      throw new RangeError(
-        `addReels: visibleCells has ${cellsOption.length} entries for ${count} new reel${count > 1 ? 's' : ''}.`,
-      );
-    }
-    // The last reel's cells as built or added, with the rows addRows() added
-    // since: a split or setColumn() on it does not change what a new reel gets.
-    const last = this._baseCells[this._baseCells.length - 1];
-    const lastCells = last.cells + this._addedRows - last.rows;
-    const cellsFor = (k: number): number =>
-      cellsOption === undefined
-        ? this._isMultiWaysSlot
-          ? this._multiwaysMaxCells
-          : lastCells
-        : typeof cellsOption === 'number'
-          ? cellsOption
-          : (cellsOption as readonly number[])[k];
-    const from = this._reels.length;
-    for (let k = 0; k < count; k++) this._assertAddableCells(from + k, cellsFor(k), label(k));
-    const seeds = options.initialFrame as ColumnTarget[] | undefined;
-    if (seeds) {
-      assertColumnTargets(seeds, 'addReels initialFrame');
-      if (seeds.length !== count) {
-        throw new RangeError(`addReels: initialFrame has ${seeds.length} columns for ${count} new reels.`);
-      }
-      const columnKeys = V1_OPTION_KEYS['initialFrame() / setResult() column'];
-      seeds.forEach((seed, k) => assertNoV1Keys(seed, columnKeys, `addReels initialFrame column ${k}`));
-      const b = this._reels[0];
-      assertBufferCountsInRange(
-        seeds,
-        seeds.map(() => b.bufferStart),
-        seeds.map(() => b.bufferEnd),
-        'addReels initialFrame',
-      );
-      // Checked here, not left to the reel being built: a throw half-way
-      // through the loop below would leave the set with some of its reels.
-      this._assertKnownIds(seeds, 'addReels initialFrame');
-    }
-    // Seeded the way a landing places a result: a big symbol gets its whole
-    // block, and one that does not fit on the new reels throws here.
-    const placed = seeds
-      ? this._spinController.coordinateBoard(
-          seeds,
-          (k) => (this._isMultiWaysSlot ? this._multiwaysMaxCells : cellsFor(k)),
-          'land',
-        )
-      : undefined;
-
-    const total = from + count;
-    const tallest = this._tallestExtent();
-    const added: Reel[] = [];
-    for (let k = 0; k < count; k++) {
-      const reelIndex = from + k;
-      // MultiWays reels share one spin-time geometry and reshape at land.
-      const cells = this._isMultiWaysSlot ? this._multiwaysMaxCells : cellsFor(k);
-      const extent = this._reelFactory.extentFor(reelIndex, cells);
-      const reel = this._reelFactory.create(reelIndex, cells, extent, total, placed?.[k], tallest);
-      // A curve set at runtime is the board's curve now, not the builder's. A
-      // per-reel one covers the reels it named; past its end, its last entry.
-      const curve = this._runtimeCurve;
-      if (curve !== null) reel.setCurve(Array.isArray(curve) ? curve[Math.min(reelIndex, curve.length - 1)] : curve);
-      this._wireCrossReelResolver(reel);
-      this._spinController.attachReel(reel);
-      this._reels.push(reel);
-      added.push(reel);
-    }
-    this._afterBoardChange();
-    this._spinController.onReelsAdded(from);
-    if (this._isMultiWaysSlot && cellsOption !== undefined) {
-      for (let k = 0; k < count; k++) this._spinController.reshapeReel(from + k, cellsFor(k));
-    }
-    // A shape `setShape()` recorded for the next landing names every reel the
-    // board had then. The new reels land at the shape they have now.
-    if (this._targetShape) this._targetShape.push(...added.map((r) => r.visibleCells));
-    this._baseCells.push(...added.map((r) => ({ cells: r.visibleCells, cellMain: r.cellMain, rows: this._addedRows })));
-    this._bus.emit('reels:added', { from, count });
-    return added;
-  }
-
   /** Throw on an id no symbol is registered under, before anything is built from it. */
-  private _assertKnownIds(columns: readonly ColumnTarget[], context: string): void {
+  /** @internal */ _assertKnownIds(columns: readonly ColumnTarget[], context: string): void {
     columns.forEach((column, i) => {
       for (const id of [...(column.bufferStart ?? []), ...column.visible, ...(column.bufferEnd ?? [])]) {
         if (id !== undefined && !Object.prototype.hasOwnProperty.call(this._symbolsData, id)) {
@@ -2842,37 +2035,8 @@ export class ReelSet extends Container implements Disposable {
     });
   }
 
-  /**
-   * Validate the visible-cell count of a reel about to be added at
-   * `reelIndex`. `height: false` leaves out the check against the board's
-   * tallest reel, for a column whose step may come after an `addRows()`.
-   */
-  private _assertAddableCells(reelIndex: number, cells: number, context: string, height = true): void {
-    if (!Number.isInteger(cells) || cells < 1) {
-      throw new RangeError(`${context}: a reel needs a whole number of visible cells, at least 1 (got ${String(cells)}).`);
-    }
-    if (this._isMultiWaysSlot) {
-      if (cells < this._multiwaysMinCells || cells > this._multiwaysMaxCells) {
-        throw new RangeError(
-          `${context}: ${cells} cells is outside multiways [${this._multiwaysMinCells}, ${this._multiwaysMaxCells}].`,
-        );
-      }
-      return;
-    }
-    if (!height) return;
-    const extent = this._reelFactory.extentFor(reelIndex, cells);
-    const tallest = this._tallestExtent();
-    // A float tolerance: extents are sums of cell sizes and gaps.
-    if (extent > tallest + 1e-6) {
-      throw new RangeError(
-        `${context}: ${cells} cells (${extent}px) is taller than the board's tallest reel ` +
-          `(${tallest}px). Grow the board first with addRows(), between expand() steps in onStepLanded.`,
-      );
-    }
-  }
-
   /** The board's tallest strip as it is now, which the viewport's main extent is sized to. */
-  private _tallestExtent(): number {
+  /** @internal */ _tallestExtent(): number {
     if (this._isMultiWaysSlot) return this._multiwaysReelExtent;
     let tallest = 0;
     for (const reel of this._reels) tallest = Math.max(tallest, reel.extent);
@@ -2883,7 +2047,7 @@ export class ReelSet extends Container implements Disposable {
    * Re-sync everything sized from the board, after its reel count or its rows
    * changed: each reel's count and place, the viewport, the mask, the pool.
    */
-  private _afterBoardChange(): void {
+  /** @internal */ _afterBoardChange(): void {
     const total = this._reels.length;
     const tallest = this._tallestExtent();
     const rects = this._reels.map((reel, i) => {
@@ -2910,61 +2074,11 @@ export class ReelSet extends Container implements Disposable {
    *  - this slot was not built with `.multiways(...)`
    *  - `cellsPerReel.length !== reelCount`
    *  - any entry falls outside `[multiways.minCells, multiways.maxCells]`
+   *
+   * Needs the `multiways` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   setShape(cellsPerReel: number[]): void {
-    this._assertNoNudgeInFlight('setShape');
-    if (!this._isMultiWaysSlot) {
-      throw new Error('setShape(): slot was not built with .multiways(...). call ReelSetBuilder.multiways() first.');
-    }
-    if (this._resultSetForCurrentSpin) {
-      throw new Error(
-        'setShape(): must be called BEFORE setResult() in the current spin. ' +
-        'Calling setShape after setResult corrupts the cached frames (pins were ' +
-        'overlaid at their pre-migration cells). Reorder: spin() → setShape() → setResult().',
-      );
-    }
-    if (cellsPerReel.length !== this._reels.length) {
-      throw new Error(
-        `setShape(): cellsPerReel length ${cellsPerReel.length} must equal reelCount ${this._reels.length}.`,
-      );
-    }
-    for (let i = 0; i < cellsPerReel.length; i++) {
-      const r = cellsPerReel[i];
-      if (r < this._multiwaysMinCells || r > this._multiwaysMaxCells) {
-        throw new Error(
-          `setShape(): cellsPerReel[${i}] = ${r} out of range [${this._multiwaysMinCells}, ${this._multiwaysMaxCells}].`,
-        );
-      }
-    }
-    // Fast-path: if the requested shape matches the current shape per-reel,
-    // there's nothing to do. Avoids spurious `shape:changed` events and
-    // pointless migration loops in defensive callers that always invoke
-    // `setShape` per spin even when the shape didn't actually change.
-    let isUnchanged = true;
-    for (let i = 0; i < this._reels.length; i++) {
-      if (this._reels[i].visibleCells !== cellsPerReel[i]) {
-        isUnchanged = false;
-        break;
-      }
-    }
-    if (isUnchanged) {
-      return;
-    }
-
-    this._targetShape = [...cellsPerReel];
-    this._bus.emit('shape:changed', [...cellsPerReel]);
-
-    // Migrate pins to their post-reshape cells EAGERLY. before any
-    // `setResult` overlay or frame build runs. Otherwise a pin at cell=4
-    // on a 7-cell reel is silently dropped when setResult overlays it onto
-    // a 3-cell grid (cell 4 is out of bounds for the new shape).
-    //
-    // AdjustPhase later commits the geometry; the pin map is already at
-    // the post-migration cells by then, so AdjustPhase only needs to
-    // refresh overlays + tween (when implemented).
-    for (let i = 0; i < this._reels.length; i++) {
-      this._migratePinsForReel(i, cellsPerReel[i]);
-    }
+    return this._method('setShape', 'multiways')(this, cellsPerReel);
   }
 
   /** Wired internally by SpinController. Consumers do not call this directly. */
@@ -2986,8 +2100,8 @@ export class ReelSet extends Container implements Disposable {
    * each reel has a cross-reel resolver wired in by ReelSet's constructor.
    * the per-reel surface and the grid surface are the same.
    */
-  getVisibleGrid(): string[][] {
-    return this._reels.map((r) => r.getVisibleSymbols());
+  getVisibleGrid(): Id[][] {
+    return this._reels.map((r) => r.getVisibleSymbols()) as Id[][];
   }
 
   /**
@@ -3002,8 +2116,8 @@ export class ReelSet extends Container implements Disposable {
    * Use `getVisibleGrid()` to read the board for win logic, and this to
    * capture and replay one.
    */
-  getTargets(): ColumnTarget[] {
-    return this._reels.map((r) => r.getTarget());
+  getTargets(): ColumnTarget<Id>[] {
+    return this._reels.map((r) => r.getTarget()) as ColumnTarget<Id>[];
   }
 
   /**
@@ -3173,6 +2287,60 @@ export class ReelSet extends Container implements Disposable {
     this._spinController.notifyManualSpeedChange();
   }
 
+  // ─── Clock API ────────────────────────────────────────────
+
+  /**
+   * The set's clock: the one time source its strips, tweens and waits run
+   * on. Hand a tween made with another gsap reference to `clock.adopt()` to
+   * put it on the set's time too.
+   */
+  get clock(): ReelClock {
+    return this._clock;
+  }
+
+  /** Whether {@link pause} stopped the set's time. */
+  get isPaused(): boolean {
+    return this._clock.paused;
+  }
+
+  /**
+   * Stop the set's time. The strips, every tween on the set's gsap and every
+   * wait (stop stagger, tumble holds, win presentation pauses, the
+   * `timeoutMs` watchdog) hold where they are until {@link resume}. A round
+   * in flight stays in flight; `setResult()` and `skip()` still work and
+   * take effect on resume. Emits `clock:changed`; does nothing when the set
+   * is already paused.
+   *
+   * @example
+   * ```ts
+   * document.addEventListener('visibilitychange', () => {
+   *   if (document.hidden) reelSet.pause();
+   *   else reelSet.resume();
+   * });
+   * ```
+   */
+  pause(): void {
+    this._clock.pause();
+  }
+
+  /** Start the set's time again after {@link pause}. Emits `clock:changed`. */
+  resume(): void {
+    this._clock.resume();
+  }
+
+  /**
+   * How fast the set's time runs: `1` is normal, `0.25` slow motion, `2`
+   * double. Applies at once, to the round in flight too. Must be a finite
+   * number above zero; use {@link pause} to stop time. Emits `clock:changed`.
+   */
+  get timeScale(): number {
+    return this._clock.timeScale;
+  }
+
+  set timeScale(value: number) {
+    this._clock.setTimeScale(value);
+  }
+
   // ─── Spotlight API ────────────────────────────────────────
 
   get spotlight(): SymbolSpotlight {
@@ -3201,6 +2369,8 @@ export class ReelSet extends Container implements Disposable {
    * For the board-level equivalent - promote a whole cell, surviving swaps -
    * see `BoardGrid.lift`.
    *
+   * Needs the `promote` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * ```ts
    * const drop = reelSet.promote([{ reelIndex: 2, cellIndex: 1 }]);
@@ -3209,58 +2379,7 @@ export class ReelSet extends Container implements Disposable {
    * ```
    */
   promote(positions: SymbolPosition[]): () => void {
-    const layer = this._viewport.promotedLayer;
-    const raised: { reel: Reel; cell: number; symbol: ReelSymbol }[] = [];
-    const seen = new Set<string>();
-    for (const pos of positions) {
-      const reel = this._reels[pos.reelIndex];
-      if (!reel) {
-        throw new RangeError(
-          `promote(): reel ${pos.reelIndex} out of range [0, ${this._reels.length}).`,
-        );
-      }
-      if (pos.cellIndex < 0 || pos.cellIndex >= reel.visibleCells) {
-        throw new RangeError(
-          `promote(): cell ${pos.cellIndex} out of range [0, ${reel.visibleCells}) on reel ${pos.reelIndex}.`,
-        );
-      }
-      // A big symbol spans several positions; promote its one view once.
-      const anchor = reel.getAnchorCell(pos.cellIndex);
-      const key = `${pos.reelIndex}:${anchor}`;
-      if (seen.has(key)) continue;
-      seen.add(key);
-      const symbol = reel.getSymbolAt(pos.cellIndex);
-      layer.attach(symbol.view);
-      raised.push({ reel, cell: pos.cellIndex, symbol });
-    }
-
-    // Drop any entry whose cell no longer holds the instance we raised. The
-    // pool keeps a released view alive and `deactivate()` only hides it, so an
-    // attachment left behind would raise whatever cell the pool reuses it for.
-    const prune = (): void => {
-      for (let i = raised.length - 1; i >= 0; i--) {
-        const entry = raised[i];
-        if (entry.reel.getSymbolAt(entry.cell) === entry.symbol) continue;
-        if (entry.symbol.view.parentRenderLayer === layer) layer.detach(entry.symbol.view);
-        raised.splice(i, 1);
-      }
-    };
-    const watched = [...new Set(raised.map((e) => e.reel))];
-    for (const reel of watched) reel.events.on('symbol:created', prune);
-
-    let released = false;
-    return () => {
-      if (released) return;
-      released = true;
-      for (const reel of watched) reel.events.off('symbol:created', prune);
-      for (const { symbol } of raised) {
-        // Only ours: a later promote may have handed the view to another layer.
-        if (symbol.view.parentRenderLayer === layer) layer.detach(symbol.view);
-      }
-      raised.length = 0;
-      // Under `symbolLayering('grid')` a demoted view goes back to the set's layer.
-      for (const reel of this._reels) reel.syncSymbolLayer();
-    };
+    return this._method('promote', 'promote')(this, positions);
   }
 
   /** Symbol views currently raised by {@link promote}. Debug / assertion surface. */
@@ -3280,6 +2399,8 @@ export class ReelSet extends Container implements Disposable {
    * `addReels()` adds later take this curve too (a per-reel one's last entry
    * past its end).
    *
+   * Needs the `curve` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @param curve one value for every reel, or one entry per reel (length must
    *   equal the reel count).
    *
@@ -3288,6 +2409,7 @@ export class ReelSet extends Container implements Disposable {
    * reelSet.setCurve([0.2, 0.35, 0.5, 0.35, 0.2]);
    */
   setCurve(curve: ReelCurveInput | ReelCurveInput[]): void {
+    if (!this._methods.createCurve) throw missingFeature('reelSet.setCurve()', 'curve');
     if (Array.isArray(curve) && curve.length !== this._reels.length) {
       throw new Error(
         `setCurve(): per-reel array length (${curve.length}) must equal the reel count (${this._reels.length}).`,
@@ -3466,6 +2588,8 @@ export class ReelSet extends Container implements Disposable {
    * only shares the reel stays whole. A big symbol pinned at rest has to
    * fit, as in a landing.
    *
+   * Needs the `pins` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * // Sticky wild for 3 spins
    * reelSet.pin(2, 1, 'wild', { turns: 3 })
@@ -3476,62 +2600,18 @@ export class ReelSet extends Container implements Disposable {
    * // Expanding wild: fill column for the current spin's evaluation only
    * for (let r = 0; r < 3; r++) reelSet.pin(2, r, 'wild', { turns: 'eval' })
    */
-  pin(reel: number, cell: number, symbolId: string, options?: CellPinOptions): CellPin {
-    this._assertNoNudgeInFlight('pin');
-    if (reel < 0 || reel >= this._reels.length) {
-      throw new Error(`pin(): reel ${reel} out of range [0, ${this._reels.length})`);
-    }
-    const target = this._reels[reel];
-    if (cell < 0 || cell >= target.visibleCells) {
-      throw new Error(`pin(): cell ${cell} out of range [0, ${target.visibleCells})`);
-    }
-    // At rest the pin goes on the board now, so a big symbol that cannot fit
-    // throws before the pin is recorded.
-    if (!this._spinController.isSpinning) this._assertCellsFit([{ reel, cell, id: symbolId }]);
-
-    const pin: CellPin = {
-      reel,
-      cell,
-      originCell: options?.originCell ?? cell,
-      migration: options?.migration ?? 'origin',
-      symbolId,
-      turns: options?.turns ?? 'permanent',
-      payload: options?.payload,
-    };
-
-    const key = pinKey(reel, cell);
-    // If we're replacing an existing pin, drop its overlay so a fresh one
-    // with the new symbolId can be created.
-    if (this._pins.has(key)) {
-      this._destroyPinOverlay(key);
-    }
-    this._pins.set(key, pin);
-
-    if (!this._spinController.isSpinning) {
-      // Reel is idle: apply the pin visually on the reel itself so
-      // `getVisibleSymbols()` matches what `pins` reports.
-      this._applyPinVisually(reel, cell, symbolId);
-    } else {
-      // Mid-spin: create an overlay so the pinned symbol is visible
-      // immediately even while the reel scrolls.
-      this._ensurePinOverlay(pin);
-    }
-
-    this._bus.emit('pin:placed', pin);
-    return pin;
+  pin(reel: number, cell: number, symbolId: Id, options?: CellPinOptions): CellPin {
+    return this._method('pin', 'pins')(this, reel, cell, symbolId, options);
   }
 
   /**
    * Remove a pin at `(reel, cell)`. If no pin exists at that cell, this is a
    * no-op. Fires `pin:expired` with reason `'explicit'`.
+   *
+   * Needs the `pins` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   unpin(reel: number, cell: number): void {
-    const key = pinKey(reel, cell);
-    const pin = this._pins.get(key);
-    if (!pin) return;
-    this._pins.delete(key);
-    this._destroyPinOverlay(key);
-    this._bus.emit('pin:expired', pin, 'explicit');
+    return this._method('unpin', 'pins')(this, reel, cell);
   }
 
   /**
@@ -3564,6 +2644,8 @@ export class ReelSet extends Container implements Disposable {
    *  - `to` must be within the grid; no pin may already exist there.
    *  - Calling with `from === to` is a no-op that still fires `pin:moved`.
    *
+   * Needs the `pins` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * // Walking wild. move the pinned wild one column left each spin
    * reelSet.events.on('spin:complete', async () => {
@@ -3584,146 +2666,7 @@ export class ReelSet extends Container implements Disposable {
     to: CellCoord,
     opts?: MovePinOptions,
   ): Promise<void> {
-    if (this._spinController.isSpinning) {
-      throw new Error('movePin(): cannot move pin while spinning');
-    }
-
-    const fromKey = pinKey(from.reel, from.cell);
-    const pin = this._pins.get(fromKey);
-    if (!pin) {
-      throw new Error(
-        `movePin(): no pin at (${from.reel}, ${from.cell})`,
-      );
-    }
-
-    // Validate `to` bounds (same rules as pin()).
-    if (to.reel < 0 || to.reel >= this._reels.length) {
-      throw new Error(
-        `movePin(): to reel ${to.reel} out of range [0, ${this._reels.length})`,
-      );
-    }
-    const toReel = this._reels[to.reel];
-    if (to.cell < 0 || to.cell >= toReel.visibleCells) {
-      throw new Error(
-        `movePin(): to cell ${to.cell} out of range [0, ${toReel.visibleCells})`,
-      );
-    }
-
-    // No-op self-move: still fire the event so callers can treat it uniformly.
-    if (from.reel === to.reel && from.cell === to.cell) {
-      this._bus.emit('pin:moved', pin, { reel: from.reel, cell: from.cell });
-      return;
-    }
-
-    const toKey = pinKey(to.reel, to.cell);
-    if (this._pins.has(toKey)) {
-      throw new Error(
-        `movePin(): a pin already exists at (${to.reel}, ${to.cell})`,
-      );
-    }
-
-    // Update pin state first (atomic). The map now reflects the new position
-    // immediately. any subsequent spin sees the pin at `to`.
-    this._pins.delete(fromKey);
-    const movedPin: CellPin = { ...pin, reel: to.reel, cell: to.cell, originCell: to.cell };
-    this._pins.set(toKey, movedPin);
-
-    // An overlay at the old cell (from a prior spin-interrupted state)
-    // is no longer accurate. drop it; the flight symbol takes over.
-    this._destroyPinOverlay(fromKey);
-
-    // Gather viewport-local coordinates for both cells. The flight symbol
-    // will be parented to `viewport.unmaskedContainer`, whose local space
-    // matches `maskedContainer` (both sit at (0,0) inside viewport). so
-    // `reel.container.x + symbol.view.x/y` gives us the right offset.
-    const fromReel = this._reels[from.reel];
-    // Viewport-space cell position from the single source of truth
-    // (`_pinOverlayCellMain`), so the flight symbol - parented to
-    // unmaskedContainer, i.e. viewport space - lands on the right cell for any
-    // nonzero container offset and regardless of the source cell's mask state.
-    // Reading `getSymbolAt(cell).view` directly would mis-place it: that is
-    // reel-local for masked symbols but container-baked for unmasked ones.
-    //
-    // Both ends go through the axis. `_pinOverlayCellMain` returns a TRAVEL-axis
-    // coordinate, which is `x` on a horizontal set, so assigning it to `.y`
-    // (and the reel's main offset to `.x`) sent the flight diagonally to a
-    // meaningless spot. Silent: both are numbers.
-    const fromPoint = fromReel.axis.toScreen(
-      fromReel.axis.getCross(fromReel.container),
-      this._pinOverlayCellMain(fromReel, from.cell, fromReel.motion.slotPitch),
-    );
-    const toPoint = toReel.axis.toScreen(
-      toReel.axis.getCross(toReel.container),
-      this._pinOverlayCellMain(toReel, to.cell, toReel.motion.slotPitch),
-    );
-
-    // Backfill the vacated cell with a filler. Takes effect immediately.
-    // the vacated cell visually swaps to the backfill while the flight
-    // symbol is still in motion.
-    const backfill =
-      opts?.backfill ?? this._frameBuilder.randomProvider.next('spinning', from.reel);
-    this._placeCellsAtRest([{ reel: from.reel, cell: from.cell, id: backfill }]);
-
-    // Spawn the flight symbol on the unmasked container so it renders above
-    // the reels and can cross column boundaries.
-    const flight = this._symbolFactory.acquire(pin.symbolId);
-    flight.resize(fromReel.symbolWidth, fromReel.symbolHeight);
-    flight.view.x = fromPoint.x;
-    flight.view.y = fromPoint.y;
-    this._viewport.unmaskedContainer.addChild(flight.view);
-
-    // onFlightCreated hook. fires after the flight symbol is in place but
-    // before the tween begins. This is where consumers switch a Spine
-    // symbol onto a `run` animation for the flight duration.
-    //
-    // A throw from the hook MUST NOT abort the move: the pin map is
-    // already updated and the tween needs to run for the flight symbol
-    // to reach its destination. leaking a flight symbol on the unmasked
-    // container is worse than a noisy console.error. Log so the bug is
-    // diagnosable instead of silently eaten.
-    try {
-      opts?.onFlightCreated?.(flight);
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      noticeError('pin-hook-threw', 'movePin onFlightCreated hook threw. continuing the flight to avoid leaking the flight symbol:', err);
-    }
-
-    const duration = (opts?.duration ?? 400) / 1000;
-    const easing = opts?.easing ?? 'power2.inOut';
-    await new Promise<void>((resolve) => {
-      this._reels[0].gsap.to(flight.view, {
-        x: toPoint.x,
-        y: toPoint.y,
-        duration,
-        ease: easing,
-        onComplete: () => resolve(),
-      });
-    });
-
-    // onFlightCompleted hook. fires before releasing the flight symbol,
-    // so consumers can return a Spine to `idle` or play a landing animation.
-    //
-    // A throw from the hook MUST NOT prevent the rest of the cleanup
-    // (apply the pin at destination, release the flight symbol to the
-    // pool). otherwise we leak a flight symbol AND leave the pin map
-    // out of sync with the reels. Log so the bug is diagnosable.
-    try {
-      opts?.onFlightCompleted?.(flight);
-    } catch (err) {
-      // eslint-disable-next-line no-console
-      noticeError('pin-hook-threw', 'movePin onFlightCompleted hook threw. continuing cleanup:', err);
-    }
-
-    // Apply the pin visually at the destination cell.
-    this._placeCellsAtRest([{ reel: to.reel, cell: to.cell, id: pin.symbolId }]);
-
-    this._viewport.unmaskedContainer.removeChild(flight.view);
-    this._symbolFactory.release(flight);
-
-    this._bus.emit('pin:moved', movedPin, {
-      reel: from.reel,
-      cell: from.cell,
-    });
+    return this._method('movePin', 'pins')(this, from, to, opts);
   }
 
   // ─── Frame pipeline (strip generation) ────────────────────
@@ -3766,6 +2709,7 @@ export class ReelSet extends Container implements Disposable {
     for (const reel of this._reels) {
       reel.destroy();
     }
+    this._clock.destroy();
 
     this._destroyAllPinOverlays();
     this._symbolFactory.destroy();
@@ -3804,176 +2748,6 @@ export class ReelSet extends Container implements Disposable {
     return grid.map(cloneColumnTarget);
   }
 
-  /** Pins on a given reel, in cell order. Used by AdjustPhase migration. */
-  private _pinsOnReel(reelIndex: number): CellPin[] {
-    const result: CellPin[] = [];
-    for (const pin of this._pins.values()) {
-      if (pin.reel === reelIndex) result.push(pin);
-    }
-    return result;
-  }
-
-  /**
-   * MultiWays: relocate pins on a reel for a new visible-cell count. The new
-   * cell is computed as `min(originCell, newCells - 1)`. clamped only when
-   * the origin no longer fits. Returns the migrated pins so AdjustPhase
-   * can build tween descriptors. Mutates the pins map in place.
-   */
-  private _migratePinsForReel(reelIndex: number, newCells: number): {
-    pin: CellPin;
-    fromCell: number;
-    toCell: number;
-    clamped: boolean;
-  }[] {
-    const migrations: {
-      pin: CellPin;
-      fromCell: number;
-      toCell: number;
-      clamped: boolean;
-    }[] = [];
-
-    // Process top-to-bottom so collision resolution is deterministic: the
-    // first (topmost) pin to claim a clamped cell keeps it.
-    const reelPins = this._pinsOnReel(reelIndex).sort((a, b) => a.cell - b.cell);
-
-    // Rows that will be occupied after migration. Seed with pins that stay put
-    // (a mover clamped onto one of these collides and is expired).
-    const occupied = new Set<number>();
-    const movers: {
-      pin: CellPin;
-      fromCell: number;
-      target: number;
-      clamped: boolean;
-      nextOriginCell: number;
-    }[] = [];
-
-    for (const pin of reelPins) {
-      const fromCell = pin.cell;
-
-      // Compute target cell based on migration policy.
-      //   'origin'  → clamp to min(originCell, newCells - 1). Restores on grow.
-      //   'frozen'  → stay at current cell if it fits, else clamp to last
-      //              visible cell AND update originCell so future grows
-      //              don't restore. "Lock at current position" semantics.
-      let target: number;
-      let clamped: boolean;
-      let nextOriginCell = pin.originCell;
-      if (pin.migration === 'frozen') {
-        if (fromCell < newCells) {
-          target = fromCell;
-          clamped = false;
-        } else {
-          target = newCells - 1;
-          clamped = true;
-          nextOriginCell = target; // freeze the new cell as the new "origin"
-        }
-      } else {
-        // 'origin' (default)
-        target = Math.min(pin.originCell, newCells - 1);
-        clamped = target !== pin.originCell;
-      }
-
-      if (target === fromCell && nextOriginCell === pin.originCell) {
-        occupied.add(fromCell); // stays put; claims its cell
-        continue;
-      }
-      movers.push({ pin, fromCell, target, clamped, nextOriginCell });
-    }
-
-    for (const { pin, fromCell, target, clamped, nextOriginCell } of movers) {
-      const fromKey = pinKey(pin.reel, fromCell);
-
-      if (occupied.has(target)) {
-        // Target cell already taken (by a stayer or an earlier mover). Expire
-        // this pin deterministically instead of overwriting the other pin in
-        // `_pins` and orphaning its overlay.
-        this._pins.delete(fromKey);
-        this._destroyPinOverlay(fromKey);
-        this._bus.emit('pin:expired', pin, 'collision');
-        continue;
-      }
-      occupied.add(target);
-
-      const toKey = pinKey(pin.reel, target);
-      this._pins.delete(fromKey);
-      const moved: CellPin = { ...pin, cell: target, originCell: nextOriginCell };
-      this._pins.set(toKey, moved);
-
-      // Keep overlay map keyed by the new cell.
-      const overlayEntry = this._pinOverlays.get(fromKey);
-      if (overlayEntry) {
-        this._pinOverlays.delete(fromKey);
-        this._pinOverlays.set(toKey, { pin: moved, overlay: overlayEntry.overlay });
-      }
-
-      migrations.push({ pin: moved, fromCell, toCell: target, clamped });
-      this._bus.emit('pin:migrated', moved, {
-        fromCell,
-        toCell: target,
-        clamped,
-        reelIndex,
-      });
-    }
-    return migrations;
-  }
-
-  /**
-   * The MAIN-axis (travel-axis) coordinate of a pin overlay sitting on cell
-   * `cell` of `reel`, given the cell pitch `slotPitch`. This is `y` on a
-   * vertical set and `x` on a horizontal one -- callers must route it through
-   * `axis.setMain` / `axis.toScreen`, never assign it to `.y` directly.
-   * Single source of truth for overlay placement;
-   * `axis.getMain(getSymbolAt(cell).view)` equals `cell * slotPitch` for a snapped reel
-   * (ReelMotion lays symbols at that pitch), so all overlay sites agree.
-   */
-  private _pinOverlayCellMain(reel: Reel, cell: number, slotPitch: number): number {
-    return reel.axis.getMain(reel.container) + cell * slotPitch;
-  }
-
-  /**
-   * Apply a pin to the idle reel's visible display immediately. Used when
-   * `pin()` is called while no spin is in flight. the grid updates right
-   * away so `getVisibleSymbols()` reflects the pin.
-   */
-  private _applyPinVisually(reel: number, cell: number, symbolId: string): void {
-    if (this._reels[reel].getVisibleSymbols()[cell] === symbolId) return; // already there
-    this._placeCellsAtRest([{ reel, cell, id: symbolId }]);
-  }
-
-  /**
-   * Put single cells on the board at rest (`pin()`, `movePin()`). The reels
-   * they touch are replayed through the big-symbol coordinator, so a block
-   * that shares a reel with an edited cell stays one block. A cell inside a
-   * block takes the block's place: the block goes, and the rest of its cells
-   * refill at random, so the cell shows its new symbol right away.
-   */
-  private _placeCellsAtRest(edits: readonly { reel: number; cell: number; id: string }[]): void {
-    this._assertCellsFit(edits);
-    const targets = this.getTargets();
-    const touched = new Set<number>();
-    for (const { reel, cell } of edits) {
-      touched.add(reel);
-      const { anchor, size } = this.getSymbolFootprint(reel, cell);
-      if (size.reels === 1 && size.cells === 1) continue;
-      for (let dx = 0; dx < size.reels; dx++) {
-        const target = targets[anchor.reel + dx];
-        if (!target) continue;
-        touched.add(anchor.reel + dx);
-        for (let dy = 0; dy < size.cells; dy++) clearTargetSlot(target, anchor.cell + dy);
-      }
-    }
-    for (const { reel, cell, id } of edits) setTargetSlot(targets[reel], cell, id);
-    const board = this._spinController.coordinateBoard(targets, (r) => this._reels[r].visibleCells, 'rest');
-    for (const r of touched) this._reels[r].placeSymbols(board[r]);
-  }
-
-  /** A big symbol placed on the board at rest has to fit, as in a landing. */
-  private _assertCellsFit(edits: readonly { reel: number; cell: number; id: string }[]): void {
-    const placed = this._reels.map((reel) => ({ visible: new Array<string>(reel.visibleCells) }));
-    for (const { reel, cell, id } of edits) setTargetSlot(placed[reel], cell, id);
-    this._spinController.coordinateBoard(placed, (r) => this._reels[r].visibleCells, 'land');
-  }
-
   /**
    * Fires on `spin:allLanded`. Destroys visual pin overlays (the actual reel
    * cells now show the pinned symbols via setResult overlay), then
@@ -3990,21 +2764,7 @@ export class ReelSet extends Container implements Disposable {
     const refill = this._refilling;
     this._refilling = false;
     if (this._pins.size === 0 || this._expanding || refill) return;
-
-    const expired: CellPin[] = [];
-    for (const pin of this._pins.values()) {
-      if (typeof pin.turns === 'number') {
-        // turns is readonly on the public interface; the engine owns the
-        // mutation here. cast to the mutable internal representation.
-        (pin as { turns: number }).turns -= 1;
-        if (pin.turns <= 0) expired.push(pin);
-      }
-    }
-
-    for (const pin of expired) {
-      this._pins.delete(pinKey(pin.reel, pin.cell));
-      this._bus.emit('pin:expired', pin, 'turns' as PinExpireReason);
-    }
+    this._methods.pinsLanded?.(this);
   }
 
   /**
@@ -4017,56 +2777,7 @@ export class ReelSet extends Container implements Disposable {
     // allowed again until setResult() flips this back.
     this._resultSetForCurrentSpin = false;
 
-    // 'eval' pins last until the next ROUND; an expansion step or a cascade
-    // refill continues one.
-    if (this._pins.size > 0 && !this._expanding && !this._refilling) {
-      const expired: CellPin[] = [];
-      for (const pin of this._pins.values()) {
-        if (pin.turns === 'eval') expired.push(pin);
-      }
-
-      for (const pin of expired) {
-        this._pins.delete(pinKey(pin.reel, pin.cell));
-        this._bus.emit('pin:expired', pin, 'eval' as PinExpireReason);
-      }
-    }
-
-    // Create overlays for all remaining pins. The overlay is what the player
-    // sees during the spin motion phase. the underlying reel cell scrolls
-    // normally but is visually covered.
-    for (const pin of this._pins.values()) {
-      this._ensurePinOverlay(pin);
-    }
-  }
-
-  /**
-   * Create an overlay ReelSymbol for a pin in the viewport's unmasked
-   * container. No-op if one already exists at that cell. Fires
-   * `pin:overlayCreated` after the overlay is positioned and added to the
-   * display list. that's the hook consumers use to drive animation state
-   * (e.g. setting a Spine track).
-   */
-  private _ensurePinOverlay(pin: CellPin): void {
-    const key = pinKey(pin.reel, pin.cell);
-    if (this._pinOverlays.has(key)) return;
-
-    const reel = this._reels[pin.reel];
-    const overlay = this._symbolFactory.acquire(pin.symbolId);
-    overlay.resize(reel.symbolWidth, reel.symbolHeight);
-    // Viewport.unmaskedContainer sits at (0,0) inside the viewport. same
-    // local space as maskedContainer. The reel's cross coordinate lives on
-    // its container; the symbol view's main coordinate is reel-local, and
-    // jagged layouts add the reel's mainOffset so overlays line up with the
-    // actual cell.
-    reel.axis.setCross(overlay.view, reel.axis.getCross(reel.container));
-    reel.axis.setMain(
-      overlay.view,
-      this._pinOverlayCellMain(reel, pin.cell, reel.motion.slotPitch),
-    );
-    overlay.view.zIndex = ReelSet.PIN_OVERLAY_Z_INDEX;
-    this._viewport.unmaskedContainer.addChild(overlay.view);
-    this._pinOverlays.set(key, { pin, overlay });
-    this._bus.emit('pin:overlayCreated', pin, overlay);
+    if (this._pins.size > 0) this._methods.pinsSpinStart?.(this);
   }
 
   /**
@@ -4080,52 +2791,11 @@ export class ReelSet extends Container implements Disposable {
    * mid-spin layout swap that bypasses `AdjustPhase`.
    *
    * No-op for reels with no active pin overlays.
+   *
+   * Needs the `pins` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   refreshPinOverlaysForReel(reelIndex: number): void {
-    const reel = this._reels[reelIndex];
-    for (const [, entry] of this._pinOverlays) {
-      if (entry.pin.reel !== reelIndex) continue;
-      const { pin, overlay } = entry;
-      overlay.resize(reel.symbolWidth, reel.symbolHeight);
-      reel.axis.setCross(overlay.view, reel.axis.getCross(reel.container));
-      reel.axis.setMain(
-        overlay.view,
-        this._pinOverlayCellMain(reel, pin.cell, reel.motion.slotPitch),
-      );
-    }
-  }
-
-  /**
-   * Internal: build AdjustPhase pin-overlay tween descriptors for a reel.
-   * Captures the overlays' CURRENT on-screen main coordinate + size as the tween's
-   * `from` state, then computes the post-reshape `to` state from the
-   * pin's already-migrated cell + the upcoming cell height. Called BEFORE
-   * AdjustPhase commits the reshape, so the snapshot reflects what the
-   * player actually sees.
-   */
-  private _buildPinOverlayTweens(
-    reelIndex: number,
-    targetCellMain: number,
-  ): import('../spin/phases/AdjustPhase.js').PinOverlayTween[] {
-    const reel = this._reels[reelIndex];
-    const out: import('../spin/phases/AdjustPhase.js').PinOverlayTween[] = [];
-    // The reel's OWN main gap, not symbolGap.y: under horizontal the strip
-    // is spaced by the X gap (ADR 016 section 6.6).
-    const newSlot = targetCellMain + reel.mainGap;
-    for (const [, entry] of this._pinOverlays) {
-      if (entry.pin.reel !== reelIndex) continue;
-      const { pin, overlay } = entry;
-      out.push({
-        symbol: overlay,
-        cellCross: reel.cellCross,
-        oldCellMain: reel.cellMain,
-        newCellMain: targetCellMain,
-        fromMain: reel.axis.getMain(overlay.view),
-        toMain: this._pinOverlayCellMain(reel, pin.cell, newSlot),
-        cross: reel.axis.getCross(reel.container),
-      });
-    }
-    return out;
+    return this._method('refreshPinOverlaysForReel', 'pins')(this, reelIndex);
   }
 
   /**
@@ -4134,7 +2804,8 @@ export class ReelSet extends Container implements Disposable {
    * consumers can stop animations / remove listeners on a still-valid
    * instance.
    */
-  private _destroyPinOverlay(key: string): void {
+  /** @internal */
+  _destroyPinOverlay(key: string): void {
     const entry = this._pinOverlays.get(key);
     if (!entry) return;
     const { pin, overlay } = entry;
@@ -4144,8 +2815,8 @@ export class ReelSet extends Container implements Disposable {
     this._pinOverlays.delete(key);
   }
 
-  /** Destroy every active pin overlay. Called on spin land and on destroy. */
-  private _destroyAllPinOverlays(): void {
+  /** @internal Destroy every active pin overlay. Called on spin land and on destroy. */
+  _destroyAllPinOverlays(): void {
     const keys = [...this._pinOverlays.keys()];
     for (const key of keys) this._destroyPinOverlay(key);
   }

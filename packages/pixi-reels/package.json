@@ -9,24 +9,149 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "production": {
+        "import": "./dist/prod/index.js",
+        "require": "./dist/prod/index.cjs"
+      },
       "import": "./dist/index.js",
       "require": "./dist/index.cjs"
     },
     "./spine": {
       "types": "./dist/spine/index.d.ts",
+      "production": {
+        "import": "./dist/prod/spine.js",
+        "require": "./dist/prod/spine.cjs"
+      },
       "import": "./dist/spine.js",
       "require": "./dist/spine.cjs"
     },
     "./testing": {
       "types": "./dist/testing/index.d.ts",
+      "production": {
+        "import": "./dist/prod/testing.js",
+        "require": "./dist/prod/testing.cjs"
+      },
       "import": "./dist/testing.js",
       "require": "./dist/testing.cjs"
     },
     "./debug": {
       "types": "./dist/debug/index.d.ts",
+      "production": {
+        "import": "./dist/prod/debug.js",
+        "require": "./dist/prod/debug.cjs"
+      },
       "import": "./dist/debug.js",
       "require": "./dist/debug.cjs"
-    }
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "production": {
+        "import": "./dist/prod/core.js",
+        "require": "./dist/prod/core.cjs"
+      },
+      "import": "./dist/core.js",
+      "require": "./dist/core.cjs"
+    },
+    "./cascade": {
+      "types": "./dist/cascade/index.d.ts",
+      "production": {
+        "import": "./dist/prod/cascade.js",
+        "require": "./dist/prod/cascade.cjs"
+      },
+      "import": "./dist/cascade.js",
+      "require": "./dist/cascade.cjs"
+    },
+    "./drive": {
+      "types": "./dist/drive/index.d.ts",
+      "production": {
+        "import": "./dist/prod/drive.js",
+        "require": "./dist/prod/drive.cjs"
+      },
+      "import": "./dist/drive.js",
+      "require": "./dist/drive.cjs"
+    },
+    "./grow": {
+      "types": "./dist/grow/index.d.ts",
+      "production": {
+        "import": "./dist/prod/grow.js",
+        "require": "./dist/prod/grow.cjs"
+      },
+      "import": "./dist/grow.js",
+      "require": "./dist/grow.cjs"
+    },
+    "./layout": {
+      "types": "./dist/layout/index.d.ts",
+      "production": {
+        "import": "./dist/prod/layout.js",
+        "require": "./dist/prod/layout.cjs"
+      },
+      "import": "./dist/layout.js",
+      "require": "./dist/layout.cjs"
+    },
+    "./nudge": {
+      "types": "./dist/nudge/index.d.ts",
+      "production": {
+        "import": "./dist/prod/nudge.js",
+        "require": "./dist/prod/nudge.cjs"
+      },
+      "import": "./dist/nudge.js",
+      "require": "./dist/nudge.cjs"
+    },
+    "./curve": {
+      "types": "./dist/curve/index.d.ts",
+      "production": {
+        "import": "./dist/prod/curve.js",
+        "require": "./dist/prod/curve.cjs"
+      },
+      "import": "./dist/curve.js",
+      "require": "./dist/curve.cjs"
+    },
+    "./multiways": {
+      "types": "./dist/multiways/index.d.ts",
+      "production": {
+        "import": "./dist/prod/multiways.js",
+        "require": "./dist/prod/multiways.cjs"
+      },
+      "import": "./dist/multiways.js",
+      "require": "./dist/multiways.cjs"
+    },
+    "./pins": {
+      "types": "./dist/pins/index.d.ts",
+      "production": {
+        "import": "./dist/prod/pins.js",
+        "require": "./dist/prod/pins.cjs"
+      },
+      "import": "./dist/pins.js",
+      "require": "./dist/pins.cjs"
+    },
+    "./promote": {
+      "types": "./dist/promote/index.d.ts",
+      "production": {
+        "import": "./dist/prod/promote.js",
+        "require": "./dist/prod/promote.cjs"
+      },
+      "import": "./dist/promote.js",
+      "require": "./dist/promote.cjs"
+    },
+    "./skip": {
+      "types": "./dist/skip/index.d.ts",
+      "production": {
+        "import": "./dist/prod/skip.js",
+        "require": "./dist/prod/skip.cjs"
+      },
+      "import": "./dist/skip.js",
+      "require": "./dist/skip.cjs"
+    },
+    "./swap": {
+      "types": "./dist/swap/index.d.ts",
+      "production": {
+        "import": "./dist/prod/swap.js",
+        "require": "./dist/prod/swap.cjs"
+      },
+      "import": "./dist/swap.js",
+      "require": "./dist/swap.cjs"
+    },
+    "./messages.json": "./dist/prod/messages.json"
   },
   "typesVersions": {
     "*": {
@@ -38,6 +163,42 @@
       ],
       "debug": [
         "./dist/debug/index.d.ts"
+      ],
+      "core": [
+        "./dist/core/index.d.ts"
+      ],
+      "cascade": [
+        "./dist/cascade/index.d.ts"
+      ],
+      "drive": [
+        "./dist/drive/index.d.ts"
+      ],
+      "grow": [
+        "./dist/grow/index.d.ts"
+      ],
+      "layout": [
+        "./dist/layout/index.d.ts"
+      ],
+      "nudge": [
+        "./dist/nudge/index.d.ts"
+      ],
+      "curve": [
+        "./dist/curve/index.d.ts"
+      ],
+      "multiways": [
+        "./dist/multiways/index.d.ts"
+      ],
+      "pins": [
+        "./dist/pins/index.d.ts"
+      ],
+      "promote": [
+        "./dist/promote/index.d.ts"
+      ],
+      "skip": [
+        "./dist/skip/index.d.ts"
+      ],
+      "swap": [
+        "./dist/swap/index.d.ts"
       ]
     }
   },
@@ -54,7 +215,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "vite build",
+    "build": "vite build && vite build --mode quiet",
     "test": "vitest run",
     "test:watch": "vitest",
     "typecheck": "tsc --noEmit",

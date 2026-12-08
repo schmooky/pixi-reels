@@ -265,7 +265,7 @@ Internal laws make it stable. This is what makes it *contractual* for consumers.
 > enumerated in the migration guide.
 
 That is a stronger and more honest statement than "we didn't break anything," and the golden masters
-back it. Plus, per ADR 016 §10.8: no silent aliases, every renamed key throws with the codemod command,
+back it. Plus, per ADR 016 §10.8: no silent aliases, every renamed key throws naming its replacement,
 and the conformance suite ships so consumers can check their own extensions.
 
 ---

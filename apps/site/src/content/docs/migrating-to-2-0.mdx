@@ -2,21 +2,12 @@
 title: Migrating to 2.0.0
 order: 5
 description: Every breaking change in 2.0.0, with a before and after. Rows became
-  cells, above/below became start/end, and one codemod does most of it.
+  cells, above/below became start/end, and most of it is a rename.
 ---
 
-Run the codemod first. It has not reached npm yet, so run it from a clone of
-this repo:
-
-```bash
-git clone https://github.com/schmooky/pixi-reels
-cd pixi-reels && pnpm install
-node packages/pixi-reels-codemod/bin/cli.js v1-to-v2 /path/to/your/src
-```
-
-Add `--dry --print` to see the rewrite without touching anything. The codemod
-edits in place, so commit before you run it for real. Then read this page for
-the things a codemod cannot do.
+Most of 2.0 is renames. Apply the tables on this page, then build: a v1 name
+you missed either fails to compile or throws naming its replacement. Read
+[Renaming by hand](#renaming-by-hand) before a bulk find-and-replace.
 
 ## Why any of this
 
@@ -297,9 +288,6 @@ Everything else carries over. `spin()` returns the same promise,
 `refill`, `runCascade` and `destroySymbols` work on it as on the main board.
 Add the built set to the stage yourself; there is no composition layer.
 
-The codemod does not rewrite this one, because the shapes are too different.
-It is the one migration you do by hand.
-
 ## Motion blur follows travel now
 
 `MotionBlurOptions.axis` used to default to `'y'`, and its docs told you to
@@ -441,7 +429,7 @@ scaffolding, and exporting them would have pinned that scaffolding into all
 of 2.x.
 
 Nothing you write needs them. The guards still read the table internally,
-and every throw names the replacement and the codemod. If you built your own
+and every throw names the replacement and links this guide. If you built your own
 migration tooling against these, copy the pairs you need out of
 [the tables above](#geometry); they are frozen.
 
@@ -451,8 +439,8 @@ migration tooling against these, copy the pairs you need out of
 ## The example apps left the repo
 
 `examples/` is gone. The standalone demo apps live in their own repo now, and
-the runnable demos are on this site under [`/recipes`](/mechanics/), about
-130 of them, each with its source alongside.
+the runnable demos are on this site under [`/recipes`](/mechanics/), each
+with its source alongside.
 
 Nothing in the published package changed; `examples/` was never in the
 tarball. This only matters if you were importing reference code out of the
@@ -470,25 +458,20 @@ None of these were ever library API, so none of them is a `pixi-reels`
 import you need to change. `CheatEngine` and `SeededRng` were always
 reference code you copy; the package never exported them.
 
-## What the codemod will not do
+## Renaming by hand
 
-It is an AST transform, so it leaves two things for you:
+A find-and-replace over the tables above does most of the work. Three things
+need care:
 
 - Your own local variables. `row`, `col`, `w` and `h` are ordinary words, and
-  a codemod that renamed them would rewrite `for (const row of table)`. Code
-  like `reelSet.getCellBounds(col, row)` keeps working; those are your values
+  a blind replace would rewrite `for (const row of table)`. Rename only where
+  the name is a pixi-reels method or option key. Code like
+  `reelSet.getCellBounds(col, row)` keeps working; those are your values
   passed positionally.
+- `nudge({ direction })` values. `'down'` and `'up'` became `'forward'` and
+  `'reverse'`, and passing the old value throws. Look for directions hoisted
+  into config objects as well as the literal inside a `nudge(...)` call.
 - Your comments. Grep them afterwards.
 
-Most of what it misses on the API surface is a type error, and a v1 key
-that reaches the engine throws at the call site naming the replacement.
-
-Two more things to check by hand:
-
-- Review the codemod's diff before you keep it. It rewrites the names it
-  knows wherever it can prove the receiver is a reel set or builder. Anything
-  it cannot prove, it leaves alone and reports.
-- `nudge({ direction })` values. `'down'` and `'up'` became `'forward'` and
-  `'reverse'`. Passing the old value throws, but only the literal form inside
-  a `nudge(...)` call gets rewritten. A direction hoisted into a config object
-  is yours to fix.
+What you miss on the API surface is a type error, and a v1 key that reaches
+the engine throws at the call site naming the replacement.

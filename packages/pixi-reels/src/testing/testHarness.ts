@@ -1,5 +1,5 @@
 import type { Ticker } from 'pixi.js';
-import { ReelSetBuilder } from '../core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../allFeatures.js';
 import type { ReelSet } from '../core/ReelSet.js';
 import type { SpinResult } from '../events/ReelEvents.js';
 import type { ColumnTarget } from '../frame/ColumnTarget.js';

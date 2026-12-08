@@ -1,6 +1,6 @@
 # ADR 023: A reel set grows by building real reels, and an expansion is one round
 
-## Status: Accepted, implemented on `feat/infinite-reels`
+## Status: Accepted, shipped in 4.0.0
 
 ## Context
 

@@ -34,6 +34,8 @@ await reelSet.movePin({ reel, cell }, { reel: reel - 1, cell }, { duration: 600 
 reelSet.unpin(reel, cell);
 ```
 
+On a set built from `pixi-reels/core`, `pin()`, `unpin()` and `movePin()` need the `pins` feature: `import { pins } from 'pixi-reels/pins'` and `.use(pins)` on the builder. Reading `reelSet.pins` and `getPin()` works without it. `ReelSetBuilder` from `pixi-reels` already has it.
+
 <a id="what-a-pin-guarantees"></a>
 
 ## What a pin guarantees

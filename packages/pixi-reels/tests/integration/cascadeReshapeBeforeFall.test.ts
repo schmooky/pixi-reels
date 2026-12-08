@@ -12,7 +12,7 @@
  * its target `visibleCells` by `cascade:fall:start`.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import { driveGsapWithTicker } from '../../src/utils/gsapTicker.js';

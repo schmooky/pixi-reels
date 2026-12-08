@@ -8,16 +8,42 @@ import type {
 } from '../config/types.js';
 import type { CellPin, PinExpireReason } from '../pins/CellPin.js';
 import type { ReelSymbol } from '../symbols/ReelSymbol.js';
+import type { ClockState } from '../utils/ReelClock.js';
 import type { ExpandResult, ExpandStep, ExpandStepLanded } from '../core/expand.js';
 
 // Re-export SymbolPosition (lives in config/types) so existing imports
 // from this module keep working.
 export type { SymbolPosition };
 
+/** What ended a round early: the spin's `signal`, its `timeoutMs` watchdog, or `abortSpin()`. */
+export type SpinAbortCause = 'signal' | 'timeout' | 'abort';
+
+/** Payload of `spin:aborted`. */
+export interface SpinAbortInfo {
+  cause: SpinAbortCause;
+  /** The error the `spin()` promise rejects with. */
+  error: Error;
+  /**
+   * `true` when no result had arrived: the round is void and the reels went
+   * back to the board they started from. `false` when a result had been set:
+   * the reels landed on it at once.
+   */
+  voided: boolean;
+}
+
+/** Payload of `listener:error`. */
+export interface ListenerErrorInfo {
+  /** The event the listener was handling. */
+  event: string;
+  error: unknown;
+  /** Set when the listener was on `reel.events` rather than `reelSet.events`. */
+  reelIndex?: number;
+}
+
 /** Result returned when a spin completes. */
-export interface SpinResult {
+export interface SpinResult<Id extends string = string> {
   /** Final symbol grid [reelIndex][cellIndex]. */
-  symbols: string[][];
+  symbols: Id[][];
   /** Whether a skip press freed reels this spin, in either mode, or the engine slammed it. */
   wasSkipped: boolean;
   /** The mode of the last press that freed reels, `null` when none did. */
@@ -150,6 +176,19 @@ export interface ReelSetEvents extends Record<string, unknown[]> {
   'spin:allLanded': [result: SpinResult];
   'spin:complete': [result: SpinResult];
   /**
+   * The round ended early, through the spin's `signal`, its watchdog or
+   * `abortSpin()`. Fires instead of `spin:allLanded` / `spin:complete`, after
+   * the reels are at rest and just before the `spin()` promise rejects: put
+   * the error UI up and re-enable the spin button here.
+   */
+  'spin:aborted': [info: SpinAbortInfo];
+  /**
+   * A listener on `reelSet.events` or on a `reel.events` threw. The engine
+   * and the other listeners carried on. Without a listener for this event the
+   * error is logged (code `listener-threw`).
+   */
+  'listener:error': [info: ListenerErrorInfo];
+  /**
    * A skip press freed reels. `reels` lists the indices this press frees
    * (already-landed and held reels are excluded), `partial` is `true` when
    * reels are still spinning after it (a tease-protected press, a reel group,
@@ -184,6 +223,8 @@ export interface ReelSetEvents extends Record<string, unknown[]> {
    */
   'skip:boosted': [info: { previous: SpeedProfile; current: SpeedProfile }];
   'speed:changed': [profile: SpeedProfile, previous: SpeedProfile];
+  /** The set's clock was paused, resumed or given a new time scale. */
+  'clock:changed': [state: ClockState];
   'spotlight:start': [positions: SymbolPosition[]];
   'spotlight:end': [];
   /**
@@ -237,6 +278,8 @@ export interface ReelSetEvents extends Record<string, unknown[]> {
    * non-MultiWays slots. they never see this event.
    */
   'shape:changed': [cellsPerReel: number[]];
+  /** `resize()` laid the board out at a new cell size or gap. */
+  'layout:changed': [info: { symbolWidth: number; symbolHeight: number; gap: { x: number; y: number } }];
   /**
    * MultiWays: per-reel AdjustPhase entry. `fromCells` is the cell count
    * before the reshape; `toCells` is the cell count after.

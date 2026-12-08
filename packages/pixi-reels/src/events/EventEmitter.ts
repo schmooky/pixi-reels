@@ -1,4 +1,9 @@
+import { noticeError } from '../utils/notify.js';
+
 type Listener = (...args: any[]) => void;
+
+/** Receives an error a listener threw, and the name of the event it was handling. */
+export type ListenerErrorHandler = (error: unknown, event: string) => void;
 
 interface ListenerEntry {
   fn: Listener;
@@ -25,6 +30,7 @@ interface ListenerEntry {
 export class EventEmitter<TEvents extends Record<string, unknown[]>> {
   private _listeners = new Map<keyof TEvents, ListenerEntry[]>();
   private _any: Array<(event: Extract<keyof TEvents, string>, ...args: unknown[]) => void> = [];
+  private _errorHandler: ListenerErrorHandler | null = null;
 
   on<K extends keyof TEvents>(
     event: K,
@@ -81,6 +87,17 @@ export class EventEmitter<TEvents extends Record<string, unknown[]>> {
     return this;
   }
 
+  /**
+   * Who hears about a listener that throws. A throwing listener never reaches
+   * the code that emitted the event, and the listeners after it still run:
+   * one bug in a HUD or sound handler cannot stop a spin halfway. Without a
+   * handler the error is logged (code `listener-threw`). `null` restores that.
+   */
+  setErrorHandler(handler: ListenerErrorHandler | null): this {
+    this._errorHandler = handler;
+    return this;
+  }
+
   emit<K extends keyof TEvents>(event: K, ...args: TEvents[K]): boolean {
     const entries = this._listeners.get(event);
     const any = this._any.length > 0 ? this._any.slice() : null;
@@ -100,15 +117,39 @@ export class EventEmitter<TEvents extends Record<string, unknown[]>> {
           // separate persistent on() registration of the same handler.
           this._removeEntry(event, entry);
         }
-        entry.fn.apply(entry.context, args);
+        try {
+          entry.fn.apply(entry.context, args);
+        } catch (error) {
+          this._reportError(error, event);
+        }
       }
     }
     if (any) {
       // A `Record<string, ...>` key is a string at run time; the `number` half
       // of `keyof` is the index signature's artefact, hence the two-step cast.
-      for (const fn of any) fn(event as unknown as Extract<keyof TEvents, string>, ...args);
+      const name = event as unknown as Extract<keyof TEvents, string>;
+      for (const fn of any) {
+        try {
+          fn(name, ...args);
+        } catch (error) {
+          this._reportError(error, event);
+        }
+      }
     }
     return true;
+  }
+
+  private _reportError(error: unknown, event: keyof TEvents): void {
+    const name = String(event);
+    if (this._errorHandler) {
+      try {
+        this._errorHandler(error, name);
+        return;
+      } catch (handlerError) {
+        noticeError('listener-error-handler-threw', `the error handler threw while reporting a "${name}" listener:`, handlerError);
+      }
+    }
+    noticeError('listener-threw', `a "${name}" listener threw; the other listeners and the engine carried on:`, error);
   }
 
   private _removeEntry(event: keyof TEvents, entry: ListenerEntry): void {

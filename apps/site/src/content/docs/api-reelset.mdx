@@ -9,12 +9,14 @@ description: The PIXI.Container that runs the reels. Build it with ReelSetBuilde
 
 Every method on this page is synchronous unless its return type is `Promise`. Most errors throw synchronously at the call site, in the same stack frame you wrote. The exceptions are cancellation: `spin()` rejects on its watchdog or `SpinOptions.signal`, and `nudge()` rejects with an `AbortError`.
 
+Some methods belong to an optional feature: `refill`, `destroySymbols` and `runCascade` to `cascade`; `addReels`, `removeReels`, `addRows`, `removeRows`, `setColumn`, `splitSymbol`, `resetColumns` and `expand` to `grow`; `resize` and `restore` to `layout`; `nudge` to `nudge`; `pin`, `unpin`, `movePin` and `refreshPinOverlaysForReel` to `pins`; `setReelGroups` to `skip` (with `'quicken'` presses and tease protection); `setShape` to `multiways`; `setCurve` to `curve`; `swapSymbols` to `swap`; `promote` to `promote`. A set built with `ReelSetBuilder` from `pixi-reels` has them all. On one built from `pixi-reels/core` without the feature, the method throws (or rejects) and names the import to add. See [Smaller bundles](/reference/api-builder/#smaller-bundles-pixi-reelscore).
+
 ## Spin
 
 | Method | Signature | Notes |
 |---|---|---|
 | `spin` | `(options?: SpinOptions) => Promise<SpinResult>` | Start a spin. Resolves on `spin:complete`. Pass `{ holdReels: [...] }` to freeze columns, or `{ mode: 'cascade' }` to override the builder default for one call. |
-| `setResult` | `(symbols: ColumnTarget[]) => void` | Set the target grid. Triggers the stop sequence. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd? }`. |
+| `setResult` | `(symbols: ColumnTarget<Id>[]) => void` | Set the target grid. Triggers the stop sequence. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd?, data? }`. `data[i]` lands on the symbol in visible cell `i` as `symbol.data` (a multiplier, a coin value). Throws on the wrong number of columns, a column that does not fit its reel, or no spin in flight; after an aborted round it warns (`late-result`) and does nothing. |
 | `setAnticipation` | `(reelIndices: number[], options?) => void` | Mark reels that should enter `ANTICIPATION` before stopping. Held indices are dropped without an error. Options: `stagger`, `slowdown`, `duration`, and `protect` (`'once'` \| `'stepwise'` \| `'always'`), which stops a skip press from hiding the tease. |
 | `setStopDelays` | `(delays: number[]) => void` | One delay in ms per reel, overriding `reelIndex * speed.stopDelay` for the current spin. Persists across `refill()` calls in the same round. |
 | `setMinimumSpinTime` | `(ms: number \| number[] \| null) => void` | Override the `SpinPhase` floor the profile's single `minimumSpinTime` imposes on every reel. Pass an array for per-reel values. This lets one reel land below the shared floor without slamming the whole set. Persists until cleared with `null`. |
@@ -22,6 +24,7 @@ Every method on this page is synchronous unless its return type is `Promise`. Mo
 | `skipSpin` | `(options?: SkipOptions) => void` | The round-aware press. The first press boosts speed (standard mode) or flags refills to auto-slam (cascade mode); later presses free the rest. `options.mode` is what the press does to the reels it frees. `'slam'` places them (the default unless `builder.skipMode()` says otherwise). `'quicken'` asks each for its landing sooner: the tease ends, the delay is cut, and the spin-out and bounce still play, on `options.speed` if one is named. `payload` reaches every phase's `onSkip(ctx)`, rides on `skip:requested` / `skip:completed` beside the `speed` profile, and ends up in `SpinResult.skipContext`. Throws before `setResult()`. Between two `expand()` steps, when nothing spins, the press carries to the next step instead of being dropped. |
 | `requestSkip` | `(options?: SkipOptions) => void` | The safe press before `setResult()`. Queues until the result arrives, then presses with the same `options` as `skipSpin`. Bypasses the round-side-effect machine. Between two `expand()` steps it queues for the next step, as `skipSpin()` does there. Either mode is a skip: `skipStage` advances, `wasSkipped` is `true`, `SpinResult.skipMode` says which. A quicken press treats the reels it already quickened as down and walks on to the next group; a slam press cuts them. In cascade mode a quicken slams and warns once with code `quicken-cascade`. |
 | `slamStop` | `(options?: { reels?: number[] \| except?: number[] }) => void` | An unconditional slam, whatever the set's `skipMode`. No boost, no auto-slam flag, no tease protection. With `reels` or `except` (not both) it lands only those reels, and every other reel keeps running to a natural landing. Throws before `setResult()`, like `skipSpin()`; a spin whose result will never come is aborted through `spin({ signal })`. |
+| `abortSpin` | `(reason?: unknown) => boolean` | End the round in flight because the game cannot finish it (a failed request, a dropped connection). With no result the round is void and the reels go back to the board they started from; with one they land on it. `spin:aborted` fires and `spin()` rejects with `reason`. The spin's `signal` and its watchdog (`builder.spinTimeout()`, default 30 s; `SpinOptions.timeoutMs` per spin, `0` for none) run the same recovery. A result that arrives afterwards is dropped with a `late-result` warning. Returns `false` when nothing spins. |
 | `skipNudge` | `(reel?: number) => void` | Fast-forward an in-flight `nudge()` to its landed state. `skipSpin` and `slamStop` land a spin; this lands a nudge. |
 | `skipStage` | `readonly 0 \| 1 \| 2` | `0` until the first press of the round, `2` after the press that ended it, in either mode. `1` means a press freed the reels around a protected tease and left the tease running, so the button should stay live; the next press ends it. Decided before the press lands anything, so a `spin:complete` listener already sees `2`. Drive UI labels from this, but gate on `isSpinning` first. The stage is scoped to the round and only resets on the next `spin()`, so an `'always'` round (where no press ever reaches `2`) leaves it parked at `1` through the idle window. |
 | `isSpinning` | `readonly boolean` | `true` between `spin:start` and `spin:complete`. In a cascade round it goes true and false once per refill. See the [cascades guide](/mechanics/cascade/#concept). |
@@ -31,6 +34,56 @@ const result = await reelSet.spin({ holdReels: [0, 4] });
 console.log(result.symbols);       // final visible grid
 console.log(result.wasSkipped);    // true if slam ended the spin
 ```
+
+A round always ends one of two ways: `spin:complete` and a resolved `spin()`, or `spin:aborted` and a rejected one.
+
+```ts
+const round = reelSet.spin();
+try {
+  reelSet.setResult(await server.spin());
+} catch (error) {
+  reelSet.abortSpin(error); // the board goes back to how the round found it
+}
+try {
+  const result = await round;
+  await presentWins(result);
+} catch {
+  ui.showConnectionError();   // spin:aborted already fired; the button can come back
+}
+```
+
+`ReelSet<Id>` takes the symbol id union from `new ReelSetBuilder<Id>()`. With it, `setResult`, `pin`, `setSymbolAt`, `weights` and `SpinResult.symbols` are checked against your ids, and a typo is a compile error.
+
+```ts
+type Id = 'cherry' | 'lemon' | 'wild';
+const reelSet = new ReelSetBuilder<Id>() /* ... */ .build();
+reelSet.setResult([{ visible: ['cherry', 'wild', 'lemon'], data: [undefined, { multiplier: 3 }] }]);
+reelSet.getReel(0).getSymbolAt(1).data; // { multiplier: 3 }
+```
+
+## Linked reel sets
+
+`ReelSetLink` drives several reel sets as one round: a grid with a multiplier reel beside it, a bonus strip above a grid. Each set keeps its own config, events and presenters.
+
+```ts
+import { ReelSetLink } from 'pixi-reels';
+
+const link = new ReelSetLink([grid, multiplier], { stop: 'sequence' });
+const round = link.spin();
+const res = await server.spin();
+link.setResult([res.grid, [{ visible: [res.multiplier] }]]);
+skipButton.on('pointerdown', () => link.skip());
+const [gridResult, multiplierResult] = await round;
+```
+
+| Member | Notes |
+|---|---|
+| `spin(options?)` | Spins every set; resolves with one `SpinResult` per set in link order. Pass an array for options per set. If one set rejects, the others are aborted and the promise rejects with that error. |
+| `setResult(grids)` | One `ColumnTarget[]` per set. `stop: 'together'` (default) gives every set its grid now; `'sequence'` gives each set its grid when the one before it has landed. |
+| `skip(options?)` | One press for the round: `skipSpin()` on sets that have their grid, `requestSkip()` on sets still waiting, so a sequence lands in one press. |
+| `abortSpin(reason?)` | `abortSpin()` on every set. In a `'sequence'`, only the first set runs the spin watchdog: the later ones are waiting on it, not on a server. |
+| `pause()`, `resume()`, `timeScale` | The clock calls below, on every set. |
+| `destroy()` | Unlinks. The sets are left as they are. |
 
 ## Cascade (tumble)
 
@@ -147,12 +200,53 @@ Add reels after the last one and take them away again, at rest. `expand()` is th
 | `ExpandStepLanded` | `ExpandStep & { result: SpinResult }` | The step after its reels landed; `result.symbols` is the whole board. |
 | `ExpandResult` | `{ from, reelCount, steps, symbols, wasSkipped }` | What `expand()` resolves with. |
 
+## Layout and saved boards
+
+| Method | Signature | Notes |
+|---|---|---|
+| `resize` | `(options: ResizeOptions) => void` | A new cell size and gap at rest: `{ symbolSize?: { width, height }, gap?: { x, y } }`. Every symbol keeps its instance and its `data`; the mask, viewport, pins and curves follow, and reels added later are built at the new size. A MultiWays reel box scales with the cell. Fires `layout:changed`. Throws while the reels spin. |
+| `restore` | `(state: RestoreState) => void` | Put a saved board back in one call: `{ grid: ColumnTarget[], pins? }`. `grid` is what `getTargets()` returned (data included); `pins` is `[...reelSet.pins.values()]`. On MultiWays the column lengths are the shape. Everything is validated before anything changes. Throws while the reels spin. |
+
+```ts
+// Save on round end, restore on reconnect.
+const saved = { grid: reelSet.getTargets(), pins: [...reelSet.pins.values()] };
+localStorage.setItem('board', JSON.stringify(saved));
+// ...
+reelSet.restore(JSON.parse(localStorage.getItem('board')!));
+
+// Portrait/landscape switch.
+reelSet.resize({ symbolSize: { width: 96, height: 96 }, gap: { x: 4, y: 4 } });
+```
+
+## Clock
+
+Every reel set runs on its own clock: the ticker delta, its GSAP tweens, its waits (stop delays, gravity holds, win cycles) and its Spine and animated-sprite symbols. Pausing it freezes the whole set mid-spin; resuming continues where it stopped.
+
+| Accessor / Method | Signature | Notes |
+|---|---|---|
+| `pause` | `() => void` | Freeze the set. Fires `clock:changed`. |
+| `resume` | `() => void` | Start it again. |
+| `isPaused` | `readonly boolean` | |
+| `timeScale` | `number` (get/set) | `0.5` is half speed, `2` double. Finite and above `0`; pause for a stop. |
+| `clock` | `readonly ReelClock` | `clock.gsap` is the GSAP the set animates with (tweens made through it pause and scale with the set), `clock.wait(ms, signal?)` a pause- and scale-aware delay. |
+
+```ts
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) reelSet.pause();
+  else reelSet.resume();
+});
+```
+
+A symbol class reacts to the clock in `onClockChange(state)`; the built-in Spine and animated-sprite symbols already do.
+
 ## Speed
 
 | Accessor / Method | Signature |
 |---|---|
 | `speed` | `readonly SpeedManager` |
-| `setSpeed` | `(name: string) => void`. Activates a registered profile and emits `speed:changed`. |
+| `setSpeed` | `(name: string, options?: { live?: boolean }) => void`. Activates a registered profile and emits `speed:changed`. |
+
+A profile's `brake` (`{ perSymbol?, crawl?, response? }`) makes the spin-out slow down as the result scrolls in, instead of running at full speed until the bounce. See [the builder](/reference/api-builder/).
 
 ## Spotlight + wins
 
@@ -161,7 +255,7 @@ Add reels after the last one and take them away again, at rest. `expand()` is th
 | `spotlight` | `SymbolSpotlight`. Dims losers, cycles winning lines, plays per-cell win animations. |
 | `viewport` | `ReelViewport`. The masked, unmasked and spotlight containers. Use `showDim(alpha)` / `hideDim()` for a full-board dim. |
 
-The library also ships [`WinPresenter`](/reference/api-events/), a higher-level win driver that works through events. Listen to `win:start`, `win:group`, `win:symbol` and `win:end`.
+The library also ships [`WinPresenter`](/reference/api-events/), a higher-level win driver that works through events. Listen to `win:start`, `win:group`, `win:symbol` and `win:end`. It dims a symbol through `symbol.applyDim(alpha)`, which sets `view.alpha` by default; override it to dim with a tint or a Spine animation. When a presentation ends, or a round completes, every visible symbol gets `onReelIdle()`.
 
 ## Pins (persistent cell claims)
 

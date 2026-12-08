@@ -66,6 +66,8 @@ enableDebug(reelSet);   // exposes window.__PIXI_REELS_DEBUG, used in Step 7
 
 The `tumble` call switches the default spin mode to cascade and wires the three cascade phases (`cascade:fall`, `cascade:place`, `cascade:dropIn`). Its config is animation parameters only. Multipliers, sound and win clearing are your code, listening to events.
 
+Building from `pixi-reels/core` for a smaller bundle? Cascades are an optional feature there: add `import { cascade } from 'pixi-reels/cascade'` and `.use(cascade)` on the builder, or `build()` throws and says so.
+
 ## Step 3. A fake server
 
 In production you call your real backend. For this tutorial, a function returns a random grid, and a second one returns a cascade refill that follows the gravity convention.

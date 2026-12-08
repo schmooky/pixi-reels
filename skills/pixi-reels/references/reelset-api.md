@@ -1,6 +1,11 @@
 # ReelSet API
 
 Synchronous unless the return type is a Promise. Errors throw at the call site.
+On a set built from `pixi-reels/core`, a method whose feature was not `.use()`d throws and names
+it: `cascade` (refill, destroySymbols, runCascade), `grow` (addReels, removeReels, addRows,
+removeRows, setColumn, splitSymbol, resetColumns, expand), `layout` (resize, restore), `nudge`,
+`pins` (pin, unpin, movePin, refreshPinOverlaysForReel), `skip` (setReelGroups, quicken presses,
+tease protection), `multiways` (setShape), `curve` (setCurve), `swap` (swapSymbols), `promote`.
 Full reference: https://pixi-reels.schmooky.dev/reference/api-reelset/
 
 ## The round
@@ -8,12 +13,13 @@ Full reference: https://pixi-reels.schmooky.dev/reference/api-reelset/
 | Method | Notes |
 |---|---|
 | `spin(options?)` | `Promise<SpinResult>`, resolves on `spin:complete`. Options: `holdReels: number[]` (those reels stay still), `mode: 'standard' \| 'cascade'`, `signal` (abort). |
-| `setResult(ColumnTarget[])` | the target grid; triggers the stop. Call once per round. |
+| `setResult(ColumnTarget[])` | the target grid; triggers the stop. Call once per round. `data: unknown[]` on a column lands on `symbol.data` per visible cell. Throws on a wrong column count or length. |
 | `setAnticipation(reels, options?)` | reels that tease before they stop. Options: `stagger`, `slowdown`, `duration`, `protect: 'once' \| 'stepwise' \| 'always'` (a skip press cannot hide the tease). |
 | `setStopDelays(ms[] \| null)` | per-reel stop delay for this round |
 | `setDropOrder('ltr' \| 'rtl' \| 'all' \| number[] \| null, stepMs?)` | stop or refill order, wraps `setStopDelays` |
 | `setMinimumSpinTime(ms \| ms[] \| null)` | per-reel spin floor |
 | `isSpinning` | true between `spin:start` and `spin:complete` |
+| `abortSpin(reason?)` | end the round when the server fails: no result yet, the reels go back to the board they started from; `spin:aborted` fires, `spin()` rejects. The watchdog (`builder.spinTimeout(ms)`, default 30 s) and `spin({ signal })` do the same. |
 
 `SpinResult` has `symbols` (the visible grid), `wasSkipped`, `skipMode`, `skipContext`.
 
@@ -29,13 +35,32 @@ Full reference: https://pixi-reels.schmooky.dev/reference/api-reelset/
 
 ## Speed
 
-`speed` (SpeedManager), `setSpeed(name, { live? })`.
+`speed` (SpeedManager), `setSpeed(name, { live? })`. A profile's `brake: { perSymbol?, crawl? }` slows the spin-out as the result scrolls in.
+
+## Clock
+
+`pause()`, `resume()`, `isPaused`, `timeScale` (get/set) freeze or scale the whole set: ticker delta, tweens
+made through `reelSet.clock.gsap`, engine waits, Spine and animated sprites. `clock.wait(ms, signal?)`
+is a pause-aware delay. Fires `clock:changed`.
+
+## Layout and saved boards
+
+- `resize({ symbolSize?, gap? })` at rest: new cell size and gap, board and data kept. Fires `layout:changed`.
+- `restore({ grid, pins? })`: put back a board saved as `{ grid: getTargets(), pins: [...pins.values()] }`.
+  Validates everything before it changes anything.
+
+## Linked sets
+
+`new ReelSetLink([grid, multiplier], { stop: 'together' | 'sequence' })`: `spin()` resolves with one
+`SpinResult` per set, `setResult([gridA, gridB])`, `skip()`, `pause()`, `resume()`, `timeScale`.
+If one set's spin rejects, the others are aborted.
 
 ## Wins
 
 `spotlight.show(positions, options?)` dims the rest and plays `playWin()` on the winners;
 `spotlight.hide()` ends it. `WinPresenter` cycles groups of wins and emits `win:start`,
-`win:group`, `win:symbol`, `win:end`. `viewport.showDim(alpha)` / `hideDim()` dims the board.
+`win:group`, `win:symbol`, `win:end`, and dims through `symbol.applyDim(alpha)`.
+`viewport.showDim(alpha)` / `hideDim()` dims the board.
 
 ## Cells and the board
 
@@ -74,12 +99,14 @@ chain: detect, present, destroy, refill, repeat until `detectWinners` returns `[
 ## Events (reelSet.events)
 
 `spin:start`, `spin:allStarted`, `spin:stopping`, `spin:reelLanding`, `spin:reelLanded`,
-`spin:allLanded`, `spin:complete`, `anticipation:reel`, `anticipation:reelEnd`,
-`skip:requested`, `skip:completed`, `skip:queued`, `speed:changed`, `spotlight:start`,
+`spin:allLanded`, `spin:complete`, `spin:aborted`, `listener:error`, `anticipation:reel`, `anticipation:reelEnd`,
+`skip:requested`, `skip:completed`, `skip:queued`, `speed:changed`, `clock:changed`,
+`layout:changed`, `spotlight:start`,
 `spotlight:end`, `win:start`, `win:group`, `win:symbol`, `win:end`, `pin:placed`, `pin:moved`,
 `pin:expired`, `shape:changed`, `nudge:start`, `nudge:complete`, `reels:added`,
 `expand:complete`, and the `cascade:*` family. Per reel: `phase:enter`, `phase:exit`.
-Unsubscribe with `events.off(name, fn)`.
+Unsubscribe with `events.off(name, fn)`. A listener that throws is caught and reported as
+`listener:error`; it never breaks the round.
 
 Payloads you will use most:
 

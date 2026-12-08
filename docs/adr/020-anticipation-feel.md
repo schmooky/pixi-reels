@@ -1,6 +1,6 @@
 # ADR 020: Anticipation should model acceleration, not speed
 
-## Status: Accepted, implemented on `feat/masks-and-anticipation-feel`
+## Status: Accepted, shipped in 2.4.0
 
 ## Context
 

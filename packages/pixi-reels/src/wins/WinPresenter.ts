@@ -22,9 +22,11 @@ export type WinSymbolAnim =
 
 export interface WinPresenterOptions {
   /**
-   * Fade non-winning symbols to this alpha while a win is active.
+   * Dim non-winning symbols while a win is active, through each symbol's
+   * `applyDim(alpha)` (which writes `view.alpha` unless the symbol overrides
+   * it).
    *  - `true` (default) → alpha 0.35
-   *  - number → that alpha
+   *  - `{ alpha }` → that alpha
    *  - `false` → don't touch non-winners
    *
    * Restored on `win:end`.
@@ -82,8 +84,11 @@ interface ResolvedOptions {
  * ```
  *
  * Cascades: drive `presenter.show([{ cells: winners }])` from
- * `runCascade`'s `onWinnersVanish` hook. cluster pops and payline hits
- * are the same shape to the presenter.
+ * `runCascade`'s `presentWinners` hook. Cluster pops and payline hits are
+ * the same shape to the presenter.
+ *
+ * When a sequence ends with the board at rest, every visible symbol gets
+ * `onReelIdle()` again.
  */
 export class WinPresenter implements Disposable {
   private _reelSet: ReelSet;
@@ -157,7 +162,11 @@ export class WinPresenter implements Disposable {
   private _end(reason: 'complete' | 'aborted'): void {
     this._abort = null;
     this._isActive = false;
-    this._restoreAlpha();
+    this._restoreDim();
+    // The board is the symbols' again, unless the sequence ended for a spin.
+    if (!this._reelSet.isDestroyed && !this._reelSet.isSpinning) {
+      for (const reel of this._reelSet.reels) reel.notifyIdle();
+    }
     this._reelSet.events.emit('win:end', reason);
   }
 
@@ -219,36 +228,24 @@ export class WinPresenter implements Disposable {
     for (let r = 0; r < reels.length; r++) {
       const reel = reels[r];
       for (let cell = 0; cell < reel.visibleCells; cell++) {
-        const view = reel.getSymbolAt(cell).view;
-        view.alpha = winKeys.has(`${r}:${cell}`) ? 1 : alpha;
+        reel.getSymbolAt(cell).applyDim(winKeys.has(`${r}:${cell}`) ? 1 : alpha);
       }
     }
   }
 
-  private _restoreAlpha(): void {
+  private _restoreDim(): void {
     // A destroyed set has handed its symbols back to the pool: nothing to restore.
     if (this._reelSet.isDestroyed) return;
     const reels = this._reelSet.reels;
     for (const reel of reels) {
       for (let cell = 0; cell < reel.visibleCells; cell++) {
-        reel.getSymbolAt(cell).view.alpha = 1;
+        reel.getSymbolAt(cell).applyDim(1);
       }
     }
   }
 
   private _wait(ms: number, signal: AbortSignal): Promise<void> {
-    return new Promise((resolve) => {
-      if (signal.aborted) return resolve();
-      const t = setTimeout(resolve, ms);
-      signal.addEventListener(
-        'abort',
-        () => {
-          clearTimeout(t);
-          resolve();
-        },
-        { once: true },
-      );
-    });
+    return this._reelSet.clock.wait(ms, signal);
   }
 
   private static _resolve(opts: WinPresenterOptions): ResolvedOptions {

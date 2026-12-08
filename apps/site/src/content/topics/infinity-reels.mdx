@@ -41,6 +41,8 @@ interface InfinityResult {
 
 ## Spin the base, then expand
 
+On a set built from `pixi-reels/core`, `expand()`, `addReels()` and `addRows()` need the `grow` feature: `import { grow } from 'pixi-reels/grow'` and `.use(grow)` on the builder. `ReelSetBuilder` from `pixi-reels` already has it.
+
 ```ts
 const spin = reelSet.spin();
 const res = await server.spin();

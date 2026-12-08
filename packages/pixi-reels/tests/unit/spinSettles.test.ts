@@ -9,7 +9,9 @@
  *      read the resolver AFTER emitting, so the new round's resolver was the
  *      one it called, with the old round's grid.
  *   2. A listener that throws. On `spin:start` the set stayed spinning for
- *      good; on `spin:complete` the resolver was never reached.
+ *      good; on `spin:complete` the resolver was never reached. Listener
+ *      errors are now caught at the emitter and reported as `listener:error`,
+ *      so the round runs as if the listener had returned.
  *   3. A result that names a symbol nobody registered. It was accepted and
  *      failed later, inside the reel, after the round could no longer end.
  *   4. A skip press when every reel is held. The slam found nothing to land
@@ -86,36 +88,46 @@ describe('spin() always settles', () => {
     h.destroy();
   }, 20000);
 
-  it('a listener that throws on spin:start leaves the set at rest', async () => {
+  it('a listener that throws on spin:start is reported, and the round lands', async () => {
     const h = build();
-    const boom = (): void => {
+    const errors: unknown[] = [];
+    h.reelSet.events.on('listener:error', (info) => errors.push(info));
+    h.reelSet.events.on('spin:start', () => {
       throw new Error('boom');
-    };
-    h.reelSet.events.on('spin:start', boom);
-    await expect(h.reelSet.spin()).rejects.toThrow('boom');
-    expect(h.reelSet.isSpinning).toBe(false);
-
-    h.reelSet.events.off('spin:start', boom);
+    });
     expect((await h.spinAndLand(grid('a'))).symbols).toEqual(landed('a'));
+    expect(errors).toEqual([{ event: 'spin:start', error: new Error('boom') }]);
+    expect(h.reelSet.isSpinning).toBe(false);
     h.destroy();
   });
 
-  it('a listener that throws on spin:complete does not keep the promise', async () => {
+  it('a listener that throws on spin:complete does not keep the promise or reach the caller', async () => {
     const h = build();
-    const boom = (): void => {
+    const errors: unknown[] = [];
+    h.reelSet.events.on('listener:error', (info) => errors.push(info));
+    h.reelSet.events.on('spin:complete', () => {
       throw new Error('boom');
-    };
-    h.reelSet.events.on('spin:complete', boom);
+    });
 
     const spin = h.reelSet.spin();
     h.reelSet.setResult(grid('a'));
-    // Loud: the error reaches whoever landed the round.
-    expect(() => h.reelSet.slamStop()).toThrow('boom');
+    expect(() => h.reelSet.slamStop()).not.toThrow();
     expect(((await outcome(spin)) as SpinResult).symbols).toEqual(landed('a'));
+    expect(errors).toHaveLength(1);
     expect(h.reelSet.isSpinning).toBe(false);
+    h.destroy();
+  });
 
-    h.reelSet.events.off('spin:complete', boom);
-    expect((await h.spinAndLand(grid('b'))).symbols).toEqual(landed('b'));
+  it('a listener that throws on a reel bus reports with its reel', async () => {
+    const h = build();
+    const errors: Array<{ event: string; reelIndex?: number }> = [];
+    h.reelSet.events.on('listener:error', (info) => errors.push(info));
+    h.reelSet.reels[1].events.on('phase:enter', () => {
+      throw new Error('boom');
+    });
+    expect((await h.spinAndLand(grid('a'))).symbols).toEqual(landed('a'));
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.every((e) => e.event === 'phase:enter' && e.reelIndex === 1)).toBe(true);
     h.destroy();
   });
 

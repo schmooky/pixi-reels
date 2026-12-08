@@ -36,7 +36,7 @@ A naive "diff the two grids and call everything changed a winner" approach gives
 ### Positive
 
 - Cascade demos look correct. The visual matches the player's expectation.
-- The invariant is enforced by targeted tests in `tests/unit/runCascade.test.ts` and `tests/unit/cascadeAlgorithm.test.ts` — covering top-winner, bottom-winner, middle-winner, and stacked-top-winners cases. A naive implementation fails those tests immediately.
+- The invariant is enforced by targeted tests in `tests/unit/runCascade.test.ts` and `tests/unit/tumbleAlgorithm.test.ts` — covering top-winner, bottom-winner, middle-winner, and stacked-top-winners cases. A naive implementation fails those tests immediately.
 - `runCascade`'s API stays simple: two callbacks (`detectWinners`, `nextGrid`), the library owns the timing.
 
 ### Negative

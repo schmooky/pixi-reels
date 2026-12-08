@@ -10,7 +10,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import type { Ticker } from 'pixi.js';
-import { ReelSetBuilder } from '../../src/core/ReelSetBuilder.js';
+import { ReelSetBuilder } from '../../src/allFeatures.js';
 import type { ReelSet } from '../../src/core/ReelSet.js';
 import type { Orientation } from '../../src/core/ReelAxis.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';

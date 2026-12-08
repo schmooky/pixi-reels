@@ -1,6 +1,7 @@
 import type { Renderer, Ticker } from 'pixi.js';
 import type { gsap } from 'gsap';
 import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
+import { ReelClock } from '../utils/ReelClock.js';
 import type {
   SpeedProfile,
   SymbolData,
@@ -20,9 +21,9 @@ import {
 } from './ReelViewport.js';
 import { DEFAULTS } from '../config/defaults.js';
 import { SpeedPresets } from '../config/SpeedPresets.js';
-import { ReelSet, type ReelSetParams, type ReelFactory } from './ReelSet.js';
+import { ReelSet, DEFAULT_SPIN_TIMEOUT_MS, type ReelSetParams, type ReelFactory } from './ReelSet.js';
 import { Reel, type ReelConfig } from './Reel.js';
-import { assertDriveConfig, type ReelDriveConfig } from './ReelDrive.js';
+import type { ReelDriveConfig } from './ReelDrive.js';
 import { reelAxis, type Orientation, type Direction } from './ReelAxis.js';
 import type { ReelCurveConfig, ReelCurveInput, CurveFocus, CurveMode } from './ReelCurve.js';
 import { CURVE_FOCUS_WEIGHT } from './ReelCurve.js';
@@ -46,12 +47,9 @@ import {
   assertNoV1Value,
   renamedMessage,
 } from '../config/v1Renames.js';
-import type { TumbleConfig, ResolvedTumbleConfig } from '../cascade/TumbleConfig.js';
-import { resolveTumbleConfig } from '../cascade/TumbleConfig.js';
-import { CascadeFallPhase } from '../spin/phases/CascadeFallPhase.js';
-import { CascadePlacePhase } from '../spin/phases/CascadePlacePhase.js';
-import { CascadeDropInPhase } from '../spin/phases/CascadeDropInPhase.js';
-import { AdjustPhase } from '../spin/phases/AdjustPhase.js';
+import type { TumbleConfig } from '../cascade/TumbleConfig.js';
+import { missingFeature } from './features.js';
+import type { FeatureMethods, ReelSetFeature } from './features.js';
 import { coordinateBigSymbols } from '../spin/bigSymbolBlocks.js';
 import { noticeInfo, noticeWarnOnce } from '../utils/notify.js';
 
@@ -83,7 +81,7 @@ import { noticeInfo, noticeWarnOnce } from '../utils/notify.js';
  *   .build();
  * ```
  */
-export class ReelSetBuilder {
+export class ReelSetBuilder<Id extends string = string> {
   private _reelCount?: number;
   private _visibleCells?: number;
   private _symbolWidth?: number;
@@ -103,10 +101,14 @@ export class ReelSetBuilder {
   /** Deferred `.phases(...)` configurators. See that method for why. */
   private _phaseConfigurators: Array<(factory: PhaseFactory) => void> = [];
   private _skipMode: SkipMode = 'slam';
+  private _spinTimeout: number | null = DEFAULT_SPIN_TIMEOUT_MS;
   private _middlewares: FrameMiddleware[] = [];
   private _initialFrame?: ColumnTarget[];
   private _symbolDataOverrides: Record<string, Partial<SymbolData>> = {};
-  private _tumbleConfig?: ResolvedTumbleConfig;
+  /** The `.tumble(...)` config, `{}` for a bare `.tumble()`. The cascade feature resolves it. */
+  private _tumble?: TumbleConfig;
+  /** Installed features by name, in `use()` order. */
+  private _features = new Map<string, ReelSetFeature>();
   private _defaultSpinMode: 'standard' | 'cascade' = 'standard';
   /** Per-reel static cell counts (jagged shapes like 3-5-5-5-3). */
   private _visibleCellsPerReel?: number[];
@@ -152,7 +154,7 @@ export class ReelSetBuilder {
    *
    * TypeScript catches a v1 call at compile time, but an untyped consumer
    * would otherwise get "x.visibleRows is not a function", which names
-   * neither the replacement nor the codemod. These stubs do.
+   * neither the replacement nor the migration guide. These stubs do.
    */
   visibleRows(_count: number): never {
     throw new Error(renamedMessage('ReelSetBuilder', 'visibleRows', V1_BUILDER_METHODS.visibleRows));
@@ -324,6 +326,8 @@ export class ReelSetBuilder {
    * there is no render texture or shader, and a flat set (the default) pays
    * nothing at all.
    *
+   * Needs the `curve` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @param curve `0` = flat, `1` = a hard barrel. Pass
    *   {@link ReelCurveConfig} to also tune `depth`, the cross-axis narrowing
    *   that keeps it reading as a drum rather than a squeezed flat strip.
@@ -344,6 +348,8 @@ export class ReelSetBuilder {
    * Use it when the reels are not all the same size, or for the common trick
    * of bending the middle reels harder than the outer ones so the board reads
    * as one wide drum rather than five identical ones.
+   *
+   * Needs the `curve` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    *
    * @example
    * builder.curvePerReel([0.2, 0.35, 0.5, 0.35, 0.2]);
@@ -390,6 +396,8 @@ export class ReelSetBuilder {
    *
    * `'warp'` requires {@link ReelSetBuilder.renderer}.
    *
+   * Needs the `curve` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * builder.curve(0.5).curveMode('warp').renderer(app.renderer);
    */
@@ -428,6 +436,8 @@ export class ReelSetBuilder {
    *
    * The built-in masks move their two outer edges out by the same amount, so
    * the overhang of the outermost reels draws too.
+   *
+   * Needs the `curve` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    *
    * @example
    * builder.curve(0.45).curveMode('warp').curveBleed(40).renderer(app.renderer);
@@ -529,6 +539,8 @@ export class ReelSetBuilder {
    * 80, so an absolute bound tuned for Normal makes SuperTurbo take 53 frames
    * to reach speed instead of 20, i.e. a turbo that starts SLOWER than normal.
    *
+   * `motionModel('drive')` needs the `drive` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * builder.motionModel('drive', { accelFrames: 20, decelFrames: 34, jerkFrames: 260 })
    *
@@ -555,8 +567,9 @@ export class ReelSetBuilder {
     // Validate the SHAPE now rather than at first tick, so a bad number names
     // the builder call that produced it instead of surfacing as a motionless
     // reel. The relative form's actual bounds are resolved per spin, against
-    // whichever profile is active.
-    assertDriveConfig(config);
+    // whichever profile is active. Without the drive feature installed yet,
+    // build() checks it (or names the missing feature).
+    this._features.get('drive')?.methods?.assertDrive?.(config);
     this._drive = config;
     return this;
   }
@@ -568,6 +581,8 @@ export class ReelSetBuilder {
    *
    * Mutually exclusive with big-symbol registration (`SymbolData.size`).
    * Mutually exclusive with cascade mode in v1.
+   *
+   * Needs the `multiways` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   multiways(config: MultiWaysConfig): this {
     assertNoV1Keys(config, V1_OPTION_KEYS['multiways()'], 'multiways()');
@@ -670,14 +685,18 @@ export class ReelSetBuilder {
   }
 
   /** Configure symbols via a registry callback. */
-  symbols(configurator: (registry: SymbolRegistry) => void): this {
+  symbols(configurator: (registry: SymbolRegistry<Id>) => void): this {
     configurator(this._symbolRegistry);
     return this;
   }
 
-  /** Set weights for random symbol generation. */
-  weights(weights: Record<string, number>): this {
-    this._weights = weights;
+  /**
+   * Set weights for random symbol generation. An id left out draws at weight
+   * 10, a big symbol at 0 (placed by results only); a weight of 0 keeps any
+   * id out of the random fill.
+   */
+  weights(weights: Partial<Record<Id, number>>): this {
+    this._weights = weights as Record<string, number>;
     return this;
   }
 
@@ -725,11 +744,12 @@ export class ReelSetBuilder {
    *   bonus: { zIndex: 10, unmask: true }, // landed: above all reels + mask
    * })
    */
-  symbolData(overrides: Record<string, Partial<SymbolData>>): this {
-    for (const [id, data] of Object.entries(overrides ?? {})) {
+  symbolData(overrides: Partial<Record<Id, Partial<SymbolData>>>): this {
+    const byId = overrides as Record<string, Partial<SymbolData>>;
+    for (const [id, data] of Object.entries(byId ?? {})) {
       assertNoV1Keys(data?.size, V1_OPTION_KEYS['symbolData() size'], `symbolData('${id}').size`);
     }
-    this._symbolDataOverrides = { ...this._symbolDataOverrides, ...overrides };
+    this._symbolDataOverrides = { ...this._symbolDataOverrides, ...byId };
     return this;
   }
 
@@ -885,6 +905,26 @@ export class ReelSetBuilder {
   }
 
   /**
+   * Install optional features. `ReelSetBuilder` from `pixi-reels` installs
+   * all of them already; one from `pixi-reels/core` installs none, so a game
+   * pays only for the mechanics it uses:
+   *
+   * ```ts
+   * import { ReelSetBuilder } from 'pixi-reels/core';
+   * import { cascade } from 'pixi-reels/cascade';
+   *
+   * new ReelSetBuilder().use(cascade).tumble({ fall, dropIn });
+   * ```
+   *
+   * Installing a feature twice is harmless. A method or builder option whose
+   * feature is missing throws and names the import.
+   */
+  use(...features: ReelSetFeature[]): this {
+    for (const feature of features) this._features.set(feature.name, feature);
+    return this;
+  }
+
+  /**
    * Override default phases.
    *
    * Configurators are DEFERRED to `build()` and run after the built-in
@@ -907,9 +947,28 @@ export class ReelSetBuilder {
    * `'slam'` places them (the default), `'quicken'` asks each for its landing
    * sooner. See `SkipMode`. `requestSkip({ mode })` and `skipSpin({ mode })`
    * override it per press; `slamStop()` is always a slam.
+   *
+   * `'quicken'` needs the `skip` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   skipMode(mode: SkipMode): this {
     this._skipMode = mode;
+    return this;
+  }
+
+  /**
+   * How long a spin waits for `setResult()` before it gives up, in clock
+   * milliseconds (a paused set does not count down). Default 30 000. When it
+   * runs out the round is void: the reels go back to the board they started
+   * from, `spin:aborted` fires with `cause: 'timeout'`, and `spin()` rejects
+   * with a `TimeoutError`. `null` turns the watchdog off; `SpinOptions.timeoutMs`
+   * overrides it per spin. A result that arrives in time turns it off for the
+   * rest of the round, however long the landing takes.
+   */
+  spinTimeout(ms: number | null): this {
+    if (ms !== null && (!Number.isFinite(ms) || ms <= 0)) {
+      throw new RangeError(`spinTimeout: pass a number of milliseconds above 0, or null for no watchdog. Got ${String(ms)}.`);
+    }
+    this._spinTimeout = ms;
     return this;
   }
 
@@ -942,6 +1001,8 @@ export class ReelSetBuilder {
    * `registerFactory` and the extra constructor args, which
    * `resolveTumbleConfig(config)` produces.
    *
+   * `.tumble()` needs the `cascade` feature, which `ReelSetBuilder` from `pixi-reels` installs.
+   *
    * @example
    * builder.tumble({
    *   fall:   { duration: 300, ease: 'sine.in',    cellStagger: 60 },
@@ -970,7 +1031,7 @@ export class ReelSetBuilder {
     if (handover !== undefined && handover !== 'board' && handover !== 'reel') {
       throw new Error(`tumble({ handover }): expected 'board' or 'reel', got ${String(handover)}.`);
     }
-    this._tumbleConfig = resolveTumbleConfig(config);
+    this._tumble = config ?? {};
     this._defaultSpinMode = 'cascade';
     return this;
   }
@@ -993,7 +1054,7 @@ export class ReelSetBuilder {
    *   { visible: ['A','B','C'], bufferEnd: ['SCATTER'] },
    * ]);
    */
-  initialFrame(frame: ColumnTarget[]): this {
+  initialFrame(frame: ColumnTarget<Id>[]): this {
     assertColumnTargets(frame, 'initialFrame()');
     const columnKeys = V1_OPTION_KEYS['initialFrame() / setResult() column'];
     for (let i = 0; i < (frame?.length ?? 0); i++) {
@@ -1008,8 +1069,9 @@ export class ReelSetBuilder {
   }
 
   /** Build the ReelSet. Validates configuration and assembles all internal objects. */
-  build(): ReelSet {
+  build(): ReelSet<Id> {
     this._validate();
+    if (this._tumble && !this._features.has('cascade')) throw missingFeature('tumble()', 'cascade');
 
     if (this._directionPerReel && this._directionPerReel.length !== this._reelCount) {
       throw new Error(
@@ -1092,9 +1154,6 @@ export class ReelSetBuilder {
     // The tallest strip sets the viewport's main extent; shorter reels sit
     // inside it by `reelAnchor` (see `mainOffsetFor` below).
     const tallest = Math.max(...mainExtents);
-    // The symbol's main extent. A MultiWays reel spins on it whatever shape it
-    // lands, and a reel with no `reelExtents()` box keeps it from spin to land.
-    const spinCellSize = mainCellSize;
 
     if (this._speeds.size === 0) {
       this._speeds.set('normal', SpeedPresets.NORMAL);
@@ -1148,11 +1207,40 @@ export class ReelSetBuilder {
       0,
     );
     const poolCapacity = this._poolCapacity ?? Math.max(20, totalStripCells);
+    // Features register their default phases (the cascade feature wires the
+    // three tumble phases when `.tumble()` ran). The deferred `.phases(...)`
+    // configurators run after this and can replace any of them, from anywhere
+    // in the builder chain. Their methods go into one object the set and
+    // every reel share.
+    const methods: Partial<FeatureMethods> = {};
+    for (const feature of this._features.values()) {
+      feature.build?.({
+        phaseFactory: this._phaseFactory,
+        tumble: this._tumble,
+        multiways: this._multiways,
+        adjust: { duration: this._pinMigrationDuration, ease: this._pinMigrationEase },
+      });
+      Object.assign(methods, feature.methods);
+    }
+    if (this._drive) {
+      if (!methods.assertDrive) throw missingFeature("motionModel('drive')", 'drive');
+      methods.assertDrive(this._drive);
+    }
+
+    if (isMultiWays && !methods.setShape) throw missingFeature('multiways()', 'multiways');
+    if (this._skipMode === 'quicken' && !methods.quicken) throw missingFeature("skipMode('quicken')", 'skip');
+    if ((this._curve !== undefined || this._curvePerReel !== undefined) && !methods.createCurve) {
+      throw missingFeature('curve()', 'curve');
+    }
+
+    const clock = new ReelClock(this._gsap);
     const symbolFactory = new SymbolFactory(
       this._symbolRegistry,
       poolCapacity,
-      this._gsap,
+      clock.gsap,
       setAxis.mainProp,
+      clock,
+      methods.createPerspective,
     );
     const randomProvider = new RandomSymbolProvider(symbolsData, this._rng, {
       bufferStart: this._bufferStart,
@@ -1164,33 +1252,6 @@ export class ReelSetBuilder {
 
     for (const mw of this._middlewares) {
       frameBuilder.use(mw);
-    }
-
-    // Wire the three tumble cascade phases under their named keys. These are
-    // DEFAULTS: the deferred `.phases(...)` configurators run after this block
-    // and can replace any of them, from anywhere in the builder chain. The
-    // default spin mode flips to 'cascade' when `.tumble()` ran.
-    if (this._tumbleConfig) {
-      const fall = this._tumbleConfig.fall;
-      const drop = this._tumbleConfig.dropIn;
-      // Gravity stays UNRESOLVED here: `'auto'` has to be read against each
-      // reel's own axis, and `directionPerReel` lets those differ inside one
-      // set. The phases resolve it per reel at run time.
-      const gravity = this._tumbleConfig.gravity;
-      this._phaseFactory.registerFactory('cascade:fall', (reel, speed) => new CascadeFallPhase(reel, speed, fall, gravity));
-      this._phaseFactory.registerFactory('cascade:place', (reel, speed) => new CascadePlacePhase(reel, speed, gravity));
-      this._phaseFactory.registerFactory('cascade:dropIn', (reel, speed) => new CascadeDropInPhase(reel, speed, drop, gravity));
-    }
-
-    // MultiWays: wire AdjustPhase. Stay out of non-MultiWays chains entirely
-    // so the default `start → spin → stop` flow is unchanged for them.
-    if (isMultiWays) {
-      const adjustDur = this._pinMigrationDuration;
-      const pinMigrationEase = this._pinMigrationEase;
-      this._phaseFactory.registerFactory('adjust', (reel, speed) => {
-        const ms = typeof adjustDur === 'function' ? adjustDur(reel.reelIndex) : adjustDur;
-        return new AdjustPhase(reel, speed, { durationMs: ms, ease: pinMigrationEase });
-      });
     }
 
     // User phase overrides run LAST, after the tumble / MultiWays defaults
@@ -1248,7 +1309,6 @@ export class ReelSetBuilder {
     // weight 0 that is the reel's own centreline; at 1 it is the middle of the
     // whole board, expressed in that reel's coordinates.
     const curveFocusWeight = CURVE_FOCUS_WEIGHT[this._curveFocus];
-    const setCentreCross = crossSpan / 2;
 
     const viewport = new ReelViewport(
       viewportWidth,
@@ -1300,9 +1360,29 @@ export class ReelSetBuilder {
     const cellStacking = this._cellStacking;
     const reelStacking = this._reelStacking;
     const symbolZIndex = this._symbolZIndex ?? undefined;
-    const symbolGap = { ...this._symbolGap };
+    // The cell size and gaps the closures below build at. Mutable:
+    // `ReelSet.resize()` changes them through `reelFactory.setGeometry()`, so
+    // a reel added after a resize matches the rest. `extentScale` applies to
+    // the boxes the game gave in pixels (`reelExtents`, a MultiWays
+    // `reelExtent`), which follow the main-axis cell.
+    const geo = {
+      symbolWidth,
+      symbolHeight,
+      mainCell: mainCellSize,
+      crossCell: crossCellSize,
+      mainGap,
+      crossGap,
+      gap: { ...this._symbolGap },
+      extentScale: 1,
+    };
+    const curveFocusFor = (reelIndex: number): number | undefined => {
+      if (curveFocusWeight === 0) return undefined;
+      const pitch = geo.crossCell + geo.crossGap;
+      const centre = (reelCount * pitch - geo.crossGap) / 2;
+      return geo.crossCell / 2 + curveFocusWeight * (centre - reelIndex * pitch - geo.crossCell / 2);
+    };
     const reelAnchorMode = this._reelAnchor;
-    const gsapInstance = this._gsap;
+    const gsapInstance = clock.gsap;
     const drive = this._drive;
     const explicitPoolCapacity = this._poolCapacity;
     // `reelExtents()` boxes, which an added reel follows like any per-reel
@@ -1330,17 +1410,18 @@ export class ReelSetBuilder {
       seed: ColumnTarget | undefined,
       tallestNow = tallest,
     ): Reel => {
-      // A MultiWays reel spins on the shared cell and reshapes when it lands.
-      // Any other reel keeps one cell from spin to land, so its strip moves at
-      // the pitch it lands at: its share of a `reelExtents()` box, else the
-      // symbol size itself (not re-derived, which can drift a bit).
+      // A MultiWays reel spins on the symbol's main extent whatever shape it
+      // lands, and reshapes when it lands. Any other reel keeps one cell from
+      // spin to land, so its strip moves at the pitch it lands at: its share
+      // of a `reelExtents()` box, else the symbol size itself (not re-derived,
+      // which can drift a bit).
       const cellMain =
-        isMultiWays || !explicitExtents ? spinCellSize : (extent - (cells - 1) * mainGap) / cells;
+        isMultiWays || !explicitExtents ? geo.mainCell : (extent - (cells - 1) * geo.mainGap) / cells;
       // Project this reel's (main, cross) cell extents back to the screen
       // pair `Reel` stores. For vertical that is (symbolWidth, cellMain) as
       // before; for horizontal the per-reel value lands on WIDTH instead,
       // which is what makes a sideways pyramid work.
-      const cellScreen = setAxis.toScreen(crossCellSize, cellMain);
+      const cellScreen = setAxis.toScreen(geo.crossCell, cellMain);
 
       // Per-reel initial frame at its own visibleCells count.
       const initialFrame = frameBuilder.build(reelIndex, cells, bufferStart, bufferEnd, seed);
@@ -1353,8 +1434,8 @@ export class ReelSetBuilder {
         bufferEnd,
         symbolWidth: cellScreen.x,
         symbolHeight: cellScreen.y,
-        symbolGapX: symbolGap.x,
-        symbolGapY: symbolGap.y,
+        symbolGapX: geo.gap.x,
+        symbolGapY: geo.gap.y,
         symbolsData,
         symbolZIndex,
         initialSymbols: initialFrame,
@@ -1366,15 +1447,12 @@ export class ReelSetBuilder {
         curveRenderer,
         curveTicker: curveRenderer ? ticker : undefined,
         curveBleed,
-        curveFocus:
-          curveFocusWeight === 0
-            ? undefined
-            : crossCellSize / 2 +
-              curveFocusWeight *
-                (setCentreCross - reelIndex * (crossCellSize + crossGap) - crossCellSize / 2),
+        curveFocus: curveFocusFor(reelIndex),
         cellStacking,
         reelStacking,
         gsap: gsapInstance,
+        clock,
+        methods,
       };
 
       const reel = new Reel(reelConfig, symbolFactory, randomProvider, viewport);
@@ -1390,10 +1468,10 @@ export class ReelSetBuilder {
     // the reel's own offset, cross size is one cell, main size is the strip.
     const maskRectFor = (reelIndex: number, extent: number, tallestNow = tallest): ReelMaskRect => {
       const rectPos = setAxis.toScreen(
-        reelIndex * (crossCellSize + crossGap),
+        reelIndex * (geo.crossCell + geo.crossGap),
         mainOffsetFor(extent, tallestNow),
       );
-      const rectSize = setAxis.toScreen(crossCellSize, extent);
+      const rectSize = setAxis.toScreen(geo.crossCell, extent);
       return { x: rectPos.x, y: rectPos.y, width: rectSize.x, height: rectSize.y };
     };
 
@@ -1416,15 +1494,33 @@ export class ReelSetBuilder {
 
     const multiways = this._multiways ? { ...this._multiways } : undefined;
     const reelFactory: ReelFactory = {
-      extentFor: (reelIndex, cells) =>
-        multiways?.reelExtent ??
-        perReel(explicitExtents, reelIndex) ??
-        cells * mainCellSize + (cells - 1) * mainGap,
+      extentFor: (reelIndex, cells) => {
+        const box = multiways?.reelExtent ?? perReel(explicitExtents, reelIndex);
+        return box !== undefined
+          ? box * geo.extentScale
+          : cells * geo.mainCell + (cells - 1) * geo.mainGap;
+      },
+      get geometry() {
+        return { symbolWidth: geo.symbolWidth, symbolHeight: geo.symbolHeight, gapX: geo.gap.x, gapY: geo.gap.y };
+      },
+      setGeometry: (width, height, gapX, gapY) => {
+        const cell = setAxis.toLocal(width, height);
+        const gap = setAxis.toLocal(gapX, gapY);
+        geo.extentScale *= cell.main / geo.mainCell;
+        geo.symbolWidth = width;
+        geo.symbolHeight = height;
+        geo.mainCell = cell.main;
+        geo.crossCell = cell.cross;
+        geo.mainGap = gap.main;
+        geo.crossGap = gap.cross;
+        geo.gap = { x: gapX, y: gapY };
+      },
+      curveFocus: curveFocusFor,
       create: createReel,
       maskRect: maskRectFor,
       mainOffset: mainOffsetFor,
       viewportSize: (count, tallestNow) => {
-        const size = setAxis.toScreen(count * (crossCellSize + crossGap) - crossGap, tallestNow);
+        const size = setAxis.toScreen(count * (geo.crossCell + geo.crossGap) - geo.crossGap, tallestNow);
         return { width: size.x, height: size.y };
       },
       // Same rule as the build-time capacity below: the whole strip showing
@@ -1452,10 +1548,13 @@ export class ReelSetBuilder {
       spinningMode: this._spinningMode,
       defaultSpinMode: this._defaultSpinMode,
       skipMode: this._skipMode,
-      tumbleHandover: this._tumbleConfig?.handover ?? 'board',
+      tumbleHandover: this._tumble?.handover ?? 'board',
+      methods,
+      clock,
+      spinTimeout: this._spinTimeout,
     };
 
-    return new ReelSet(params);
+    return new ReelSet<Id>(params);
   }
 
   private _validate(): void {

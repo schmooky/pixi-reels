@@ -45,24 +45,25 @@ export interface SpinOptions {
 
   /**
    * Abort the spin from the outside. If this signal aborts before the reels
-   * land, the `spin()` promise REJECTS — with `signal.reason` when it is an
-   * `Error`, otherwise a generic abort error — and the reels are force-stopped
-   * to a clean grid. Wire this to the same `AbortController` that cancels the
-   * spin's server request so a failed or cancelled fetch can never leave the
-   * reels spinning forever.
+   * land, the round ends as with `reelSet.abortSpin()`: with no result the
+   * reels go back to the board they started from, with one they land on it,
+   * `spin:aborted` fires, and the `spin()` promise REJECTS with
+   * `signal.reason` when it is an `Error`, otherwise a generic abort error.
+   * Wire this to the same `AbortController` that cancels the spin's server
+   * request so a failed or cancelled fetch can never leave the reels spinning.
    */
   signal?: AbortSignal;
 
   /**
-   * Watchdog ceiling, in milliseconds, for a result that never comes. If
-   * `setResult()` has not been called within `timeoutMs` of `spin()` starting,
-   * and nothing else ended the round, the `spin()` promise REJECTS and the
-   * reels are force-stopped to a clean grid. Once a result is set the watchdog
+   * Watchdog ceiling, in clock milliseconds, for a result that never comes.
+   * If `setResult()` has not been called within `timeoutMs` of `spin()`
+   * starting, the round is void: the reels go back to the board they started
+   * from, `spin:aborted` fires with `cause: 'timeout'`, and the `spin()`
+   * promise REJECTS with a `TimeoutError`. Once a result is set the watchdog
    * is off: the landing takes as long as its stops and teases take.
    *
-   * Off by default — the engine imposes no timeout. Opt in for defence in depth
-   * against an integration whose error path forgets to settle the spin. Values
-   * `<= 0` are ignored.
+   * Defaults to `ReelSetBuilder.spinTimeout()` (30 000). `0` turns the
+   * watchdog off for this spin.
    */
   timeoutMs?: number;
 }
@@ -367,6 +368,18 @@ export interface SpeedProfileBase {
   /** Minimum spin time in ms before stop is allowed. Default: 500. */
   readonly minimumSpinTime?: number;
   /**
+   * Brake into the result instead of landing at full speed: as the result
+   * scrolls in, the reel slows with the symbols it still has to feed in and
+   * coasts onto the grid before the bounce. Off by default (the spin-out keeps
+   * full speed until the result is on the strip). A stop that follows an
+   * anticipation tease keeps its crawl and does not brake.
+   *
+   * @example
+   * .speed('normal', { ...SpeedPresets.NORMAL, brake: {} })               // the defaults
+   * .speed('normal', { ...SpeedPresets.NORMAL, brake: { perSymbol: 3 } }) // brakes later
+   */
+  readonly brake?: StopBrake;
+  /**
    * Optional per-speed tumble timing overrides. When the active speed
    * profile defines this, the cascade fall + drop-in phases merge these
    * fields over the base config registered via `.tumble(...)` at build
@@ -386,6 +399,20 @@ export interface SpeedProfileBase {
    * mutation is not supported).
    */
   readonly tumble?: TumbleConfig;
+}
+
+/** How a stop brakes into its result. See {@link SpeedProfileBase.brake}. */
+export interface StopBrake {
+  /**
+   * Speed per symbol still to feed in, in slots per second: with 4 symbols to
+   * go the reel aims at `4 * perSymbol`, never above `spinSpeed`. Higher
+   * brakes later and harder. Default `2.4`.
+   */
+  readonly perSymbol?: number;
+  /** The slowest the reel goes, in slots per second, so the last symbol never stalls. Default `2.5`. */
+  readonly crawl?: number;
+  /** Milliseconds the speed takes to close most of the way on its aim; smooths the step at each wrap. Default `90`. */
+  readonly response?: number;
 }
 
 /**

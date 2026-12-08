@@ -26,7 +26,7 @@
   description: SpineReelSymbol, spine loader, Spine demos
 - name: area/cascade
   color: 5319e7
-  description: cascadeLoop, tumbleToGrid, CascadeMode
+  description: runCascade, tumbleAlgorithm, CascadeMode
 - name: area/cheats
   color: d4c5f9
   description: CheatEngine, seeded RNG, cheat panel
