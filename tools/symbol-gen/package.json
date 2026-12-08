@@ -9,7 +9,7 @@
   },
   "dependencies": {
     "maxrects-packer": "^3.0.0",
-    "skia-canvas": "^3.0.8"
+    "skia-canvas": "^4.0.2"
   },
   "devDependencies": {
     "tsx": "^4.23.15",
