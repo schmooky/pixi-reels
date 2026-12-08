@@ -1,5 +1,13 @@
 # @pixi-reels/readme-media
 
+## 0.0.2
+
+### Patch Changes
+
+- Updated dependencies [[`f9a1d17`](https://github.com/schmooky/pixi-reels/commit/f9a1d17a8ef8413bff2d6e734f95f83b3f885c5d)]:
+  - pixi-reels@6.1.0
+  - @pixi-reels/kit@0.2.3
+
 ## 0.0.1
 
 ### Patch Changes
