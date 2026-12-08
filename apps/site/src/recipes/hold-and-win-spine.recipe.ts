@@ -193,6 +193,12 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   totalText.position.set(counterPos.x, counterPos.y);
   app.stage.addChild(totalText);
 
+  // Batch the amounts with the counter text and draw active reveals above them.
+  const labels = new PIXI.Container({ label: 'coin-amounts' });
+  const reveals = new PIXI.RenderLayer();
+  reveals.label = 'jackpot-reveals';
+  app.stage.addChild(labels, reveals);
+
   // -- the four jackpot plaques, above the reels: MINI MINOR | counter | MAJOR GRAND --
   const JACKPOTS = { mini: 100, minor: 250, major: 500, grand: 2500 };
   const PANEL_X: Record<string, number> = { mini: 0.13, minor: 0.32, major: 0.68, grand: 0.87 };
@@ -237,8 +243,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   };
   board.events.on('respins:changed', refreshHud);
 
-  const labels = new PIXI.Container();
-  app.stage.addChild(labels);
   const labelAt = new Map<string, PIXI.BitmapText>();
   // Fit by font size (not scale) so scale-pop tweens stay correct: the
   // amount spans the coin face like the source game - short values render
@@ -273,26 +277,17 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     const kind = coin.data.kind;
     const symbol = board.symbolAt(coin.cell) as SpineReelSymbol;
     const spine = symbol.spine;
-    const reveal = spine?.info.animations.find((a) => a.name === kind);
-    if (spine && reveal) {
-      // the reveal's final frame IS the money face - settle there once it has
-      // played to its end. `hold` keeps it on the track, which tells that
-      // from a coin that was recycled or replaced mid-reveal.
-      void symbol.playOneShot(kind, { then: 'hold' }).then(() => {
-        if (symbol.spine === spine && symbol.trackOn(0)?.animation === kind) settleMoneyFace(spine, SETTLE_SIZE, kind);
-      });
-      const delay = reveal.duration * 1000 + 80;
-      const k = `${coin.cell.reel},${coin.cell.cell}`;
-      pendingFx.push(new Promise<void>((res) => setTimeout(() => {
-        // still locked and not replaced by a replay?
-        if (board.lockedCoins.some((c) => `${c.cell.reel},${c.cell.cell}` === k) && !labelAt.has(k)) {
-          paintLabel(coin);
-        }
-        res();
-      }, delay)));
-    } else {
+    if (!spine?.info.animations.some((a) => a.name === kind)) {
       paintLabel(coin);
+      return;
     }
+    reveals.attach(symbol.view);
+    pendingFx.push(symbol.playOneShot(kind, { then: 'hold' }).then(() => {
+      if (symbol.view.parentRenderLayer === reveals) reveals.detach(symbol.view);
+      if (reveals.destroyed || !board.lockedCoins.includes(coin)) return;
+      if (symbol.trackOn(0)?.animation === kind) settleMoneyFace(spine, SETTLE_SIZE, kind);
+      paintLabel(coin);
+    }));
   });
   board.events.on('coin:released', ({ coin }) => {
     const key = `${coin.cell.reel},${coin.cell.cell}`;
@@ -387,7 +382,9 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       flyers.clear();
       gsap.killTweensOf(totalText.scale);
       for (const { plaque, label } of Object.values(panels)) { try { plaque.destroy(); label.destroy(); } catch {} }
-      try { hud.destroy({ children: true }); labels.destroy(); totalText.destroy(); } catch {}
+      reveals.detachAll();
+      reveals.destroy();
+      try { hud.destroy({ children: true }); labels.destroy({ children: true }); totalText.destroy(); } catch {}
       labelAt.clear();
       board.destroy();
       counter.destroy();

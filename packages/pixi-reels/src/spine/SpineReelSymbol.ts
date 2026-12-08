@@ -252,6 +252,9 @@ export class SpineReelSymbol extends ReelSymbol {
     if (!cfg) return;
     const spine = this._take(symbolId, cfg);
 
+    // A reveal can resize the skeleton for its final pose. Restore the
+    // configured scale before playing the next activation's animation.
+    spine.scale.set(this._scale);
     this._positionSpine(spine);
     spine.visible = true;
     // Only the spine on screen ticks. Every other cached instance would
@@ -297,9 +300,8 @@ export class SpineReelSymbol extends ReelSymbol {
     return spine;
   }
 
-  /** Make an instance this symbol's: its scale, its listeners, its view. */
+  /** Make an instance this symbol's: its listeners and its view. */
   private _adopt(spine: MarrowSpine): void {
-    spine.scale.set(this._scale);
     // pixi-marrow has no listener on one entry: the skeleton's own events,
     // matched to the handle they belong to. They fire at the end of an update.
     spine.on('complete', this._onTrackComplete, this);
