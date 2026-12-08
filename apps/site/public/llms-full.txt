@@ -1,6 +1,6 @@
 # pixi-reels
 
-pixi-reels 6.0.0 is a reel engine for PixiJS v8.
+pixi-reels 6.1.0 is a reel engine for PixiJS v8.
 It ships reel-only primitives. Win math, paytable math, RNG, and audio live in consumer code.
 This file inlines every guide, API page, recipe (with source) and answered FAQ entry for offline LLM context.
 The index alone, one line per page, is https://pixi-reels.schmooky.dev/llms.txt.
@@ -8708,7 +8708,7 @@ slow or speed every symbol, set `reelSet.timeScale` instead.
 
 ### Changelog
 URL: https://pixi-reels.schmooky.dev/reference/changelog/
-Per-release notes for the pixi-reels engine. Latest published version: v6.0.0.
+Per-release notes for the pixi-reels engine. Latest published version: v6.1.0.
 
 ## Generated API (TypeDoc)
 
