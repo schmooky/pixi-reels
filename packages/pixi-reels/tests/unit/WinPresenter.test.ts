@@ -146,15 +146,19 @@ describe('WinPresenter — stagger', () => {
   it('stagger > 0: successive win:symbol events are spaced by at least `stagger` ms', async () => {
     const h = createTestReelSet({ reels: 4, visibleCells: 1, symbolIds: ['a'] });
     try {
+      // The stagger runs on the set's clock: time it in ticker time.
+      let now = 0;
+      h.ticker.add((t) => (now += t.deltaMS));
       const timestamps: number[] = [];
-      h.reelSet.events.on('win:symbol', () => timestamps.push(performance.now()));
+      h.reelSet.events.on('win:symbol', () => timestamps.push(now));
       const p = new WinPresenter(h.reelSet, { stagger: 40, cycleGap: 0 });
       await h.spinAndLand([ { visible: ['a'] }, { visible: ['a'] }, { visible: ['a'] }, { visible: ['a'] } ]);
-      await p.show([mkWin([cell(0, 0), cell(1, 0), cell(2, 0), cell(3, 0)])]);
+      await h.run(p.show([mkWin([cell(0, 0), cell(1, 0), cell(2, 0), cell(3, 0)])]));
       expect(timestamps.length).toBe(4);
       for (let i = 1; i < timestamps.length; i++) {
-        // 40 ms stagger with setTimeout jitter - floor at 30 ms to stay stable on CI.
-        expect(timestamps[i] - timestamps[i - 1]).toBeGreaterThanOrEqual(30);
+        // A wait resolves on the first frame at or past its time: 16 ms frames.
+        expect(timestamps[i] - timestamps[i - 1]).toBeGreaterThanOrEqual(40);
+        expect(timestamps[i] - timestamps[i - 1]).toBeLessThanOrEqual(48);
       }
       p.destroy();
     } finally {

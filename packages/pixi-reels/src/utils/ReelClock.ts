@@ -12,10 +12,15 @@ export interface ClockState {
 interface Wait {
   /** Clock milliseconds still to run. */
   remaining: number;
-  /** `Date.now()` when the running timer was armed. */
-  startedAt: number;
-  timer: ReturnType<typeof setTimeout> | null;
-  finish: () => void;
+  done: boolean;
+  resolve: () => void;
+  signal: AbortSignal | undefined;
+  onAbort: (() => void) | null;
+}
+
+interface FrameListener {
+  fn: (deltaMs: number) => void;
+  live: boolean;
 }
 
 /**
@@ -25,23 +30,20 @@ interface Wait {
  * A reel set runs on three kinds of time: the ticker's frame delta (strip
  * motion, phase timing), tweens (bounces, nudges, cascades, symbol
  * animations) and plain waits (stop stagger, tumble holds, win presentation
- * pauses). The clock owns all three:
+ * pauses). The clock owns all three, and the set's ticker drives all three
+ * from one subscription:
  *
- *   - the ticker delta goes through {@link delta},
+ *   - the frame delta goes through {@link delta} and the frame listeners,
  *   - every tween made with {@link tweens} (which is what `reel.tweens`, a
  *     phase's `ctx.tweens` and a symbol's `this.tweens` are) runs on the
- *     clock, advanced by the set's ticker,
- *   - waits go through {@link wait}.
+ *     clock,
+ *   - waits go through {@link wait} and count down in clock time.
  *
- * Time stops when the clock is paused and runs `timeScale` times as fast
- * otherwise. A hidden browser tab stops the ticker but not timers; pausing
- * on `visibilitychange` keeps the three in step.
+ * Time stops when the clock is paused, and when the ticker stops (a hidden
+ * browser tab), and runs `timeScale` times as fast otherwise. Waits resolve
+ * on the frame their time runs out.
  *
  * ```ts
- * document.addEventListener('visibilitychange', () => {
- *   if (document.hidden) reelSet.pause();
- *   else reelSet.resume();
- * });
  * reelSet.timeScale = 0.25; // slow motion, for a review of the feel
  * ```
  */
@@ -52,15 +54,21 @@ export class ReelClock implements Disposable, AnimationOwner {
   private _scale = 1;
   private _paused = false;
   private _destroyed = false;
-  private readonly _anims = new Set<Animation>();
-  private readonly _waits = new Set<Wait>();
+  // Arrays iterated in place: an entry that finishes is marked and swept
+  // after the frame, so a frame copies nothing.
+  private readonly _anims: Animation[] = [];
+  private readonly _waits: Wait[] = [];
+  private readonly _frameListeners: FrameListener[] = [];
+  private _animsDirty = false;
+  private _waitsDirty = false;
+  private _framesDirty = false;
+  private _iterating = false;
   private readonly _listeners = new Set<(state: ClockState) => void>();
-  private readonly _frameListeners = new Set<() => void>();
   private readonly _tickerRef: TickerRef | null;
 
   /**
-   * @param ticker - Advances the clock's tweens every frame (a reel set
-   *   passes its own). Without one, call {@link advance} yourself.
+   * @param ticker - Drives the clock every frame (a reel set passes its
+   *   own). Without one, call {@link advance} yourself.
    */
   constructor(ticker?: Ticker) {
     this.tweens = {
@@ -72,8 +80,14 @@ export class ReelClock implements Disposable, AnimationOwner {
         return this._own(new Tween(null, { duration: 0, delay: seconds, onComplete: () => callback(...args) }));
       },
       killTweensOf: (target: object | readonly object[]) => {
-        const targets = Array.isArray(target) ? target : [target];
-        for (const t of targets) for (const anim of [...this._anims]) anim._killTweensOf(t);
+        const anims = this._anims;
+        const n = anims.length;
+        if (Array.isArray(target)) {
+          for (const t of target) for (let i = 0; i < n; i++) anims[i]!._killTweensOf(t);
+        } else {
+          for (let i = 0; i < n; i++) anims[i]!._killTweensOf(target as object);
+        }
+        this._compact();
       },
     };
     this._tickerRef = ticker ? new TickerRef(ticker) : null;
@@ -92,6 +106,11 @@ export class ReelClock implements Disposable, AnimationOwner {
     this.setTimeScale(value);
   }
 
+  /** @internal `true` when a ticker drives the clock, so frame listeners run. */
+  get _driven(): boolean {
+    return this._tickerRef !== null;
+  }
+
   get isDestroyed(): boolean {
     return this._destroyed;
   }
@@ -103,17 +122,15 @@ export class ReelClock implements Disposable, AnimationOwner {
 
   /**
    * Run time `value` times as fast: `0.5` is half speed, `2` double. Applies
-   * at once, to tweens and waits already running. Throws on anything but a
-   * finite number above zero (pause for zero).
+   * from the next frame, to tweens and waits already running. Throws on
+   * anything but a finite number above zero (pause for zero).
    */
   setTimeScale(value: number): void {
     if (!Number.isFinite(value) || value <= 0) {
       throw new RangeError(`ReelClock.timeScale must be a finite number above 0 (use pause() to stop time), got ${String(value)}.`);
     }
     if (value === this._scale || this._destroyed) return;
-    if (!this._paused) for (const w of this._waits) this._suspend(w);
     this._scale = value;
-    if (!this._paused) for (const w of this._waits) this._arm(w);
     this._notify();
   }
 
@@ -121,7 +138,6 @@ export class ReelClock implements Disposable, AnimationOwner {
   pause(): boolean {
     if (this._paused || this._destroyed) return false;
     this._paused = true;
-    for (const w of this._waits) this._suspend(w);
     this._notify();
     return true;
   }
@@ -130,7 +146,6 @@ export class ReelClock implements Disposable, AnimationOwner {
   resume(): boolean {
     if (!this._paused || this._destroyed) return false;
     this._paused = false;
-    for (const w of this._waits) this._arm(w);
     this._notify();
     return true;
   }
@@ -141,59 +156,87 @@ export class ReelClock implements Disposable, AnimationOwner {
   }
 
   /**
-   * Resolve after `ms` of clock time. Resolves early when `signal` aborts
-   * (callers that need the abort tell it apart by reading the signal), and
-   * when the clock is destroyed.
+   * Resolve once `ms` of clock time has passed, on that frame. Resolves
+   * early when `signal` aborts (callers that need the abort tell it apart by
+   * reading the signal), and when the clock is destroyed.
    */
   wait(ms: number, signal?: AbortSignal): Promise<void> {
     if (!(ms > 0) || signal?.aborted || this._destroyed) return Promise.resolve();
     return new Promise<void>((resolve) => {
-      const onAbort = (): void => wait.finish();
-      const wait: Wait = {
-        remaining: ms,
-        startedAt: 0,
-        timer: null,
-        finish: () => {
-          if (!this._waits.delete(wait)) return;
-          if (wait.timer !== null) clearTimeout(wait.timer);
-          wait.timer = null;
-          signal?.removeEventListener('abort', onAbort);
-          resolve();
-        },
-      };
-      this._waits.add(wait);
-      signal?.addEventListener('abort', onAbort, { once: true });
-      if (!this._paused) this._arm(wait);
+      const wait: Wait = { remaining: ms, done: false, resolve, signal, onAbort: null };
+      if (signal) {
+        wait.onAbort = () => this._finish(wait);
+        signal.addEventListener('abort', wait.onAbort, { once: true });
+      }
+      this._waits.push(wait);
     });
   }
 
   /**
-   * Move every tween on this clock forward by `ms` of ticker time, scaled by
-   * {@link timeScale}; nothing moves while paused. A clock built with a
-   * ticker (every reel set's is) calls this each frame itself: call it only
-   * on a clock you built without one, or tweens run twice as fast.
+   * Move the clock forward by `ms` of ticker time, scaled by
+   * {@link timeScale}: tweens advance, waits count down, then the frame
+   * listeners run. Nothing moves while paused. A clock built with a ticker
+   * (every reel set's is) calls this each frame itself: call it only on a
+   * clock you built without one, or time runs twice as fast.
    */
   advance(ms: number): void {
     if (this._paused || this._destroyed || !(ms > 0)) return;
-    const seconds = (ms * this._scale) / 1000;
-    for (const anim of [...this._anims]) anim._advance(seconds);
-    for (const listener of [...this._frameListeners]) listener();
+    const clockMs = ms * this._scale;
+    const seconds = clockMs / 1000;
+    this._iterating = true;
+    try {
+      // Bounded by the length at the start: what a callback adds starts next frame.
+      const anims = this._anims;
+      for (let i = 0, n = anims.length; i < n; i++) {
+        const anim = anims[i]!;
+        if (anim._owner === this) anim._advance(seconds);
+      }
+      const waits = this._waits;
+      for (let i = 0, n = waits.length; i < n; i++) {
+        const wait = waits[i]!;
+        if (wait.done) continue;
+        wait.remaining -= clockMs;
+        if (wait.remaining <= 0) this._finish(wait);
+      }
+      const frames = this._frameListeners;
+      for (let i = 0, n = frames.length; i < n; i++) {
+        const frame = frames[i]!;
+        if (frame.live) frame.fn(clockMs);
+      }
+    } finally {
+      this._iterating = false;
+      this._compact();
+    }
   }
 
   /**
-   * @internal Run `listener` after the clock's tweens move, every frame time
-   * moves. Returns the function that removes it.
+   * @internal Run `listener` every frame time moves, after the tweens and
+   * waits, with the frame's delta in clock milliseconds. Returns the function
+   * that removes it.
    */
-  _onFrame(listener: () => void): () => void {
-    this._frameListeners.add(listener);
+  _onFrame(listener: (deltaMs: number) => void): () => void {
+    const entry: FrameListener = { fn: listener, live: true };
+    this._frameListeners.push(entry);
     return () => {
-      this._frameListeners.delete(listener);
+      if (!entry.live) return;
+      entry.live = false;
+      this._framesDirty = true;
+      this._compact();
     };
   }
 
   /** How many tweens, timelines and delayed calls are running on this clock. */
   get activeAnimations(): number {
-    return this._anims.size;
+    let count = 0;
+    for (const anim of this._anims) if (anim._owner === this) count++;
+    return count;
+  }
+
+  /** How many {@link wait}s are still counting down. */
+  get pendingWaits(): number {
+    let count = 0;
+    for (const wait of this._waits) if (!wait.done) count++;
+    return count;
   }
 
   /** Hear every pause, resume and time-scale change. Returns the function that unsubscribes. */
@@ -212,16 +255,19 @@ export class ReelClock implements Disposable, AnimationOwner {
     if (this._destroyed) return;
     this._destroyed = true;
     this._tickerRef?.destroy();
-    for (const w of [...this._waits]) w.finish();
-    for (const anim of [...this._anims]) anim.kill();
-    this._anims.clear();
+    for (const wait of this._waits.slice()) this._finish(wait);
+    for (const anim of this._anims.slice()) if (anim._owner === this) anim.kill();
+    this._anims.length = 0;
+    this._waits.length = 0;
+    this._frameListeners.length = 0;
     this._listeners.clear();
-    this._frameListeners.clear();
   }
 
-  /** @internal An animation on this clock completed or was killed. */
+  /** @internal An animation on this clock completed, was killed or moved onto a timeline. */
   _remove(animation: Animation): void {
-    this._anims.delete(animation);
+    if (animation._owner !== this) return;
+    animation._owner = null;
+    this._animsDirty = true;
   }
 
   private _own<T extends Animation>(animation: T): T {
@@ -230,25 +276,48 @@ export class ReelClock implements Disposable, AnimationOwner {
       throw new Error('ReelClock: cannot make a tween on a destroyed clock (its reel set was destroyed).');
     }
     animation._owner = this;
-    this._anims.add(animation);
+    this._anims.push(animation);
     return animation;
   }
 
-  private _arm(wait: Wait): void {
-    if (wait.timer !== null) return;
-    wait.startedAt = Date.now();
-    wait.timer = setTimeout(wait.finish, wait.remaining / this._scale);
+  private _finish(wait: Wait): void {
+    if (wait.done) return;
+    wait.done = true;
+    if (wait.onAbort) wait.signal?.removeEventListener('abort', wait.onAbort);
+    wait.onAbort = null;
+    this._waitsDirty = true;
+    wait.resolve();
   }
 
-  private _suspend(wait: Wait): void {
-    if (wait.timer === null) return;
-    clearTimeout(wait.timer);
-    wait.timer = null;
-    wait.remaining = Math.max(0, wait.remaining - (Date.now() - wait.startedAt) * this._scale);
+  /** Sweep finished entries out, unless a frame is iterating the arrays. */
+  private _compact(): void {
+    if (this._iterating) return;
+    if (this._animsDirty) {
+      this._animsDirty = false;
+      sweep(this._anims, (a) => a._owner === this);
+    }
+    if (this._waitsDirty) {
+      this._waitsDirty = false;
+      sweep(this._waits, (w) => !w.done);
+    }
+    if (this._framesDirty) {
+      this._framesDirty = false;
+      sweep(this._frameListeners, (f) => f.live);
+    }
   }
 
   private _notify(): void {
     const state = this.state;
     for (const listener of [...this._listeners]) listener(state);
   }
+}
+
+/** Keep, in order and in place, the entries `keep` accepts. */
+function sweep<T>(list: T[], keep: (item: T) => boolean): void {
+  let j = 0;
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i]!;
+    if (keep(item)) list[j++] = item;
+  }
+  list.length = j;
 }

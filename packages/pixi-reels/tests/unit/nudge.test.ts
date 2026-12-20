@@ -657,22 +657,24 @@ describe('nudge', () => {
   describe('startDelay (stagger sugar)', () => {
     it('honors startDelay before mutating the strip', async () => {
       installSync();
-      const { reelSet, spinAndLand, destroy } = make({
+      const { reelSet, spinAndLand, advance, run, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
       });
       try {
         await spinAndLand([ { visible: ['a', 'b', 'c'] } ]);
-        const before = Date.now();
-        await reelSet.nudge(0, {
+        const p = reelSet.nudge(0, {
           distance: 1,
           direction: 'forward',
           incoming: ['wild'],
           startDelay: 60,
         });
-        const elapsed = Date.now() - before;
-        expect(elapsed).toBeGreaterThanOrEqual(50);
+        // The delay runs on the clock: 48 ms of ticks leave the strip alone.
+        advance(48);
+        await Promise.resolve();
+        expectGrid(reelSet, [['a', 'b', 'c']]);
+        await run(p);
         expectGrid(reelSet, [['wild', 'a', 'b']]);
       } finally {
         destroy();
@@ -706,7 +708,7 @@ describe('nudge', () => {
 
     it('removes its abort listener when the delay elapses normally', async () => {
       installSync();
-      const { reelSet, spinAndLand, destroy } = make({
+      const { reelSet, spinAndLand, run, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -731,13 +733,13 @@ describe('nudge', () => {
         });
 
         for (let i = 0; i < 3; i++) {
-          await reelSet.nudge(0, {
+          await run(reelSet.nudge(0, {
             distance: 1,
             direction: 'forward',
             incoming: ['wild'],
             startDelay: 5,
             signal,
-          });
+          }));
         }
         expect(live).toBe(0);
       } finally {

@@ -6762,13 +6762,13 @@ await reelSet.refill({
   winners,
   grid: nextGrid,
   mode: 'gravity-then-drop',
-  gravityHoldMs: 150,                 // minimum wall-clock floor (default 250)
+  gravityHoldMs: 150,                 // minimum hold, in clock ms (default 250)
   gravityHold: multiplierRoll.done,   // OR an already-in-flight animation
   onGravityComplete: () => sfx.peak(),// awaitable hook between stages
 });
 ```
 
-`gravityHoldMs` and `gravityHold` run in parallel under `Promise.all`, and the drop-in waits for whichever finishes last. Pass both when you want a wall-clock floor under an animation that might be fast. `onGravityComplete` runs after both, so it can read the state after the hold.
+`gravityHoldMs` and `gravityHold` run in parallel under `Promise.all`, and the drop-in waits for whichever finishes last. Pass both when you want a minimum hold under an animation that might be fast. `onGravityComplete` runs after both, so it can read the state after the hold.
 
 ```ts
 // Per cascade: runCascade calls the builder once per chain stage.
@@ -6847,11 +6847,11 @@ Every reel set runs on its own clock: the ticker delta, its tweens, its waits (s
 | `timeScale` | `number` (get/set) | `0.5` is half speed, `2` double. Finite and above `0`; pause for a stop. |
 | `clock` | `readonly ReelClock` | `clock.tweens` makes tweens, timelines and delayed calls on the set's clock (the set's ticker advances them; they pause and scale with the set), `clock.wait(ms, signal?)` a pause- and scale-aware delay. |
 
+The set's ticker drives all of it from one subscription: a hidden tab stops the ticker, and with it every part of the set's time. Waits resolve on the frame their time runs out.
+
 ```ts
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) reelSet.pause();
-  else reelSet.resume();
-});
+menu.on('open', () => reelSet.pause());
+menu.on('close', () => reelSet.resume());
 ```
 
 A symbol class reacts to the clock in `onClockChange(state)`; the built-in Spine and animated-sprite symbols already do.
@@ -8811,12 +8811,29 @@ A symbol built by hand, outside a reel set, throws on `this.tweens` until it
 is bound: call `symbol.bindClock(clock)` first. Symbols a set builds are
 bound for you.
 
-#### Headless tests tick to move tweens
+#### Waits run on the ticker
 
-gsap ran on its own timer, so a test could `await` an engine tween and gsap
-finished it in real time. The engine's tweens now move only when the set's
-ticker ticks, which makes a test deterministic but means an `await` on a
-nudge, a pin flight or a cascade needs ticks behind it. The harness has a
+`clock.wait()` and every wait the engine makes (stop stagger, tumble and
+gravity holds, win presentation pauses, nudge `startDelay`, the spin
+`timeoutMs` watchdog) count down in clock time, advanced by the set's ticker,
+instead of on `setTimeout`. Two things follow:
+
+- A hidden tab stops the ticker, so it now stops waits too, along with the
+  strips and tweens. A `visibilitychange` handler that pauses the set is no
+  longer needed for that. The watchdog also stops while the tab is hidden.
+- A wait resolves on the first frame at or past its time, so it can run up
+  to one frame long. At 60 fps that is under 17 ms.
+
+The set subscribes to its ticker once: the clock moves its tweens and waits,
+then the reels, each frame.
+
+#### Headless tests tick to move tweens and waits
+
+gsap ran on its own timer, and waits ran on `setTimeout`, so a test could
+`await` an engine tween or wait and it finished in real time. Both now move
+only when the set's ticker ticks, which makes a test deterministic but means
+an `await` on a nudge, a pin flight, a cascade or a win cycle needs ticks
+behind it, and `vi.useFakeTimers()` no longer moves them. The harness has a
 helper for that:
 
 ```ts
@@ -10586,7 +10603,7 @@ A: Pass `spin({ timeoutMs })` (or a `signal`), if `setResult` never arrives, the
 
 #### Q: How do I keep the reels animating correctly on a hidden/background tab?
 URL: https://pixi-reels.schmooky.dev/faq/spin-015/
-A: Drive the engine from `app.ticker`. Its strips and tweens all run on that one ticker, so they stay in step with each other whenever it runs. To stop the round while the tab is hidden instead, call `reelSet.pause()` on `visibilitychange` and `reelSet.resume()` when it is visible again.
+A: Drive the engine from `app.ticker`. Its strips, tweens and waits (stop delays, tumble holds, win cycles, the spin watchdog) all run on that one ticker, so a hidden tab stops all of them together and they carry on where they were when it shows again. No `visibilitychange` handler is needed for the reels.
 
 ### Results & forcing outcomes
 URL: https://pixi-reels.schmooky.dev/faq/#result

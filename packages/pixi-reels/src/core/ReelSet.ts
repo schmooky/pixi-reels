@@ -305,7 +305,7 @@ export interface RefillOptions {
    */
   mode?: 'combined' | 'gravity-then-drop';
   /**
-   * Fixed wall-clock pause (ms) between the gravity stage and the
+   * Fixed pause (ms of the set's clock) between the gravity stage and the
    * drop-in stage. Only applies when `mode === 'gravity-then-drop'`.
    * Default `250`. Combines via `Promise.all` with `gravityHold` if
    * both are provided. whichever finishes LAST gates the drop-in.
@@ -323,7 +323,7 @@ export interface RefillOptions {
    *     refill-start.
    *
    * Combines via `Promise.all` with `gravityHoldMs`. pass both to
-   * floor the hold to a minimum wall-clock duration even if the
+   * floor the hold to a minimum duration even if the
    * promise resolves earlier.
    */
   gravityHold?: Promise<void> | (() => Promise<void>);
@@ -475,7 +475,7 @@ export interface RunCascadeOptions {
    */
   refillMode?: 'combined' | 'gravity-then-drop';
   /**
-   * Fixed wall-clock pause between gravity end and drop-in start, in ms.
+   * Fixed pause between gravity end and drop-in start, in ms of the set's clock.
    * Only used when `refillMode === 'gravity-then-drop'`. Default `250`.
    * Combines via `Promise.all` with `gravityHold` if both are provided.
    *
@@ -2310,12 +2310,13 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * take effect on resume. Emits `clock:changed`; does nothing when the set
    * is already paused.
    *
+   * A hidden tab needs no call: the ticker stops, and with it all of the
+   * set's time.
+   *
    * @example
    * ```ts
-   * document.addEventListener('visibilitychange', () => {
-   *   if (document.hidden) reelSet.pause();
-   *   else reelSet.resume();
-   * });
+   * menu.on('open', () => reelSet.pause());
+   * menu.on('close', () => reelSet.resume());
    * ```
    */
   pause(): void {

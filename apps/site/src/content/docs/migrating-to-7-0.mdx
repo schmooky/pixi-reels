@@ -113,12 +113,29 @@ A symbol built by hand, outside a reel set, throws on `this.tweens` until it
 is bound: call `symbol.bindClock(clock)` first. Symbols a set builds are
 bound for you.
 
-## Headless tests tick to move tweens
+## Waits run on the ticker
 
-gsap ran on its own timer, so a test could `await` an engine tween and gsap
-finished it in real time. The engine's tweens now move only when the set's
-ticker ticks, which makes a test deterministic but means an `await` on a
-nudge, a pin flight or a cascade needs ticks behind it. The harness has a
+`clock.wait()` and every wait the engine makes (stop stagger, tumble and
+gravity holds, win presentation pauses, nudge `startDelay`, the spin
+`timeoutMs` watchdog) count down in clock time, advanced by the set's ticker,
+instead of on `setTimeout`. Two things follow:
+
+- A hidden tab stops the ticker, so it now stops waits too, along with the
+  strips and tweens. A `visibilitychange` handler that pauses the set is no
+  longer needed for that. The watchdog also stops while the tab is hidden.
+- A wait resolves on the first frame at or past its time, so it can run up
+  to one frame long. At 60 fps that is under 17 ms.
+
+The set subscribes to its ticker once: the clock moves its tweens and waits,
+then the reels, each frame.
+
+## Headless tests tick to move tweens and waits
+
+gsap ran on its own timer, and waits ran on `setTimeout`, so a test could
+`await` an engine tween or wait and it finished in real time. Both now move
+only when the set's ticker ticks, which makes a test deterministic but means
+an `await` on a nudge, a pin flight, a cascade or a win cycle needs ticks
+behind it, and `vi.useFakeTimers()` no longer moves them. The harness has a
 helper for that:
 
 ```ts

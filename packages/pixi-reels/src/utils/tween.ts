@@ -367,9 +367,15 @@ interface Child {
 
 /** Tweens and calls placed in time, played as one animation. */
 export class Timeline extends Animation implements AnimationOwner {
+  // Kept sorted by start, then insertion order. Iterated in place: a child
+  // killed mid-render is swept out once the render ends.
   private readonly _children: Child[] = [];
   private _last: Child | null = null;
   private _order = 0;
+  private _end = 0;
+  private _endDirty = false;
+  private _sweepDue = false;
+  private _iterating = 0;
 
   /** @internal Build through a {@link Tweener}. */
   constructor(vars: TimelineVars = {}) {
@@ -384,11 +390,16 @@ export class Timeline extends Animation implements AnimationOwner {
 
   /** Where the last child ends: the timeline's length. */
   duration(): number {
-    let end = 0;
-    for (const child of this._children) {
-      end = Math.max(end, child.start + child.animation.delay() + child.animation.totalDuration());
+    if (this._endDirty) {
+      this._endDirty = false;
+      let end = 0;
+      for (const child of this._children) {
+        if (child.animation._owner !== this) continue;
+        end = Math.max(end, child.start + child.animation.delay() + child.animation.totalDuration());
+      }
+      this._end = end;
     }
-    return end;
+    return this._end;
   }
 
   /** Add a tween of `target`. */
@@ -414,9 +425,25 @@ export class Timeline extends Animation implements AnimationOwner {
     const start = this._position(position);
     const entry: Child = { animation: child, start, order: this._order++ };
     child._owner = this;
-    this._children.push(entry);
-    this._children.sort((a, b) => a.start - b.start || a.order - b.order);
+    const children = this._children;
+    const n = children.length;
+    if (n === 0 || children[n - 1]!.start <= start) {
+      children.push(entry);
+    } else {
+      // After every child that starts at or before `start`: equal starts keep insertion order.
+      let lo = 0;
+      let hi = n;
+      while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (children[mid]!.start <= start) lo = mid + 1;
+        else hi = mid;
+      }
+      children.splice(lo, 0, entry);
+    }
     this._last = entry;
+    const end = start + child.delay() + child.totalDuration();
+    if (end > this._end) this._end = end;
+    this._durationChanged();
     // A child added to a timeline already past its slot catches up on the next render.
     return this;
   }
@@ -435,12 +462,20 @@ export class Timeline extends Animation implements AnimationOwner {
       this._start();
       if (this._killed) return;
     }
-    const end = this.duration();
-    const local = Math.min(t, end);
-    for (const child of [...this._children]) {
-      if (this._killed) return;
-      if (child.animation._owner !== this) continue;
-      child.animation._render(local - child.start);
+    const local = Math.min(t, this.duration());
+    const children = this._children;
+    this._iterating++;
+    try {
+      // Bounded by the length at the start: a child a callback adds renders next frame.
+      for (let i = 0, n = children.length; i < n; i++) {
+        if (this._killed) return;
+        const child = children[i]!;
+        if (child.animation._owner !== this) continue;
+        child.animation._render(local - child.start);
+      }
+    } finally {
+      this._iterating--;
+      this._sweep();
     }
     if (this._killed) return;
     this._callbacks.onUpdate?.();
@@ -459,16 +494,50 @@ export class Timeline extends Animation implements AnimationOwner {
   }
 
   _killTweensOf(target: object): void {
-    for (const child of [...this._children]) child.animation._killTweensOf(target);
+    const children = this._children;
+    this._iterating++;
+    try {
+      for (let i = 0, n = children.length; i < n; i++) {
+        const child = children[i]!;
+        if (child.animation._owner === this) child.animation._killTweensOf(target);
+      }
+    } finally {
+      this._iterating--;
+      this._sweep();
+    }
   }
 
   /** @internal */
   _remove(animation: Animation): void {
     // A finished child keeps its slot so the timeline's length holds; only a killed one leaves.
-    if (!animation.isKilled()) return;
-    const i = this._children.findIndex((c) => c.animation === animation);
-    if (i !== -1) this._children.splice(i, 1);
+    if (!animation.isKilled() || animation._owner !== this) return;
+    animation._owner = null;
     if (this._last?.animation === animation) this._last = null;
+    this._endDirty = true;
+    this._durationChanged();
+    this._sweepDue = true;
+    this._sweep();
+  }
+
+  /** A nested timeline's length changed: so may this one's, and its parent's. */
+  private _durationChanged(): void {
+    const owner = this._owner;
+    if (owner instanceof Timeline) {
+      owner._endDirty = true;
+      owner._durationChanged();
+    }
+  }
+
+  private _sweep(): void {
+    if (!this._sweepDue || this._iterating > 0) return;
+    this._sweepDue = false;
+    const children = this._children;
+    let j = 0;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]!;
+      if (child.animation._owner === this) children[j++] = child;
+    }
+    children.length = j;
   }
 
   private _position(position: TimelinePosition | undefined): number {

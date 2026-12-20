@@ -145,13 +145,13 @@ await reelSet.refill({
   winners,
   grid: nextGrid,
   mode: 'gravity-then-drop',
-  gravityHoldMs: 150,                 // minimum wall-clock floor (default 250)
+  gravityHoldMs: 150,                 // minimum hold, in clock ms (default 250)
   gravityHold: multiplierRoll.done,   // OR an already-in-flight animation
   onGravityComplete: () => sfx.peak(),// awaitable hook between stages
 });
 ```
 
-`gravityHoldMs` and `gravityHold` run in parallel under `Promise.all`, and the drop-in waits for whichever finishes last. Pass both when you want a wall-clock floor under an animation that might be fast. `onGravityComplete` runs after both, so it can read the state after the hold.
+`gravityHoldMs` and `gravityHold` run in parallel under `Promise.all`, and the drop-in waits for whichever finishes last. Pass both when you want a minimum hold under an animation that might be fast. `onGravityComplete` runs after both, so it can read the state after the hold.
 
 ```ts
 // Per cascade: runCascade calls the builder once per chain stage.
@@ -230,11 +230,11 @@ Every reel set runs on its own clock: the ticker delta, its tweens, its waits (s
 | `timeScale` | `number` (get/set) | `0.5` is half speed, `2` double. Finite and above `0`; pause for a stop. |
 | `clock` | `readonly ReelClock` | `clock.tweens` makes tweens, timelines and delayed calls on the set's clock (the set's ticker advances them; they pause and scale with the set), `clock.wait(ms, signal?)` a pause- and scale-aware delay. |
 
+The set's ticker drives all of it from one subscription: a hidden tab stops the ticker, and with it every part of the set's time. Waits resolve on the frame their time runs out.
+
 ```ts
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) reelSet.pause();
-  else reelSet.resume();
-});
+menu.on('open', () => reelSet.pause());
+menu.on('close', () => reelSet.resume());
 ```
 
 A symbol class reacts to the clock in `onClockChange(state)`; the built-in Spine and animated-sprite symbols already do.

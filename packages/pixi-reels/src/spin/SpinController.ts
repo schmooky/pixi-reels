@@ -35,7 +35,6 @@ import type { CascadeDropInPhaseConfig } from './phases/CascadeDropInPhase.js';
 import type { SpinningMode } from './modes/SpinningMode.js';
 import { StandardMode } from './modes/StandardMode.js';
 import type { Disposable } from '../utils/Disposable.js';
-import { TickerRef } from '../utils/TickerRef.js';
 import { ReelClock } from '../utils/ReelClock.js';
 import { coordinateBigSymbols } from './bigSymbolBlocks.js';
 import { noticeError, noticeWarn, noticeWarnOnce } from '../utils/notify.js';
@@ -200,7 +199,7 @@ export class SpinController implements Disposable {
   /** @internal */ _frameBuilder: FrameBuilder;
   /** @internal */ _phaseFactory: PhaseFactory;
   /** @internal */ _events: EventEmitter<ReelSetEvents>;
-  private _tickerRef: TickerRef;
+  private readonly _stopTicking: () => void;
   private _spinningMode: SpinningMode;
   private _defaultSpinMode: 'standard' | 'cascade';
   /** @internal */ _currentSpinMode: 'standard' | 'cascade' = 'standard';
@@ -487,12 +486,14 @@ export class SpinController implements Disposable {
   ) {
     this._reels = reels;
     this._clock = clock ?? new ReelClock(ticker);
+    if (!this._clock._driven) {
+      throw new Error('SpinController: its clock has no ticker, so nothing would move. Build the clock with the reel set\'s ticker.');
+    }
     this._speedManager = speedManager;
     this._frameBuilder = frameBuilder;
     this._phaseFactory = phaseFactory;
     this._events = events;
     for (const reel of reels) this.attachReel(reel);
-    this._tickerRef = new TickerRef(ticker);
     this._spinningMode = spinningMode ?? new StandardMode();
     this._defaultSpinMode = defaultSpinMode;
     this._hooks = hooks ?? {
@@ -506,7 +507,9 @@ export class SpinController implements Disposable {
       buildPinOverlayTweens: () => [],
     };
 
-    this._tickerRef.add((ticker) => this._onTick(ticker));
+    // The clock runs this after its tweens and waits each frame: one ticker
+    // subscription per reel set, and nothing moves while the clock is paused.
+    this._stopTicking = this._clock._onFrame((deltaMs) => this._onFrame(deltaMs));
   }
 
   /**
@@ -1633,7 +1636,7 @@ export class SpinController implements Disposable {
       phase.forceComplete();
     }
 
-    this._tickerRef.destroy();
+    this._stopTicking();
     this._activePhases.clear();
     this._isDestroyed = true;
 
@@ -2643,11 +2646,8 @@ export class SpinController implements Disposable {
     }
   }
 
-  private _onTick(ticker: Ticker): void {
+  private _onFrame(deltaMs: number): void {
     if (!this._isSpinning) return;
-
-    if (this._clock.paused) return;
-    const deltaMs = this._clock.delta(ticker.deltaMS);
     for (const reel of this._reels) {
       reel.update(deltaMs);
     }

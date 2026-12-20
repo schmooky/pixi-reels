@@ -605,16 +605,19 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
             resolve();
             return;
           }
-          const call = reel.tweens.delayedCall(ms / 1000, () => {
-            run.timers.delete(call);
-            resolve();
-          });
-          run.timers.add(call);
-          signal.addEventListener('abort', () => {
+          // A delayed call, not clock.wait(): a respeed retimes it through run.timers.
+          const onAbort = (): void => {
             run.timers.delete(call);
             call.kill();
             resolve();
+          };
+          const call = reel.tweens.delayedCall(ms / 1000, () => {
+            run.timers.delete(call);
+            signal.removeEventListener('abort', onAbort);
+            resolve();
           });
+          run.timers.add(call);
+          signal.addEventListener('abort', onAbort, { once: true });
         }),
       until: (predicate: () => boolean) => {
         const waiter: Waiter = { predicate, resolve: () => {} };
@@ -623,13 +626,17 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
             resolve();
             return;
           }
-          waiter.resolve = resolve;
-          run.pending.push(waiter);
-          signal.addEventListener('abort', () => {
+          const onAbort = (): void => {
             const i = run.pending.indexOf(waiter);
             if (i !== -1) run.pending.splice(i, 1);
             resolve();
-          });
+          };
+          waiter.resolve = () => {
+            signal.removeEventListener('abort', onAbort);
+            resolve();
+          };
+          run.pending.push(waiter);
+          signal.addEventListener('abort', onAbort, { once: true });
         });
         return waiter.promise;
       },

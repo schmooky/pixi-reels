@@ -7,31 +7,39 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ReelClock } from '../../src/utils/ReelClock.js';
 
 describe('ReelClock waits', () => {
-  beforeEach(() => vi.useFakeTimers());
-  afterEach(() => vi.useRealTimers());
+  // Waits count down in clock time: only advance() (the ticker) moves them.
+  const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
-  it('resolves after the given clock time', async () => {
+  it('resolves on the frame its clock time runs out, and not on wall time', async () => {
     const clock = new ReelClock();
     let done = false;
     void clock.wait(100).then(() => (done = true));
-    await vi.advanceTimersByTimeAsync(99);
+    await new Promise((resolve) => setTimeout(resolve, 150));
     expect(done).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
+    clock.advance(99);
+    await flush();
+    expect(done).toBe(false);
+    clock.advance(1);
+    await flush();
     expect(done).toBe(true);
+    expect(clock.pendingWaits).toBe(0);
   });
 
   it('holds a wait while paused and runs the rest on resume', async () => {
     const clock = new ReelClock();
     let done = false;
     void clock.wait(100).then(() => (done = true));
-    await vi.advanceTimersByTimeAsync(60);
+    clock.advance(60);
     clock.pause();
-    await vi.advanceTimersByTimeAsync(1000);
+    clock.advance(1000);
+    await flush();
     expect(done).toBe(false);
     clock.resume();
-    await vi.advanceTimersByTimeAsync(39);
+    clock.advance(39);
+    await flush();
     expect(done).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
+    clock.advance(1);
+    await flush();
     expect(done).toBe(true);
   });
 
@@ -39,16 +47,18 @@ describe('ReelClock waits', () => {
     const clock = new ReelClock();
     let done = false;
     void clock.wait(100).then(() => (done = true));
-    await vi.advanceTimersByTimeAsync(50);
+    clock.advance(50);
     clock.timeScale = 2;
     // 50 clock ms left, at double speed.
-    await vi.advanceTimersByTimeAsync(24);
+    clock.advance(24);
+    await flush();
     expect(done).toBe(false);
-    await vi.advanceTimersByTimeAsync(1);
+    clock.advance(1);
+    await flush();
     expect(done).toBe(true);
   });
 
-  it('resolves early on abort and on destroy', async () => {
+  it('resolves early on abort and on destroy, and drops its abort listener when it runs out', async () => {
     const clock = new ReelClock();
     const controller = new AbortController();
     let aborted = false;
@@ -57,9 +67,37 @@ describe('ReelClock waits', () => {
     void clock.wait(1000).then(() => (destroyed = true));
     controller.abort();
     clock.destroy();
-    await vi.advanceTimersByTimeAsync(0);
+    await flush();
     expect(aborted).toBe(true);
     expect(destroyed).toBe(true);
+
+    const live = new ReelClock();
+    const signal = new AbortController().signal;
+    const remove = vi.spyOn(signal, 'removeEventListener');
+    const wait = live.wait(10, signal);
+    live.advance(10);
+    await wait;
+    expect(remove).toHaveBeenCalledWith('abort', expect.any(Function));
+  });
+
+  it('runs tweens, then waits, then frame listeners, with the clock delta', () => {
+    const clock = new ReelClock();
+    const order: string[] = [];
+    const target = { x: 0 };
+    clock.tweens.to(target, { x: 1, duration: 1, ease: 'none', onUpdate: () => order.push('tween') });
+    void clock.wait(5).then(() => order.push('wait settled'));
+    const deltas: number[] = [];
+    const stop = clock._onFrame((ms) => {
+      order.push('frame');
+      deltas.push(ms);
+    });
+    clock.timeScale = 2;
+    clock.advance(16);
+    stop();
+    clock.advance(16);
+    expect(order).toEqual(['tween', 'frame', 'tween']);
+    expect(deltas).toEqual([32]);
+    clock.destroy();
   });
 });
 
