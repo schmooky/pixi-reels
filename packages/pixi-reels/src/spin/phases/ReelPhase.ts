@@ -1,5 +1,5 @@
 import { Animation, type Tweener } from '../../utils/tween.js';
-import { bakeEase, EASE_TABLE_SIZE, type BakedEase } from '../../utils/ease.js';
+import { bakeEase, EASE_TABLE_SIZE, type BakedEase, type Ease } from '../../utils/ease.js';
 import type { PhaseStepStatus } from '../../events/ReelEvents.js';
 import type { Container } from 'pixi.js';
 import type { Reel } from '../../core/Reel.js';
@@ -75,6 +75,9 @@ export interface ReelBounce extends Cancellable {
   /**
    * The tween moving the reel, so a live `setSpeed` can speed up a bounce
    * already playing. Absent when there is no bounce (`distance` of 0).
+   * Valid until `done` settles: the built-in bounce is the reel's own
+   * animation and plays its next landing too, so keep no reference to it
+   * past this one.
    */
   readonly animation?: Animation;
 }
@@ -124,21 +127,42 @@ const DEFAULT_BOUNCE_EASE = 'power1.out';
  * timeline of two tweens: three objects per reel per spin.
  */
 class Bounce extends Animation {
-  private readonly _container: Container;
-  private readonly _horizontal: boolean;
-  private readonly _base: number;
-  private readonly _distance: number;
-  private readonly _half: number;
-  private readonly _ease: BakedEase;
+  private _container: Container;
+  private _horizontal: boolean;
+  private _base: number;
+  private _distance: number;
+  private _half: number;
+  private _ease: BakedEase;
 
-  constructor(ctx: BounceContext) {
+  constructor(container: Container, main: 'x' | 'y', base: number, distance: number, seconds: number, ease: Ease | undefined) {
     super(null);
-    this._container = ctx.container;
-    this._horizontal = ctx.main === 'x';
-    this._base = ctx.base;
-    this._distance = ctx.distance;
-    this._half = Math.max(0, ctx.seconds / 2);
-    this._ease = bakeEase(ctx.ease);
+    this._container = container;
+    this._horizontal = main === 'x';
+    this._base = base;
+    this._distance = distance;
+    this._half = Math.max(0, seconds / 2);
+    this._ease = bakeEase(ease);
+  }
+
+  /**
+   * The reel's own bounce, reused landing after landing: rearmed when the
+   * last one finished or was killed, a fresh one when it is still running.
+   */
+  static reuse(reel: Reel, main: 'x' | 'y', base: number, distance: number, seconds: number, ease: Ease | undefined): Bounce {
+    const slot = reel._bounce as Bounce | null;
+    if (slot === null || slot._owner !== null) {
+      const bounce = new Bounce(reel.container, main, base, distance, seconds, ease);
+      reel._bounce ??= bounce;
+      return reel._clock._run(bounce);
+    }
+    slot._rearm();
+    slot._container = reel.container;
+    slot._horizontal = main === 'x';
+    slot._base = base;
+    slot._distance = distance;
+    slot._half = Math.max(0, seconds / 2);
+    slot._ease = bakeEase(ease);
+    return reel._clock._run(slot);
   }
 
   duration(): number {
@@ -723,7 +747,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
 
   /** The built-in bounce: out by `distance`, back to `base`, half the time each. */
   static defaultBounce(ctx: BounceContext): Animation {
-    return ctx.reel._clock._run(new Bounce(ctx));
+    return ctx.reel._clock._run(new Bounce(ctx.container, ctx.main, ctx.base, ctx.distance, ctx.seconds, ctx.ease));
   }
 
   /**
@@ -769,17 +793,22 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     // way to forget the lifted views.
     const stopFollowing = reel._clock._onFrame(followLifted);
 
-    const build = options.animation ?? ReelPhase.defaultBounce;
-    const animation = build({
-      reel,
-      tweens: reel.tweens,
-      container: reel.container,
-      main: axis.mainProp,
-      base,
-      distance: axis.polarity * distance,
-      seconds: (options.duration ?? this.timing.bounceDuration) / 1000,
-      ease: options.ease ?? this.timing.bounceEase ?? DEFAULT_BOUNCE_EASE,
-    });
+    const seconds = (options.duration ?? this.timing.bounceDuration) / 1000;
+    const ease = options.ease ?? this.timing.bounceEase ?? DEFAULT_BOUNCE_EASE;
+    // The built-in shape reuses the reel's own bounce: no context object and
+    // no new animation per landing.
+    const animation = options.animation
+      ? options.animation({
+          reel,
+          tweens: reel.tweens,
+          container: reel.container,
+          main: axis.mainProp,
+          base,
+          distance: axis.polarity * distance,
+          seconds,
+          ease,
+        })
+      : Bounce.reuse(reel, axis.mainProp, base, axis.polarity * distance, seconds, ease);
 
     let finished = false;
     let settle: () => void = () => {};
@@ -884,7 +913,9 @@ class PhaseStepContext<TConfig, TProfile extends SpeedProfile>
         call.kill();
         resolve();
       };
-      const call = this.reel.tweens.delayedCall(ms / 1000, () => {
+      // From the clock's pool of finished calls: nothing keeps this one
+      // once it fired or was killed.
+      const call = this.reel._clock._call(ms / 1000, () => {
         run.timers.delete(call);
         signal.removeEventListener('abort', onAbort);
         resolve();

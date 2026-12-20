@@ -15,8 +15,10 @@ vi.mock('pixi.js', async (importOriginal) => {
 import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { SpinTextureCache, type SnapshotRenderer } from '../../src/snapshot/SpinTextureCache.js';
 import { StaticSpinSymbol } from '../../src/snapshot/StaticSpinSymbol.js';
+import { BlurRamp } from '../../src/snapshot/BlurRamp.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
+import { ReelClock } from '../../src/utils/ReelClock.js';
 
 class RecordingInner extends HeadlessSymbol {
   public log: string[] = [];
@@ -338,5 +340,156 @@ describe('StaticSpinSymbol', () => {
       symbol.destroy();
       cache.destroy();
     });
+  });
+});
+
+describe('StaticSpinSymbol shared blur ramp', () => {
+  type Sprites = { _staticSprite: { visible: boolean; alpha: number }; _blurSprite: { visible: boolean; alpha: number } };
+  const sprites = (symbol: StaticSpinSymbol) => symbol as unknown as Sprites;
+
+  /** `count` symbols on one hand-driven clock, each with a 100 ms ramp. */
+  function onClock(count: number) {
+    const { cache } = makeCache();
+    const clock = new ReelClock();
+    const symbols = Array.from({ length: count }, () => {
+      const { symbol } = makeSymbol(cache, 100);
+      symbol.bindClock(clock);
+      return symbol;
+    });
+    return { cache, clock, symbols };
+  }
+
+  it('fades every symbol that starts at the same instant with one clock animation', () => {
+    const { cache, clock, symbols } = onClock(6);
+    for (const s of symbols) s.onReelSpinStart();
+    expect(clock.activeAnimations).toBe(1);
+
+    clock.advance(50);
+    // power1.in at half way: 0.25 (baked table, within 1e-4).
+    for (const s of symbols) expect(sprites(s)._blurSprite.alpha).toBeCloseTo(0.25, 3);
+    for (const s of symbols) expect(sprites(s)._staticSprite.visible).toBe(true);
+
+    clock.advance(50);
+    for (const s of symbols) {
+      expect(sprites(s)._blurSprite.alpha).toBe(1);
+      expect(sprites(s)._staticSprite.visible).toBe(false);
+    }
+    expect(clock.activeAnimations).toBe(0);
+    for (const s of symbols) s.destroy();
+    cache.destroy();
+  });
+
+  it('starts a second ramp for a symbol that begins a frame later, at its own pace', () => {
+    const { cache, clock, symbols } = onClock(2);
+    const [early, late] = symbols as [StaticSpinSymbol, StaticSpinSymbol];
+    early.onReelSpinStart();
+    clock.advance(50);
+    late.onReelSpinStart();
+    expect(clock.activeAnimations).toBe(2);
+    clock.advance(50);
+    expect(sprites(early)._blurSprite.alpha).toBe(1);
+    expect(sprites(late)._blurSprite.alpha).toBeCloseTo(0.25, 3);
+    early.destroy();
+    late.destroy();
+    cache.destroy();
+  });
+
+  it('lets a symbol leave mid-fade without stopping the others, and frees the ramp when the last leaves', () => {
+    const { cache, clock, symbols } = onClock(3);
+    const [a, b, c] = symbols as [StaticSpinSymbol, StaticSpinSymbol, StaticSpinSymbol];
+    for (const s of symbols) s.onReelSpinStart();
+    clock.advance(50);
+    a.deactivate();
+    const left = sprites(a)._blurSprite.alpha;
+    clock.advance(50);
+    expect(sprites(a)._blurSprite.alpha).toBe(left);
+    expect(sprites(b)._blurSprite.alpha).toBe(1);
+    expect(sprites(c)._staticSprite.visible).toBe(false);
+
+    // Every member leaving kills the ramp: nothing is left on the clock.
+    b.onReelSpinEnd();
+    c.onReelSpinEnd();
+    b.onReelSpinStart();
+    c.onReelSpinStart();
+    expect(clock.activeAnimations).toBe(1);
+    b.deactivate();
+    c.deactivate();
+    expect(clock.activeAnimations).toBe(0);
+    for (const s of symbols) s.destroy();
+    cache.destroy();
+  });
+
+  it('shares the tease fade-out too, and reuses finished ramps spin after spin', () => {
+    const { cache, clock, symbols } = onClock(4);
+    const run = vi.spyOn(clock, '_run');
+    for (const s of symbols) s.onReelSpinStart();
+    clock.advance(100);
+    for (const s of symbols) s.onReelAnticipationStart();
+    expect(clock.activeAnimations).toBe(1);
+    clock.advance(50);
+    // power1.out at half way from 1 to 0: 1 - 0.75.
+    for (const s of symbols) expect(sprites(s)._blurSprite.alpha).toBeCloseTo(0.25, 3);
+    clock.advance(50);
+    for (const s of symbols) expect(sprites(s)._blurSprite.visible).toBe(false);
+
+    for (const s of symbols) s.onReelSpinEnd();
+    for (const s of symbols) s.onReelSpinStart();
+    clock.advance(100);
+    const ramps = new Set(run.mock.results.map((r) => r.value));
+    // One ramp object served the fade-in, the tease and the next spin.
+    expect(run).toHaveBeenCalledTimes(3);
+    expect(ramps.size).toBe(1);
+    for (const s of symbols) s.destroy();
+    cache.destroy();
+  });
+
+  it('a symbol with a ramp and no clock throws the unbound-clock error on spin start', () => {
+    const { cache } = makeCache();
+    const { symbol } = makeSymbol(cache, 100);
+    expect(() => symbol.onReelSpinStart()).toThrow(/not bound to a clock/);
+    symbol.destroy();
+    cache.destroy();
+  });
+});
+
+describe('StaticSpinSymbol blur ramps on a 6x5 board', () => {
+  it('make one clock animation per reel start instead of one tween per symbol, and reuse them', async () => {
+    const { cache } = makeCache();
+    const ticker = new FakeTicker();
+    const ids = ['a', 'b', 'c', 'd'];
+    const reelSet = new ReelSetBuilder()
+      .reels(6)
+      .visibleCells(5)
+      .symbolSize(60, 60)
+      .ticker(ticker as unknown as Ticker)
+      .symbols((r) => {
+        for (const id of ids) r.register(id, StaticSpinSymbol, { createInner: () => new RecordingInner(), cache });
+      })
+      .build();
+    const tweens = vi.spyOn(reelSet.clock.tweens, 'to');
+    const run = vi.spyOn(reelSet.clock, '_run');
+    const rampsMade = () => run.mock.results.map((r) => r.value).filter((v) => v instanceof BlurRamp);
+    const result = Array.from({ length: 6 }, () => ({ visible: ['a', 'b', 'c', 'd', 'a'] }));
+    try {
+      for (let round = 0; round < 2; round++) {
+        const spin = reelSet.spin();
+        ticker.tick(16);
+        reelSet.setResult(result);
+        await ticker.runUntil(spin);
+      }
+      // Every symbol on the strip (5 visible + 2 buffer per reel) fades in
+      // at spin start: 42 tweens a spin before. Now one ramp per reel start
+      // (the reels start on staggered frames), and the ramps are reused:
+      // two objects served both rounds when measured.
+      expect(tweens).not.toHaveBeenCalled();
+      const ramps = rampsMade();
+      expect(ramps.length).toBeLessThanOrEqual(2 * 6);
+      expect(new Set(ramps).size).toBeLessThanOrEqual(2);
+      expect(reelSet.clock.activeAnimations).toBe(0);
+    } finally {
+      reelSet.destroy();
+      ticker.destroy();
+      cache.destroy();
+    }
   });
 });

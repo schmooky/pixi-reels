@@ -317,6 +317,22 @@ land it on turbo instead, call `board.skip({ mode: 'quicken', speed: 'turbo' })`
 Each speed name also gets a `name:tension` variant that the board uses for
 an anticipating wave.
 
+### One clock for the board
+
+Every cell's reel set runs inside the board's clock, so a 5x3 board takes one
+ticker subscription, not fifteen. Pause it or slow it and every cell pauses or
+slows at once, tweens and waits included:
+
+```ts
+menu.on('open', () => board.clock.pause());
+menu.on('close', () => board.clock.resume());
+board.clock.timeScale = 0.25; // slow motion across the whole board
+```
+
+`board.resume()` is the feature's resume after the server grants more
+respins; the clock's is `board.clock.resume()`. A cell's own
+`board.reelAt(cell).pause()` still pauses that cell alone.
+
 <a id="own-the-board"></a>
 
 ## When the board does not fit

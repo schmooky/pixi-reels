@@ -512,6 +512,25 @@ class Call extends Animation {
   }
 
   _killTweensOf(_target: object): void {}
+
+  /** @internal Make a finished or killed call fire `fn` after `seconds`, as if new. */
+  _reuse(fn: () => void, seconds: number): void {
+    this._rearm();
+    if (seconds !== 0) {
+      finite(seconds, 'delay');
+      if (seconds < 0) throw new RangeError(`tween delay must be 0 or more seconds, got ${seconds}.`);
+    }
+    this._delay = seconds;
+    this._fn = fn;
+  }
+}
+
+/** @internal A call the clock keeps and reuses, for the engine's own step waits. */
+export type ReusableCall = Call;
+
+/** @internal A bare call, for the clock's pool of step-wait timers. */
+export function newCall(fn: () => void, seconds: number): Call {
+  return new Call(fn, undefined, seconds);
 }
 
 /** @internal A delayed call, for {@link Tweener.delayedCall}. */

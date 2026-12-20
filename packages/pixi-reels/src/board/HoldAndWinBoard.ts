@@ -5,6 +5,7 @@ import type { ReelSymbol } from '../symbols/ReelSymbol.js';
 import type { SymbolRegistry } from '../symbols/SymbolRegistry.js';
 import type { SkipMode, SkipOptions, SpeedProfile, SymbolData, SymbolZIndexResolver } from '../config/types.js';
 import type { Disposable } from '../utils/Disposable.js';
+import type { ReelClock } from '../utils/ReelClock.js';
 import { BoardGrid } from './BoardGrid.js';
 import type { BoardCellMaskInfo, BoardCellZIndexResolver, BoardDimOptions, BoardProfile } from './BoardGrid.js';
 import type { RenderLayer } from 'pixi.js';
@@ -180,6 +181,15 @@ export class HoldAndWinBoard<TData = unknown> implements Disposable {
 
   get container(): Container {
     return this._grid.container;
+  }
+
+  /**
+   * The board's clock. Every cell runs inside it: pause it while a menu is
+   * open, or set its `timeScale`, and the whole board pauses or slows as one.
+   * (`board.resume()` is the feature's resume; the clock's is `board.clock.resume()`.)
+   */
+  get clock(): ReelClock {
+    return this._grid.clock;
   }
 
   /** The layer the cells' lifted art renders in. See `BoardGrid.liftedLayer`. */

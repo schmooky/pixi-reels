@@ -114,7 +114,8 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile>
 
     const delaySec = (config.delay ?? 0) / 1000;
     if (delaySec > 0) {
-      this._delayedCall = this._reel.tweens.delayedCall(delaySec, () => this._beginFall(config.events));
+      // From the clock's pool: `_beginFall` and `_kill` drop the reference.
+      this._delayedCall = this._reel._clock._call(delaySec, () => this._beginFall(config.events));
     } else {
       this._beginFall(config.events);
     }

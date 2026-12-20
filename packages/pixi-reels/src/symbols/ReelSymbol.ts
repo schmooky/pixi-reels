@@ -47,6 +47,18 @@ class Implode extends Animation {
     this._view = view;
   }
 
+  /** Play again after `delay` seconds, once the last play finished or was killed. */
+  reuse(delay: number): void {
+    this._rearm();
+    if (delay !== 0) {
+      if (!Number.isFinite(delay) || delay < 0) throw new RangeError(`tween delay must be 0 or more seconds, got ${delay}.`);
+    }
+    this._delay = delay;
+    this._scale0 = 1;
+    this._alpha0 = 1;
+    this._imploding = false;
+  }
+
   duration(): number {
     return 0.18;
   }
@@ -119,6 +131,7 @@ export abstract class ReelSymbol implements Disposable {
 
   private _mainAxis: 'x' | 'y' = 'y';
   private _clock: ReelClock | null = null;
+  private _implode: Implode | null = null;
   private _clockOff: (() => void) | null = null;
 
   constructor() {
@@ -136,6 +149,11 @@ export abstract class ReelSymbol implements Disposable {
    */
   protected get tweens(): Tweener {
     return this._clock?.tweens ?? unboundTweener(this.constructor.name);
+  }
+
+  /** @internal The clock this symbol is bound to, or `null` before {@link bindClock}. */
+  get _boundClock(): ReelClock | null {
+    return this._clock;
   }
 
   /**
@@ -429,7 +447,16 @@ export abstract class ReelSymbol implements Disposable {
     if (!clock) this.tweens.to(view, {});
     // A brief anticipation pop with overshoot, then a snappy implode of scale
     // and alpha into the cell centre: see `Implode`.
-    const implode = clock!._run(new Implode(view, delay));
+    // The symbol's own implode, reused cascade after cascade; a fresh one only
+    // while the last is still playing.
+    let implode = this._implode;
+    if (implode === null || implode._owner !== null) {
+      implode = new Implode(view, delay);
+      this._implode ??= implode;
+    } else {
+      implode.reuse(delay);
+    }
+    clock!._run(implode);
     await new Promise<void>((resolve) => {
       const onAbort = (): void => {
         implode.kill();

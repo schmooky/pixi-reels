@@ -1,7 +1,21 @@
 import type { Ticker } from 'pixi.js';
 import type { Disposable } from './Disposable.js';
 import { TickerRef } from './TickerRef.js';
-import { delayedCall, Timeline, Tween, type Animation, type AnimationOwner, type TimelineVars, type Tweener, type TweenVars } from './tween.js';
+import {
+  delayedCall,
+  newCall,
+  Timeline,
+  Tween,
+  type Animation,
+  type AnimationOwner,
+  type ReusableCall,
+  type TimelineVars,
+  type Tweener,
+  type TweenVars,
+} from './tween.js';
+
+/** Finished step-wait calls a clock keeps for reuse; more run at once are made fresh. */
+const SPARE_CALLS = 16;
 
 /** A clock's state, as {@link ReelClock.subscribe} listeners and symbols read it. */
 export interface ClockState {
@@ -59,18 +73,24 @@ export class ReelClock implements Disposable, AnimationOwner {
   private readonly _anims: Animation[] = [];
   private readonly _waits: Wait[] = [];
   private readonly _frameListeners: FrameListener[] = [];
+  private readonly _spareCalls: ReusableCall[] = [];
   private _animsDirty = false;
   private _waitsDirty = false;
   private _framesDirty = false;
   private _iterating = false;
   private readonly _listeners = new Set<(state: ClockState) => void>();
   private readonly _tickerRef: TickerRef | null;
+  private _parentOff: (() => void) | null = null;
 
   /**
-   * @param ticker - Drives the clock every frame (a reel set passes its
-   *   own). Without one, call {@link advance} yourself.
+   * @param driver - What moves the clock every frame. A ticker (a reel set
+   *   passes its own), or another clock: this one then runs inside it, once
+   *   per frame that clock moves, after its tweens and waits, on its time.
+   *   Pausing or slowing that clock pauses or slows this one too (a board's
+   *   cells run on the board's clock this way). Without either, call
+   *   {@link advance} yourself.
    */
-  constructor(ticker?: Ticker) {
+  constructor(driver?: Ticker | ReelClock) {
     this.tweens = {
       to: (target: object, vars: TweenVars) => this._own(new Tween(target, vars)),
       fromTo: (target: object, from: Record<string, unknown>, to: TweenVars) => this._own(new Tween(target, to, from)),
@@ -88,8 +108,14 @@ export class ReelClock implements Disposable, AnimationOwner {
         this._compact();
       },
     };
-    this._tickerRef = ticker ? new TickerRef(ticker) : null;
-    this._tickerRef?.add((t) => this.advance(t.deltaMS));
+    if (driver instanceof ReelClock) {
+      if (driver._destroyed) throw new Error('ReelClock: cannot run inside a destroyed clock.');
+      this._tickerRef = null;
+      this._parentOff = driver._onFrame((ms) => this.advance(ms));
+    } else {
+      this._tickerRef = driver ? new TickerRef(driver) : null;
+      this._tickerRef?.add((t) => this.advance(t.deltaMS));
+    }
   }
 
   get paused(): boolean {
@@ -104,9 +130,9 @@ export class ReelClock implements Disposable, AnimationOwner {
     this.setTimeScale(value);
   }
 
-  /** @internal `true` when a ticker drives the clock, so frame listeners run. */
+  /** @internal `true` when a ticker or another clock drives this one, so frame listeners run. */
   get _driven(): boolean {
-    return this._tickerRef !== null;
+    return this._tickerRef !== null || this._parentOff !== null;
   }
 
   get isDestroyed(): boolean {
@@ -253,6 +279,8 @@ export class ReelClock implements Disposable, AnimationOwner {
     if (this._destroyed) return;
     this._destroyed = true;
     this._tickerRef?.destroy();
+    this._parentOff?.();
+    this._parentOff = null;
     for (const wait of this._waits.slice()) this._finish(wait);
     for (const anim of this._anims.slice()) if (anim._owner === this) anim.kill();
     this._anims.length = 0;
@@ -266,6 +294,25 @@ export class ReelClock implements Disposable, AnimationOwner {
     if (animation._owner !== this) return;
     animation._owner = null;
     this._animsDirty = true;
+  }
+
+  /**
+   * @internal A delayed call for the engine's own step waits, taken from the
+   * calls this clock has already finished with. Only for callers that drop
+   * the call once it completes or is killed: the next wait reuses it.
+   */
+  _call(seconds: number, fn: () => void): Animation {
+    const spare = this._spareCalls;
+    for (let i = 0; i < spare.length; i++) {
+      const call = spare[i]!;
+      if (call._owner === null) {
+        call._reuse(fn, seconds);
+        return this._own(call);
+      }
+    }
+    const call = newCall(fn, seconds);
+    if (spare.length < SPARE_CALLS) spare.push(call);
+    return this._own(call);
   }
 
   /** @internal Run an animation the engine built itself (a cascade track) on this clock. */

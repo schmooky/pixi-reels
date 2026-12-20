@@ -13,6 +13,7 @@ import { EmptySymbol } from '../symbols/EmptySymbol.js';
 import { SpeedPresets } from '../config/SpeedPresets.js';
 import type { SkipOptions, SpeedProfile, SymbolData, SymbolZIndexResolver } from '../config/types.js';
 import type { Disposable } from '../utils/Disposable.js';
+import { ReelClock } from '../utils/ReelClock.js';
 import { TickerRef } from '../utils/TickerRef.js';
 import type { TickerCallback } from '../utils/TickerRef.js';
 
@@ -275,6 +276,12 @@ export class BoardGrid implements Disposable {
   private _symbolDimAmount = 0;
   /** Per-cell `symbol:created` listeners keeping the symbol dim on swaps. */
   private readonly _symbolDimWatch = new Map<string, () => void>();
+  /**
+   * The board's clock. Every cell's reel set runs inside it, so the whole
+   * board takes one ticker subscription, and pausing it or changing its
+   * `timeScale` pauses or slows every cell at once.
+   */
+  readonly clock: ReelClock;
   /** Owns the dim fade's ticker subscription, so `destroy()` cannot leak it. */
   private readonly _ticker: TickerRef;
   private readonly _cellZIndex: BoardCellZIndexResolver | null;
@@ -282,6 +289,7 @@ export class BoardGrid implements Disposable {
 
   constructor(opts: BoardGridOptions) {
     if (!opts.ticker) throw new Error('BoardGrid: a ticker is required.');
+    this.clock = new ReelClock(opts.ticker);
     this.cols = opts.cols;
     this.rows = opts.rows;
     const size = typeof opts.cellSize === 'number'
@@ -326,6 +334,7 @@ export class BoardGrid implements Disposable {
         // A cell is a one-reel set; the skip feature is what `skipSpinning()`
         // needs for a `'quicken'` press.
         const builder = new ReelSetBuilder()
+          ._runInside(this.clock)
           .use(skip)
           .reels(1)
           .visibleCells(1)
@@ -936,6 +945,7 @@ export class BoardGrid implements Disposable {
     this._ticker.destroy();
     this._destroyed = true;
     for (const reelSet of this._reels.values()) reelSet.destroy();
+    this.clock.destroy();
     this._reels.clear();
     this._cells.length = 0;
     this.container.destroy({ children: true });

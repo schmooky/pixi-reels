@@ -1,5 +1,6 @@
 import { Container, type Renderer, type Ticker } from 'pixi.js';
 import type { Disposable } from '../utils/Disposable.js';
+import type { SpeedRamp } from '../spin/phases/SpeedRamp.js';
 import { ReelSymbol } from '../symbols/ReelSymbol.js';
 import type { SymbolFactory } from '../symbols/SymbolFactory.js';
 import type {
@@ -337,6 +338,10 @@ export class Reel implements Disposable {
   /** @internal */ _bufferStart: number;
   private _mainOffset: number;
   /** @internal */ readonly _clock: ReelClock;
+  /** @internal The start phase's speed ramp, reused spin after spin. */
+  _speedRamp: SpeedRamp | null = null;
+  /** @internal The default landing bounce, reused landing after landing. */
+  _bounce: Animation | null = null;
   /** The installed features' methods, which `nudge()` calls. */
   private readonly _methods: Partial<FeatureMethods>;
   private _cellStacking: Stacking;

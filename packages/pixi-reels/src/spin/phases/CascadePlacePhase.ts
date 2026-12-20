@@ -52,7 +52,8 @@ export class CascadePlacePhase<TProfile extends SpeedProfile = SpeedProfile> ext
     this._config = config;
     const delaySec = (config.delay ?? 0) / 1000;
     if (delaySec > 0) {
-      this._delayedCall = this._reel.tweens.delayedCall(delaySec, () => this._doPlace());
+      // From the clock's pool: `_doPlace` and a skip drop the reference.
+      this._delayedCall = this._reel._clock._call(delaySec, () => this._doPlace());
     } else {
       this._doPlace();
     }

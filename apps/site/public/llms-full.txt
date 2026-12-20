@@ -1843,6 +1843,22 @@ land it on turbo instead, call `board.skip({ mode: 'quicken', speed: 'turbo' })`
 Each speed name also gets a `name:tension` variant that the board uses for
 an anticipating wave.
 
+##### One clock for the board
+
+Every cell's reel set runs inside the board's clock, so a 5x3 board takes one
+ticker subscription, not fifteen. Pause it or slow it and every cell pauses or
+slows at once, tweens and waits included:
+
+```ts
+menu.on('open', () => board.clock.pause());
+menu.on('close', () => board.clock.resume());
+board.clock.timeScale = 0.25; // slow motion across the whole board
+```
+
+`board.resume()` is the feature's resume after the server grants more
+respins; the clock's is `board.clock.resume()`. A cell's own
+`board.reelAt(cell).pause()` still pauses that cell alone.
+
 #### When the board does not fit
 
 pixi-reels ships boards in two layers:
@@ -8832,7 +8848,18 @@ instead of on `setTimeout`. Two things follow:
   to one frame long. At 60 fps that is under 17 ms.
 
 The set subscribes to its ticker once: the clock moves its tweens and waits,
-then the reels, each frame.
+then the reels, each frame. A Hold & Win board's cells run inside the board's
+clock (`board.clock`), so the whole board subscribes once.
+
+#### The engine reuses its own animations
+
+A reel keeps its speed ramp and its landing bounce and plays them again spin
+after spin, a symbol keeps its destroy animation, and blurred snapshots that
+start fading at the same instant share one ramp. Nothing changes for a game
+that reads the API as documented. One reference has a shorter life than it
+did: `ReelBounce.animation` (what `phase.bounce()` returns) is valid until
+`done` settles, since the reel plays it again on its next landing. Keep no
+reference to it past that.
 
 #### Headless tests tick to move tweens and waits
 

@@ -95,6 +95,7 @@ export class ReelSetBuilder<Id extends string = string> {
   private _initialSpeed = DEFAULTS.initialSpeed;
   private _offset: OffsetConfig = { mode: 'none' };
   private _ticker?: Ticker;
+  private _parentClock: ReelClock | null = null;
   private _spinningMode: SpinningMode = new StandardMode();
   private _phaseFactory = new PhaseFactory();
   /** Deferred `.phases(...)` configurators. See that method for why. */
@@ -821,6 +822,16 @@ export class ReelSetBuilder<Id extends string = string> {
   }
 
   /**
+   * @internal Run the set's clock inside `clock` instead of on its own ticker
+   * subscription: a board hands every cell its clock, so the board takes one
+   * subscription and pauses or slows as one. `.ticker()` is still required.
+   */
+  _runInside(clock: ReelClock): this {
+    this._parentClock = clock;
+    return this;
+  }
+
+  /**
    * Inject the source of randomness used to fill the scrolling strip (buffer
    * fill, the symbols shown during SPIN before `setResult` lands, nudge
    * padding). Must return a value in [0, 1). Default: `Math.random`.
@@ -1197,7 +1208,7 @@ export class ReelSetBuilder<Id extends string = string> {
 
     // The set's ticker drives the clock's tweens: one frame source for strip
     // motion and every engine tween, so neither runs ahead of the other.
-    const clock = new ReelClock(this._ticker!);
+    const clock = new ReelClock(this._parentClock ?? this._ticker!);
     const symbolFactory = new SymbolFactory(
       this._symbolRegistry,
       poolCapacity,

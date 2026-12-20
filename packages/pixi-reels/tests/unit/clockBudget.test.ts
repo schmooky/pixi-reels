@@ -3,7 +3,9 @@
  * holds, and how many animations (tweens, timelines and their children,
  * delayed calls, cascade tracks, baked engine animations) a spin or a
  * cascade makes. Before the baked animations and tracks, a 5x3 spin made 33
- * and a 3-level 6x5 cascade 213. The numbers are ceilings measured when the budget was set; a change
+ * and a 3-level 6x5 cascade 213. Since each reel reuses its ramps and
+ * bounce, each symbol its destroy and the clock its calls, a spin after the
+ * first makes none and a cascade after the first about 4. The numbers are ceilings measured when the budget was set; a change
  * that lowers one should lower its ceiling, and a change that raises one has
  * to say why here.
  */
@@ -55,6 +57,16 @@ function countOn(clock: ReelClock): Counts {
     }
     return run.call(this, animation);
   });
+  // Step waits come from the clock's pool: count a call the first time it is seen.
+  const call = ReelClock.prototype._call;
+  vi.spyOn(ReelClock.prototype, '_call').mockImplementation(function (this: ReelClock, seconds, fn) {
+    const made = call.call(this, seconds, fn);
+    if (!seen.has(made)) {
+      seen.add(made);
+      counts.delayedCalls++;
+    }
+    return made;
+  });
   const add = Timeline.prototype.add;
   vi.spyOn(Timeline.prototype, 'add').mockImplementation(function (this: Timeline, ...args: Parameters<typeof add>) {
     counts.timelineChildren++;
@@ -64,6 +76,15 @@ function countOn(clock: ReelClock): Counts {
 }
 
 const total = (c: Counts): number => c.tweens + c.timelines + c.delayedCalls + c.timelineChildren + c.tracks + c.baked;
+/** A small deterministic generator in `[0, 1)`. */
+function seeded(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+    return state / 4294967296;
+  };
+}
+
 const grid = (reels: number, rows: string[]) => Array.from({ length: reels }, () => ({ visible: rows }));
 
 afterEach(() => vi.restoreAllMocks());
@@ -76,7 +97,7 @@ describe('clock budget: ticker subscriptions', () => {
     expect(h.ticker.listenerCount).toBe(0);
   });
 
-  it('a 5x3 hold-and-win board subscribes once per cell', () => {
+  it('a 5x3 hold-and-win board subscribes once, through the clock every cell runs inside', () => {
     const ticker = new FakeTicker();
     const board = new HoldAndWinBuilder()
       .grid(5, 3)
@@ -85,7 +106,8 @@ describe('clock budget: ticker subscriptions', () => {
       .weights({ coin: 1, empty: 1 })
       .ticker(ticker as unknown as Ticker)
       .build();
-    expect(ticker.listenerCount).toBe(15);
+    // Was one per cell (15) before the cells ran inside the board's clock.
+    expect(ticker.listenerCount).toBe(1);
     board.destroy();
     expect(ticker.listenerCount).toBe(0);
   });
@@ -106,10 +128,11 @@ describe('clock budget: per round', () => {
       expect(h.reelSet.clock.activeAnimations).toBe(0);
       expect(h.reelSet.clock.pendingWaits).toBe(0);
     }
-    // Steady state: every round makes the same.
-    expect(new Set(perRound).size).toBe(1);
-    // Per reel: two speed ramps, step waits and one baked bounce.
-    expect(perRound[0]).toBeLessThanOrEqual(23);
+    // The first round makes each reel's speed ramp and bounce and the
+    // clock's pool of step-wait calls (was 23 a round when every spin made
+    // fresh tweens); every round after reuses them and makes nothing.
+    expect(perRound[0]).toBeLessThanOrEqual(14);
+    expect(perRound.slice(1)).toEqual([0, 0]);
     h.destroy();
   });
 
@@ -123,6 +146,9 @@ describe('clock budget: per round', () => {
         for (const id of ['a', 'b', 'c', 'd']) r.register(id, HeadlessSymbol, {});
       })
       .tumble({})
+      // Seeded: which pooled symbols win for the first time (and so make
+      // their destroy animation) depends on the strip's random fill.
+      .rng(seeded(7))
       .initialFrame(grid(6, ['a', 'b', 'c', 'd', 'a']))
       .ticker(ticker as unknown as Ticker)
       .build();
@@ -142,12 +168,14 @@ describe('clock budget: per round', () => {
     const first = await cascade();
     const tracks = counts.tracks;
     const second = await cascade();
-    // First cascade: one track per reel, shared by its fall and drop-in, plus
-    // one baked destroy per winner and the stop-stagger calls.
-    expect(first).toBeLessThanOrEqual(39);
-    // After that the tracks are reused: none is made again.
+    // First cascade: one track per reel, shared by its fall and drop-in, one
+    // destroy animation per symbol that wins, and the clock's pool of
+    // stagger calls (was 39 before the destroys and calls were reused).
+    expect(first).toBeLessThanOrEqual(29);
+    // After that the tracks, the calls and every symbol's destroy are reused:
+    // only a symbol winning for the first time makes one: 4 with this seed (was 33).
     expect(counts.tracks).toBe(tracks);
-    expect(second).toBeLessThanOrEqual(33);
+    expect(second).toBeLessThanOrEqual(4);
     expect(reelSet.clock.activeAnimations).toBe(0);
     expect(reelSet.clock.pendingWaits).toBe(0);
     reelSet.destroy();

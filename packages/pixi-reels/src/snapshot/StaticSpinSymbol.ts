@@ -1,6 +1,6 @@
 import { Sprite } from 'pixi.js';
 import type { ReelLandingContext } from '../config/types.js';
-import type { Tween } from '../utils/tween.js';
+import { BlurRamp } from './BlurRamp.js';
 import type { ReelClock } from '../utils/ReelClock.js';
 
 import { ReelSymbol } from '../symbols/ReelSymbol.js';
@@ -87,7 +87,8 @@ export class StaticSpinSymbol extends ReelSymbol {
   private _anticipating = false;
   private _cellW = 0;
   private _cellH = 0;
-  private _rampTween: Tween | null = null;
+  private _ramp: BlurRamp | null = null;
+  private _rampIndex = -1;
 
   constructor(options: StaticSpinSymbolOptions) {
     super();
@@ -187,15 +188,7 @@ export class StaticSpinSymbol extends ReelSymbol {
       this._blurSprite.visible = false;
       return;
     }
-    this._rampTween = this.tweens.to(this._blurSprite, {
-      alpha: 0,
-      duration: this._rampMs / 1000,
-      ease: 'power1.out',
-      onComplete: () => {
-        this._rampTween = null;
-        this._blurSprite.visible = false;
-      },
-    });
+    this._startRamp(false);
   }
 
   override onReelSpinEnd(): void {
@@ -308,7 +301,7 @@ export class StaticSpinSymbol extends ReelSymbol {
       }
       // Already ramping? Let the running crossfade finish on the new
       // textures instead of snapping mid-fade.
-      if (this._rampTween) return;
+      if (this._ramp !== null && this._ramp.fading(this, this._rampIndex)) return;
       this._staticSprite.visible = false;
       this._blurSprite.visible = true;
       this._blurSprite.alpha = 1;
@@ -320,15 +313,7 @@ export class StaticSpinSymbol extends ReelSymbol {
     this._staticSprite.alpha = 1;
     this._blurSprite.visible = true;
     this._blurSprite.alpha = 0;
-    this._rampTween = this.tweens.to(this._blurSprite, {
-      alpha: 1,
-      duration: this._rampMs / 1000,
-      ease: 'power1.in',
-      onComplete: () => {
-        this._rampTween = null;
-        this._staticSprite.visible = false;
-      },
-    });
+    this._startRamp(true);
   }
 
   /**
@@ -391,9 +376,32 @@ export class StaticSpinSymbol extends ReelSymbol {
   }
 
   private _killRamp(): void {
-    if (this._rampTween) {
-      this._rampTween.kill();
-      this._rampTween = null;
+    const ramp = this._ramp;
+    if (ramp !== null) {
+      this._ramp = null;
+      ramp.leave(this, this._rampIndex);
+      this._rampIndex = -1;
     }
+  }
+
+  /**
+   * Crossfade the blur in (spin start) or out (the tease), sharing one
+   * clock animation with every snapshot that starts the same fade this
+   * instant: see {@link BlurRamp}.
+   */
+  private _startRamp(fadeIn: boolean): void {
+    const clock = this._boundClock;
+    // Unbound: throw the same error `this.tweens` does.
+    if (clock === null) this.tweens.to(this._blurSprite, {});
+    this._ramp = BlurRamp.join(clock!, this, this._blurSprite, fadeIn, this._rampMs / 1000);
+    this._rampIndex = this._ramp.lastIndex;
+  }
+
+  /** @internal The shared ramp finished this symbol's fade. */
+  _blurRampDone(fadeIn: boolean): void {
+    this._ramp = null;
+    this._rampIndex = -1;
+    if (fadeIn) this._staticSprite.visible = false;
+    else this._blurSprite.visible = false;
   }
 }

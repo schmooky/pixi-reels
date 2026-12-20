@@ -132,7 +132,18 @@ instead of on `setTimeout`. Two things follow:
   to one frame long. At 60 fps that is under 17 ms.
 
 The set subscribes to its ticker once: the clock moves its tweens and waits,
-then the reels, each frame.
+then the reels, each frame. A Hold & Win board's cells run inside the board's
+clock (`board.clock`), so the whole board subscribes once.
+
+## The engine reuses its own animations
+
+A reel keeps its speed ramp and its landing bounce and plays them again spin
+after spin, a symbol keeps its destroy animation, and blurred snapshots that
+start fading at the same instant share one ramp. Nothing changes for a game
+that reads the API as documented. One reference has a shorter life than it
+did: `ReelBounce.animation` (what `phase.bounce()` returns) is valid until
+`done` settles, since the reel plays it again on its next landing. Keep no
+reference to it past that.
 
 ## Headless tests tick to move tweens and waits
 
