@@ -11,7 +11,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
-import { Timeline, type TimelinePosition, type TweenVars } from '../../src/utils/tween.js';
+import type { Container } from 'pixi.js';
+import { CellTrack } from '../../src/cascade/CellTrack.js';
+import { CascadeFallPhase } from '../../src/spin/phases/CascadeFallPhase.js';
+import { CascadeDropInPhase } from '../../src/spin/phases/CascadeDropInPhase.js';
 import type { Direction, Orientation } from '../../src/core/ReelAxis.js';
 
 interface Tween {
@@ -21,35 +24,42 @@ interface Tween {
 }
 
 /**
- * Where the timeline spy records every main-axis tween's endpoint pair.
- * `from` is read when the tween starts, which is when it reads its own start
- * value: a drop-in moves its symbol to the entry edge in a call just before.
- * Recording BOTH ends is the point: a drop-in that lands correctly can still
- * have entered from the wrong edge, and only `from` shows that.
+ * Where the track spy records every cell's endpoint pair. `from` is read
+ * when the cell starts, which is when the track reads its own start value:
+ * a drop-in moves its symbol to the entry edge just before. Recording BOTH
+ * ends is the point: a drop-in that lands correctly can still have entered
+ * from the wrong edge, and only `from` shows that.
  */
 let tweenLog: Tween[] = [];
-const timelineTo = Timeline.prototype.to;
+const trackProp = new WeakMap<CellTrack, 'x' | 'y'>();
+const trackEntries = new WeakMap<CellTrack, Tween[]>();
+const trackBegin = CellTrack.prototype.begin;
+const trackCell = CellTrack.prototype.cell;
+
+function recordStart(track: CellTrack, index: number): void {
+  const entry = trackEntries.get(track)?.[index];
+  if (entry) entry.from = (track.viewAt(index) as unknown as Record<string, number>)[entry.prop]!;
+}
 
 beforeEach(() => {
-  vi.spyOn(Timeline.prototype, 'to').mockImplementation(function (
-    this: Timeline,
-    target: object,
-    vars: TweenVars,
-    position?: TimelinePosition,
-  ) {
-    const prop = 'y' in vars ? 'y' : 'x' in vars ? 'x' : null;
-    if (!prop) return timelineTo.call(this, target, vars, position);
-    const entry: Tween = { prop, from: Number.NaN, to: vars[prop] as number };
-    tweenLog.push(entry);
-    const onStart = vars.onStart;
-    return timelineTo.call(this, target, {
-      ...vars,
-      onStart: () => {
-        entry.from = (target as Record<string, number>)[prop]!;
-        onStart?.();
-      },
-    }, position);
+  vi.spyOn(CellTrack.prototype, 'begin').mockImplementation(function (this: CellTrack, ...args) {
+    trackProp.set(this, args[1]);
+    trackEntries.set(this, []);
+    return trackBegin.apply(this, args);
   });
+  vi.spyOn(CellTrack.prototype, 'cell').mockImplementation(function (this: CellTrack, view: Container, at: number, to: number) {
+    const entry: Tween = { prop: trackProp.get(this)!, from: Number.NaN, to };
+    tweenLog.push(entry);
+    trackEntries.get(this)!.push(entry);
+    return trackCell.call(this, view, at, to);
+  });
+  for (const Phase of [CascadeFallPhase, CascadeDropInPhase]) {
+    const onCellStart = Phase.prototype.onCellStart;
+    vi.spyOn(Phase.prototype, 'onCellStart').mockImplementation(function (this: never, track: CellTrack, index: number) {
+      onCellStart.call(this, track, index);
+      recordStart(track, index);
+    });
+  }
 });
 
 afterEach(() => {
@@ -120,7 +130,7 @@ describe('cascade gravity follows the reel axis', () => {
 
       // spin() runs CascadeFallPhase: every visible symbol leaves the board.
       const spin = h.reelSet.spin();
-      // Two frames: one builds the fall timeline, the next starts its tweens.
+      // Two frames: one builds the fall track, the next starts its cells.
       h.advance(32);
       await Promise.resolve();
 

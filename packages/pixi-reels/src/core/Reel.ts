@@ -24,6 +24,7 @@ import type { ReelViewport } from './ReelViewport.js';
 import type { SpinningMode } from '../spin/modes/SpinningMode.js';
 import { StandardMode } from '../spin/modes/StandardMode.js';
 import type { Animation, Tween, Tweener } from '../utils/tween.js';
+import type { CellTrack } from '../cascade/CellTrack.js';
 import { ReelClock } from '../utils/ReelClock.js';
 import { noticeError } from '../utils/notify.js';
 import { missingFeature, requireMethod } from './features.js';
@@ -375,6 +376,8 @@ export class Reel implements Disposable {
    * goes back to the pool when its animation ends, or on `destroy()`.
    */
   private readonly _flights = new Set<{ symbols: ReelSymbol[]; animation: Animation }>();
+  /** @internal Cascade tracks this reel's fall and drop-in phases share, run after run. */
+  readonly _cellTracks: CellTrack[] = [];
   /** @internal */ _isNudging = false;
   /**
    * Symbol-id queue consulted by `_onSymbolWrapped` during a nudge. Each

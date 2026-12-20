@@ -1,4 +1,4 @@
-import { resolveEase, type Ease, type EaseFunction } from './ease.js';
+import { bakeEase, EASE_TABLE_SIZE, type Ease, type EaseFunction } from './ease.js';
 
 /** Callbacks an animation fires, for {@link Animation.eventCallback}. */
 export type AnimationEvent = 'onStart' | 'onUpdate' | 'onComplete';
@@ -50,13 +50,29 @@ export interface Tweener {
   fromTo(target: object, from: Record<string, unknown>, to: TweenVars): Tween;
   /** An empty timeline to sequence tweens and calls on. */
   timeline(vars?: TimelineVars): Timeline;
-  /** Call `callback` after `seconds`. Kill the returned tween to cancel it. */
-  delayedCall<A extends unknown[]>(seconds: number, callback: (...args: A) => void, params?: A): Tween;
+  /** Call `callback` after `seconds`. Kill the returned animation to cancel it. */
+  delayedCall<A extends unknown[]>(seconds: number, callback: (...args: A) => void, params?: A): Animation;
   /** Kill every tween on this clock that moves `target` (or any object in a list of them), timeline children included. */
   killTweensOf(target: object | readonly object[]): void;
 }
 
-const SETTINGS = new Set(['duration', 'delay', 'ease', 'repeat', 'yoyo', 'paused', 'onStart', 'onUpdate', 'onComplete']);
+/** Is `key` a setting of a tween rather than a property it moves? */
+function isSetting(key: string): boolean {
+  switch (key) {
+    case 'duration':
+    case 'delay':
+    case 'ease':
+    case 'repeat':
+    case 'yoyo':
+    case 'paused':
+    case 'onStart':
+    case 'onUpdate':
+    case 'onComplete':
+      return true;
+    default:
+      return false;
+  }
+}
 
 /** What owns an animation: a clock's top level or a timeline. */
 export interface AnimationOwner {
@@ -73,22 +89,31 @@ export abstract class Animation {
   /** @internal */ _owner: AnimationOwner | null = null;
   /** @internal Local time in seconds, delay included. */
   _time = 0;
+  /** @internal Where it starts on the timeline that owns it, in seconds. */
+  _slot = 0;
   protected _delay: number;
   protected _scale = 1;
   protected _paused: boolean;
   protected _started = false;
   protected _done = false;
   protected _killed = false;
-  protected _callbacks: Partial<Record<AnimationEvent, () => void>> = {};
+  protected _onStart: (() => void) | null;
+  protected _onUpdate: (() => void) | null;
+  protected _onComplete: (() => void) | null;
   private _promise: Promise<void> | null = null;
   private _resolve: (() => void) | null = null;
 
-  constructor(vars: AnimationVars) {
-    this._delay = finite(vars.delay ?? 0, 'delay');
-    this._paused = vars.paused === true;
-    if (vars.onStart) this._callbacks.onStart = vars.onStart;
-    if (vars.onUpdate) this._callbacks.onUpdate = vars.onUpdate;
-    if (vars.onComplete) this._callbacks.onComplete = vars.onComplete;
+  /** `vars` is `null` for a bare animation that takes only a `delay`. */
+  constructor(vars: AnimationVars | null, delay = vars?.delay ?? 0) {
+    if (delay !== 0) {
+      finite(delay, 'delay');
+      if (delay < 0) throw new RangeError(`tween delay must be 0 or more seconds, got ${delay}.`);
+    }
+    this._delay = delay;
+    this._paused = vars !== null && vars.paused === true;
+    this._onStart = vars?.onStart ?? null;
+    this._onUpdate = vars?.onUpdate ?? null;
+    this._onComplete = vars?.onComplete ?? null;
   }
 
   /** Seconds one play takes. */
@@ -181,9 +206,13 @@ export abstract class Animation {
   eventCallback(type: AnimationEvent): (() => void) | undefined;
   eventCallback(type: AnimationEvent, callback: (() => void) | null): this;
   eventCallback(type: AnimationEvent, callback?: (() => void) | null): (() => void) | undefined | this {
-    if (callback === undefined) return this._callbacks[type];
-    if (callback === null) delete this._callbacks[type];
-    else this._callbacks[type] = callback;
+    if (callback === undefined) {
+      const current = type === 'onStart' ? this._onStart : type === 'onUpdate' ? this._onUpdate : this._onComplete;
+      return current ?? undefined;
+    }
+    if (type === 'onStart') this._onStart = callback;
+    else if (type === 'onUpdate') this._onUpdate = callback;
+    else this._onComplete = callback;
     return this;
   }
 
@@ -191,7 +220,9 @@ export abstract class Animation {
   kill(): this {
     if (this._killed) return this;
     this._killed = true;
-    this._callbacks = {};
+    this._onStart = null;
+    this._onUpdate = null;
+    this._onComplete = null;
     this._owner?._remove(this);
     this._owner = null;
     return this;
@@ -231,19 +262,43 @@ export abstract class Animation {
   protected _start(): void {
     if (this._started) return;
     this._started = true;
-    this._callbacks.onStart?.();
+    if (this._onStart !== null) this._onStart();
   }
 
   protected _complete(): void {
     if (this._done || this._killed) return;
     this._done = true;
-    const onComplete = this._callbacks.onComplete;
-    this._owner?._remove(this);
-    onComplete?.();
-    this._resolve?.();
+    const onComplete = this._onComplete;
+    if (this._owner !== null) this._owner._remove(this);
+    if (onComplete !== null) onComplete();
+    this._settle();
+  }
+
+  /** Back to a fresh, unstarted state, for an animation reused run after run. Only off every owner. */
+  protected _rearm(): void {
+    if (this._owner !== null) throw new Error('Animation: cannot rearm an animation that is still on a clock or timeline.');
+    this._time = 0;
+    this._slot = 0;
+    this._delay = 0;
+    this._scale = 1;
+    this._paused = false;
+    this._started = false;
+    this._done = false;
+    this._killed = false;
+    this._onStart = null;
+    this._onUpdate = null;
+    this._onComplete = null;
+    this._promise = null;
+    this._resolve = null;
+  }
+
+  /** Settle the promise of anyone awaiting it. */
+  protected _settle(): void {
+    if (this._resolve !== null) this._resolve();
   }
 }
 
+/** A property past the first that a tween moves. */
 interface Track {
   target: Record<string, unknown>;
   key: string;
@@ -251,37 +306,61 @@ interface Track {
   to: number;
 }
 
-/** One target's properties moved from where they are (or `from`) to `vars`. */
+/**
+ * One target's properties moved from where they are (or `from`) to `vars`.
+ *
+ * Built for the hot loop: the first property lives in fields of the tween
+ * itself (most tweens move one: a main-axis position, an alpha), the ease is
+ * a baked table, and a tween that plays once takes a path with no repeat
+ * arithmetic.
+ */
 export class Tween extends Animation {
-  private readonly _targets: object[];
+  private readonly _target: object | null;
+  private readonly _targets: object[] | null;
   private readonly _vars: TweenVars;
   private readonly _from: Record<string, unknown> | null;
   private readonly _dur: number;
+  private readonly _total: number;
   private readonly _repeat: number;
   private readonly _yoyo: boolean;
+  private readonly _table: Float64Array | null;
   private readonly _ease: EaseFunction;
-  private _tracks: Track[] | null = null;
+  // The first property, inline.
+  private _o0: Record<string, unknown> | null = null;
+  private _k0 = '';
+  private _f0 = 0;
+  private _t0 = 0;
+  private _more: Track[] | null = null;
 
   /** @internal Build through a {@link Tweener} or a {@link Timeline}. */
   constructor(target: object | null, vars: TweenVars, from: Record<string, unknown> | null = null) {
     super(vars);
-    this._targets = target === null ? [] : Array.isArray(target) ? [...target] : [target];
+    if (target !== null && Array.isArray(target)) {
+      this._target = null;
+      this._targets = target.slice();
+    } else {
+      this._target = target;
+      this._targets = null;
+    }
     this._vars = vars;
     this._from = from;
-    this._dur = Math.max(0, finite(vars.duration ?? 0.5, 'duration'));
-    this._repeat = vars.repeat ?? 0;
-    if (!(this._repeat === -1 || (Number.isInteger(this._repeat) && this._repeat >= 0))) {
+    const duration = vars.duration ?? 0.5;
+    if (duration !== 0.5) finite(duration, 'duration');
+    this._dur = duration > 0 ? duration : 0;
+    const repeat = vars.repeat ?? 0;
+    if (repeat !== 0 && !(repeat === -1 || (Number.isInteger(repeat) && repeat > 0))) {
       throw new RangeError(`tween repeat must be -1 or a whole number of 0 or more, got ${String(vars.repeat)}.`);
     }
+    this._repeat = repeat;
+    this._total = repeat === -1 ? Number.POSITIVE_INFINITY : this._dur * (repeat + 1);
     this._yoyo = vars.yoyo === true;
-    this._ease = resolveEase(vars.ease);
+    const ease = bakeEase(vars.ease);
+    this._table = ease.table;
+    this._ease = ease.fn;
     if (from) {
       // fromTo shows its start values at once, as GSAP's does.
-      for (const t of this._targets) {
-        for (const [key, value] of Object.entries(from)) {
-          (t as Record<string, unknown>)[key] = number(value, key);
-        }
-      }
+      if (this._target !== null) applyFrom(this._target, from);
+      else if (this._targets !== null) for (const t of this._targets) applyFrom(t, from);
     }
   }
 
@@ -290,12 +369,13 @@ export class Tween extends Animation {
   }
 
   override totalDuration(): number {
-    return this._repeat === -1 ? Number.POSITIVE_INFINITY : this._dur * (this._repeat + 1);
+    return this._total;
   }
 
   /** The objects this tween moves. */
   targets(): object[] {
-    return [...this._targets];
+    if (this._targets !== null) return this._targets.slice();
+    return this._target === null ? [] : [this._target];
   }
 
   _render(time: number): void {
@@ -304,74 +384,150 @@ export class Tween extends Animation {
     const t = time - this._delay;
     if (t < 0) return;
     if (!this._started) {
-      this._tracks = this._init();
+      this._init();
       this._start();
       if (this._killed) return;
     }
-    const total = this.totalDuration();
-    if (this._dur === 0) {
-      this._apply(this._yoyo && this._repeat % 2 === 1 ? 0 : 1);
+    const total = this._total;
+    let ratio: number;
+    if (t >= total) {
+      ratio = this._yoyo && this._repeat % 2 === 1 ? this._eased(0) : this._eased(1);
+    } else if (this._repeat === 0) {
+      ratio = this._eased(t / this._dur);
     } else {
-      const clamped = Math.min(t, total);
-      let iteration = Math.floor(clamped / this._dur);
-      let local = clamped - iteration * this._dur;
-      if (clamped >= total) {
-        iteration = this._repeat;
-        local = this._dur;
-      }
-      const forward = !(this._yoyo && iteration % 2 === 1);
-      const p = local / this._dur;
-      this._apply(this._ease(forward ? p : 1 - p));
+      const iteration = Math.floor(t / this._dur);
+      const p = (t - iteration * this._dur) / this._dur;
+      ratio = this._eased(this._yoyo && iteration % 2 === 1 ? 1 - p : p);
     }
-    this._callbacks.onUpdate?.();
+    const o0 = this._o0;
+    if (o0 !== null) {
+      o0[this._k0] = ratio === 1 ? this._t0 : this._f0 + (this._t0 - this._f0) * ratio;
+      const more = this._more;
+      if (more !== null) {
+        for (let i = 0; i < more.length; i++) {
+          const track = more[i]!;
+          track.target[track.key] = ratio === 1 ? track.to : track.from + (track.to - track.from) * ratio;
+        }
+      }
+    }
+    if (this._onUpdate !== null) this._onUpdate();
     if (t >= total) this._complete();
   }
 
   _killTweensOf(target: object): void {
-    if (this._targets.includes(target)) this.kill();
+    if (this._target === target || (this._targets !== null && this._targets.includes(target))) this.kill();
   }
 
-  private _init(): Track[] {
-    const tracks: Track[] = [];
-    for (const target of this._targets) {
-      const props = target as Record<string, unknown>;
-      for (const [key, end] of Object.entries(this._vars)) {
-        if (SETTINGS.has(key)) continue;
-        const from = this._from && key in this._from ? number(this._from[key], key) : number(props[key], key, target);
-        let to: number;
-        if (typeof end === 'string' && /^[+-]=/.test(end)) {
-          const delta = Number(end.slice(2));
-          if (!Number.isFinite(delta)) throw new TypeError(`tween value for '${key}' is not a number: '${end}'.`);
-          to = end[0] === '+' ? from + delta : from - delta;
-        } else {
-          to = number(end, key);
-        }
-        tracks.push({ target: props, key, from, to });
+  private _eased(p: number): number {
+    const table = this._table;
+    if (table === null) return this._ease(p);
+    // Linear interpolation between baked samples; the spare last sample covers p === 1.
+    const x = p * EASE_TABLE_SIZE;
+    const i = x | 0;
+    const a = table[i]!;
+    return a + (table[i + 1]! - a) * (x - i);
+  }
+
+  private _init(): void {
+    if (this._target !== null) this._track(this._target);
+    else if (this._targets !== null) for (const t of this._targets) this._track(t);
+  }
+
+  private _track(target: object): void {
+    const props = target as Record<string, unknown>;
+    const vars = this._vars;
+    const from = this._from;
+    for (const key in vars) {
+      if (isSetting(key)) continue;
+      const end = vars[key];
+      const start = from !== null && key in from ? number(from[key], key) : number(props[key], key, target);
+      let to: number;
+      if (typeof end === 'number' && !Number.isNaN(end)) {
+        to = end;
+      } else if (typeof end === 'string' && (end.startsWith('+=') || end.startsWith('-='))) {
+        const delta = Number(end.slice(2));
+        if (!Number.isFinite(delta)) throw new TypeError(`tween value for '${key}' is not a number: '${end}'.`);
+        to = end.charCodeAt(0) === 43 ? start + delta : start - delta;
+      } else {
+        to = number(end, key);
       }
-    }
-    return tracks;
-  }
-
-  private _apply(ratio: number): void {
-    for (const track of this._tracks!) {
-      track.target[track.key] = ratio === 1 ? track.to : track.from + (track.to - track.from) * ratio;
+      if (this._o0 === null) {
+        this._o0 = props;
+        this._k0 = key;
+        this._f0 = start;
+        this._t0 = to;
+      } else {
+        (this._more ??= []).push({ target: props, key, from: start, to });
+      }
     }
   }
 }
 
-interface Child {
-  animation: Animation;
-  start: number;
-  order: number;
+function applyFrom(target: object, from: Record<string, unknown>): void {
+  for (const key in from) (target as Record<string, unknown>)[key] = number(from[key], key);
+}
+
+/**
+ * A callback at a point in time: what a delayed call and a timeline's
+ * `call()` make. No properties, no ease, no settings object.
+ */
+class Call extends Animation {
+  private _fn: ((...args: never[]) => void) | null;
+  private _args: readonly unknown[] | null;
+
+  constructor(fn: (...args: never[]) => void, args: readonly unknown[] | undefined, delay: number) {
+    super(null, delay);
+    this._fn = fn;
+    this._args = args === undefined || args.length === 0 ? null : args;
+  }
+
+  duration(): number {
+    return 0;
+  }
+
+  _render(time: number): void {
+    if (this._done || this._killed) return;
+    this._time = time;
+    if (time < this._delay) return;
+    this._start();
+    if (this._killed) return;
+    const fn = this._fn!;
+    const args = this._args;
+    const onComplete = this._onComplete;
+    this._fn = null;
+    this._args = null;
+    this._done = true;
+    if (this._owner !== null) this._owner._remove(this);
+    // As GSAP's: the callback is the call's completion, run before any onComplete.
+    if (args === null) (fn as () => void)();
+    else (fn as (...a: unknown[]) => void)(...args);
+    if (onComplete !== null) onComplete();
+    this._settle();
+  }
+
+  override kill(): this {
+    this._fn = null;
+    this._args = null;
+    return super.kill();
+  }
+
+  _killTweensOf(_target: object): void {}
+}
+
+/** @internal A delayed call, for {@link Tweener.delayedCall}. */
+export function delayedCall<A extends unknown[]>(seconds: number, callback: (...args: A) => void, params?: A): Animation {
+  return new Call(callback as unknown as (...args: never[]) => void, params, seconds);
 }
 
 /** Tweens and calls placed in time, played as one animation. */
 export class Timeline extends Animation implements AnimationOwner {
-  // Kept sorted by start, then insertion order. Iterated in place: a child
-  // killed mid-render is swept out once the render ends.
-  private readonly _children: Child[] = [];
-  private _last: Child | null = null;
-  private _order = 0;
+  // Kept sorted by slot; equal slots keep the order they were added in.
+  // Iterated in place: a child killed mid-render is swept out once the
+  // render ends.
+  private readonly _children: Animation[] = [];
+  private _last: Animation | null = null;
+  /** Children before this index have all finished: a render starts here. */
+  private _head = 0;
   private _end = 0;
   private _endDirty = false;
   private _sweepDue = false;
@@ -380,11 +536,12 @@ export class Timeline extends Animation implements AnimationOwner {
   /** @internal Build through a {@link Tweener}. */
   constructor(vars: TimelineVars = {}) {
     super(vars);
-    const extra = Object.keys(vars).filter((k) => !SETTINGS.has(k) || k === 'duration' || k === 'ease');
-    if (extra.length > 0 || 'repeat' in vars || 'yoyo' in vars) {
-      throw new TypeError(
-        `timeline() takes delay, paused, onStart, onUpdate and onComplete; got ${Object.keys(vars).join(', ')}.`,
-      );
+    for (const key in vars) {
+      if (key === 'duration' || key === 'ease' || key === 'repeat' || key === 'yoyo' || !isSetting(key)) {
+        throw new TypeError(
+          `timeline() takes delay, paused, onStart, onUpdate and onComplete; got ${Object.keys(vars).join(', ')}.`,
+        );
+      }
     }
   }
 
@@ -394,8 +551,9 @@ export class Timeline extends Animation implements AnimationOwner {
       this._endDirty = false;
       let end = 0;
       for (const child of this._children) {
-        if (child.animation._owner !== this) continue;
-        end = Math.max(end, child.start + child.animation.delay() + child.animation.totalDuration());
+        if (child._owner !== this) continue;
+        const childEnd = child._slot + child.delay() + child.totalDuration();
+        if (childEnd > end) end = childEnd;
       }
       this._end = end;
     }
@@ -414,8 +572,7 @@ export class Timeline extends Animation implements AnimationOwner {
 
   /** Call `callback` at `position`. */
   call<A extends unknown[]>(callback: (...args: A) => void, params?: A, position?: TimelinePosition): this {
-    const args = (params ?? []) as A;
-    return this.add(new Tween(null, { duration: 0, onComplete: () => callback(...args) }), position);
+    return this.add(new Call(callback as unknown as (...args: never[]) => void, params, 0), position);
   }
 
   /** Add an animation, or a callback, at `position`. */
@@ -423,24 +580,26 @@ export class Timeline extends Animation implements AnimationOwner {
     if (typeof child === 'function') return this.call(child, [], position);
     if (child._owner) child._owner._remove(child);
     const start = this._position(position);
-    const entry: Child = { animation: child, start, order: this._order++ };
+    child._slot = start;
     child._owner = this;
     const children = this._children;
     const n = children.length;
-    if (n === 0 || children[n - 1]!.start <= start) {
-      children.push(entry);
+    if (n === 0 || children[n - 1]!._slot <= start) {
+      children.push(child);
     } else {
-      // After every child that starts at or before `start`: equal starts keep insertion order.
-      let lo = 0;
+      // After every child that starts at or before `start`: equal slots keep insertion order.
+      let lo = this._head;
       let hi = n;
       while (lo < hi) {
         const mid = (lo + hi) >>> 1;
-        if (children[mid]!.start <= start) lo = mid + 1;
+        if (children[mid]!._slot <= start) lo = mid + 1;
         else hi = mid;
       }
-      children.splice(lo, 0, entry);
+      children.splice(lo, 0, child);
+      // A child added before the finished head plays from where it was put.
+      if (lo < this._head) this._head = lo;
     }
-    this._last = entry;
+    this._last = child;
     const end = start + child.delay() + child.totalDuration();
     if (end > this._end) this._end = end;
     this._durationChanged();
@@ -450,7 +609,9 @@ export class Timeline extends Animation implements AnimationOwner {
 
   /** The animations on it, in time order. */
   getChildren(): Animation[] {
-    return this._children.map((c) => c.animation);
+    const out: Animation[] = [];
+    for (const child of this._children) if (child._owner === this) out.push(child);
+    return out;
   }
 
   _render(time: number): void {
@@ -462,33 +623,43 @@ export class Timeline extends Animation implements AnimationOwner {
       this._start();
       if (this._killed) return;
     }
-    const local = Math.min(t, this.duration());
+    const local = t < this.duration() ? t : this._end;
     const children = this._children;
     this._iterating++;
     try {
       // Bounded by the length at the start: a child a callback adds renders next frame.
-      for (let i = 0, n = children.length; i < n; i++) {
+      const n = children.length;
+      let head = this._head;
+      let leading = true;
+      for (let i = head; i < n; i++) {
         if (this._killed) return;
         const child = children[i]!;
-        if (child.animation._owner !== this) continue;
-        child.animation._render(local - child.start);
+        // Children are sorted by slot and no delay is negative: none past here has started.
+        if (child._slot > local) break;
+        if (child._owner === this) child._render(local - child._slot);
+        if (leading) {
+          if (child._owner !== this || child.isComplete()) head = i + 1;
+          else leading = false;
+        }
       }
+      this._head = head;
     } finally {
       this._iterating--;
       this._sweep();
     }
     if (this._killed) return;
-    this._callbacks.onUpdate?.();
+    if (this._onUpdate !== null) this._onUpdate();
     if (t >= this.duration()) this._complete();
   }
 
   override kill(): this {
     if (this.isKilled()) return this;
     const children = this._children.splice(0);
+    this._head = 0;
     super.kill();
     for (const child of children) {
-      child.animation._owner = null;
-      child.animation.kill();
+      child._owner = null;
+      child.kill();
     }
     return this;
   }
@@ -499,7 +670,7 @@ export class Timeline extends Animation implements AnimationOwner {
     try {
       for (let i = 0, n = children.length; i < n; i++) {
         const child = children[i]!;
-        if (child.animation._owner === this) child.animation._killTweensOf(target);
+        if (child._owner === this) child._killTweensOf(target);
       }
     } finally {
       this._iterating--;
@@ -512,7 +683,7 @@ export class Timeline extends Animation implements AnimationOwner {
     // A finished child keeps its slot so the timeline's length holds; only a killed one leaves.
     if (!animation.isKilled() || animation._owner !== this) return;
     animation._owner = null;
-    if (this._last?.animation === animation) this._last = null;
+    if (this._last === animation) this._last = null;
     this._endDirty = true;
     this._durationChanged();
     this._sweepDue = true;
@@ -533,11 +704,14 @@ export class Timeline extends Animation implements AnimationOwner {
     this._sweepDue = false;
     const children = this._children;
     let j = 0;
+    let head = this._head;
     for (let i = 0; i < children.length; i++) {
       const child = children[i]!;
-      if (child.animation._owner === this) children[j++] = child;
+      if (child._owner === this) children[j++] = child;
+      else if (i < this._head) head--;
     }
     children.length = j;
+    this._head = head < 0 ? 0 : head;
   }
 
   private _position(position: TimelinePosition | undefined): number {
@@ -550,9 +724,10 @@ export class Timeline extends Animation implements AnimationOwner {
       );
     }
     const [, anchor, sign, amount] = m;
+    const last = this._last;
     let base: number;
-    if (anchor === '<') base = this._last ? this._last.start + this._last.animation.delay() : 0;
-    else if (anchor === '>') base = this._last ? this._last.start + this._last.animation.delay() + this._last.animation.totalDuration() : 0;
+    if (anchor === '<') base = last ? last._slot + last.delay() : 0;
+    else if (anchor === '>') base = last ? last._slot + last.delay() + last.totalDuration() : 0;
     else base = this.duration();
     const offset = sign ? Number(amount) * (sign === '-' ? -1 : 1) : 0;
     return base + finite(offset, 'position');

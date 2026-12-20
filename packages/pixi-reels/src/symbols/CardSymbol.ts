@@ -1,6 +1,6 @@
 import { Graphics, Text } from 'pixi.js';
 import { ReelSymbol } from './ReelSymbol.js';
-import type { Timeline, Tween } from '../utils/tween.js';
+import type { Animation, Timeline } from '../utils/tween.js';
 
 /**
  * **Debug / prototyping symbol - NOT for production.**
@@ -50,7 +50,7 @@ export class CardSymbol extends ReelSymbol {
   private _gfx: Graphics;
   private _text: Text;
   /** The win in flight: its timeline, its two fill calls and the promise to settle. */
-  private _win: { tl: Timeline; calls: Tween[]; resolve: () => void } | null = null;
+  private _win: { tl: Timeline; calls: Animation[]; resolve: () => void } | null = null;
 
   constructor(opts: CardSymbolOptions) {
     super();

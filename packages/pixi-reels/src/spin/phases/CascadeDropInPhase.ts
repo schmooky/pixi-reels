@@ -1,4 +1,4 @@
-import type { Timeline } from '../../utils/tween.js';
+import { CellTrack, type CellTrackHost } from '../../cascade/CellTrack.js';
 import type { Container } from 'pixi.js';
 import { ReelPhase, respeedRate } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
@@ -70,7 +70,10 @@ function runLength(config: { duration: number; cellStagger: number }, cells: num
  * Resolves when every animated tween completes, then calls
  * `reel.notifyLanded()`.
  */
-export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> extends ReelPhase<CascadeDropInPhaseConfig, TProfile> {
+export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile>
+  extends ReelPhase<CascadeDropInPhaseConfig, TProfile>
+  implements CellTrackHost
+{
   readonly name = 'cascade:dropIn';
   readonly skippable = true;
   override readonly quickenable = true;
@@ -81,8 +84,17 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
    *  the duration of a single run so a `setSpeed` between phases is
    *  honoured on the next entry. */
   protected _drop: Required<TumbleDropInConfig>;
-  protected _timeline: Timeline | null = null;
+  /** The drop in flight: one track moves every mover of the column. */
+  protected _track: CellTrack | null = null;
+  /** This run's movers. Job objects are pooled: `_jobs` holds the live ones. */
   protected _jobs: DropJob[] = [];
+  private readonly _jobPool: DropJob[] = [];
+  /** Per run, reused: the job behind each track cell, in start order. */
+  private readonly _trackJobs: DropJob[] = [];
+  private readonly _handledAnchors = new Set<number>();
+  private readonly _landedCells: number[] = [];
+  private _role: 'all' | 'gravity' | 'new' = 'all';
+  private _symbolEvent: 'cascade:dropIn:symbol' | 'cascade:gravity:symbol' = 'cascade:dropIn:symbol';
   /** Captured on enter so `onSkip` can emit the paired `:end` event
    *  without needing the config closure. */
   protected _events: EventEmitter<ReelSetEvents> | null = null;
@@ -137,6 +149,8 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
     // balanced.
     this._events = events;
     this._endEvent = endEvent;
+    this._role = role;
+    this._symbolEvent = symbolEvent;
 
     events.emit(startEvent, { reelIndex });
 
@@ -180,7 +194,8 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
     //   - 'new'     . animate new-symbol movers (isNew === true).
     //                  Survivors that slid in stage 1 are already at
     //                  their grid Y; reveal them at alpha = 1.
-    const jobs: DropJob[] = [];
+    // Released at the end of the last run (natural or skipped): empty here.
+    const jobs: DropJob[] = this._jobs;
     // Big symbols: every occupied cell of a block resolves (via getAnchorCell /
     // getSymbolAt) to the SAME anchor view. Animate that view ONCE, driven by
     // the first visible cell of the block (top-to-bottom). Without this the
@@ -188,7 +203,8 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
     // over its main position (the jitter), `finalMain` is re-read after a
     // sibling job already moved the view to its startMain (wrong landing pos), and
     // per-symbol listeners (landing squish/bounce) fire N times on one view.
-    const handledAnchors = new Set<number>();
+    const handledAnchors = this._handledAnchors;
+    handledAnchors.clear();
     for (const off of offsets) {
       const anchorCell = reel.getAnchorCell(off.cell);
       if (anchorCell !== off.cell && handledAnchors.has(anchorCell)) continue;
@@ -261,45 +277,15 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
       axis.setMain(sym.view, startMain);
       sym.view.alpha = 1;
       sym.view.visible = true;
-      jobs.push({
-        cell: off.cell,
-        symbol: sym,
-        view: sym.view,
-        startMain,
-        finalMain,
-        offsetCells: off.offsetCells,
-      });
+      const job = this._jobPool.pop() ?? { cell: 0, symbol: sym, view: sym.view, startMain: 0, finalMain: 0, offsetCells: 0 };
+      job.cell = off.cell;
+      job.symbol = sym;
+      job.view = sym.view;
+      job.startMain = startMain;
+      job.finalMain = finalMain;
+      job.offsetCells = off.offsetCells;
+      jobs.push(job);
     }
-    this._jobs = jobs;
-
-    const finish = (): void => {
-      this._timeline = null;
-      this._jobs = [];
-      events.emit(endEvent, { reelIndex });
-      // Null the stored events ref so `onSkip` (if `forceComplete` is
-      // called after natural completion) doesn't re-emit `:end` and
-      // double-fire on balanced listeners.
-      this._events = null;
-      // Natural completion: drop the controller un-aborted. Listener
-      // tweens scheduled off `cascade:dropIn:symbol` (squish, bounce)
-      // are expected to settle on their own timeline.
-      this._skipAbort = null;
-      // Only stage that lands the reel: 'all' (combined) and 'new' (final
-      // stage of two-stage). The gravity stage hands off to the drop-in
-      // stage; that's where `notifyLanded` belongs. Landing notification
-      // is MOVERS-ONLY (this stage's job cells): untouched survivors must
-      // not replay their landing animation on every cascade stage.
-      // Gravity movers get their reaction the moment they settle. the
-      // reel itself still lands at the final stage.
-      if (role === 'gravity') {
-        for (const job of jobs) {
-          job.symbol.onReelLanded(reel.landingContext(job.cell, job.symbol.symbolId));
-        }
-      } else {
-        reel.notifyLanded(jobs.map((j) => j.cell));
-      }
-      this._complete();
-    };
 
     const dropSec = this._drop.duration / 1000;
     const staggerSec = this._drop.cellStagger / 1000;
@@ -307,54 +293,105 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
     if (jobs.length === 0 || dropSec <= 0) {
       // Nothing to animate, or zero-duration recipe. snap and complete.
       for (const job of jobs) axis.setMain(job.view, job.finalMain);
-      finish();
+      this._finish();
       return;
     }
 
-    const tl = this._reel.tweens.timeline({ onComplete: finish });
-    this._timeline = tl;
-
     // For 'endFirst' order: walk jobs in reverse so the bottom-cell job
-    // gets staggerIndex 0 (fires first), the next one up gets 1, etc.
-    // Note: `jobs` is already in cell order (top-to-bottom) because offsets
-    // are built in that order, so reversing the iteration is correct.
+    // starts first. `jobs` is in cell order (top-to-bottom) because offsets
+    // are built in that order, so reversing the walk is correct.
     //
     // The default `'auto'` resolves against gravity, so the stack fills from
     // the gravity-exit end - its "floor" - whichever screen edge that is.
     const reverseOrder = resolveCellOrder(this._drop.cellOrder, gravity) === 'endFirst';
-
-    for (let i = 0; i < jobs.length; i++) {
-      const job = jobs[i];
-      const staggerIndex = reverseOrder ? jobs.length - 1 - i : i;
-      const offset = staggerIndex * staggerSec;
-
-      tl.call(
-        () => {
-          const signal = this._skipAbort?.signal;
-          if (!signal) return;
-          events.emit(symbolEvent, {
-            symbol: job.symbol,
-            view: job.view,
-            reelIndex,
-            cellIndex: job.cell,
-            duration: this._drop.duration,
-            ease: this._drop.ease,
-            offsetCells: job.offsetCells,
-            signal,
-          });
-        },
-        undefined,
-        offset,
-      );
-
-      tl.to(job.view, {
-        [axis.mainProp]: job.finalMain,
-        duration: dropSec,
-        ease: this._drop.ease,
-        // Out from under the mask on its own landing, not the reel's last.
-        onComplete: () => reel.liftUnmasked(job.cell),
-      }, offset);
+    const track = CellTrack.from(reel._cellTracks).begin(this, axis.mainProp, dropSec, this._drop.ease);
+    const trackJobs = this._trackJobs;
+    trackJobs.length = 0;
+    // Cells go on the track in the order they start; with no stagger they
+    // all start together, in cell order.
+    const reversed = reverseOrder && staggerSec > 0;
+    for (let order = 0; order < jobs.length; order++) {
+      const job = jobs[reversed ? jobs.length - 1 - order : order]!;
+      trackJobs.push(job);
+      track.cell(job.view, order * staggerSec, job.finalMain);
     }
+    track.sealed();
+    this._track = track;
+    reel._clock._run(track);
+  }
+
+  /** @internal A mover starts: tell the per-symbol listeners, with the run's signal. */
+  onCellStart(track: CellTrack, index: number): void {
+    if (track !== this._track) return;
+    const signal = this._skipAbort?.signal;
+    if (!signal || !this._events) return;
+    const job = this._trackJobs[index]!;
+    this._events.emit(this._symbolEvent, {
+      symbol: job.symbol,
+      view: job.view,
+      reelIndex: this._reel.reelIndex,
+      cellIndex: job.cell,
+      duration: this._drop.duration,
+      ease: this._drop.ease,
+      offsetCells: job.offsetCells,
+      signal,
+    });
+  }
+
+  /** @internal A mover landed: out from under the mask on its own landing, not the reel's last. */
+  onCellEnd(track: CellTrack, index: number): void {
+    if (track !== this._track) return;
+    this._reel.liftUnmasked(this._trackJobs[index]!.cell);
+  }
+
+  /** @internal */
+  onHandOver(_track: CellTrack): void {}
+
+  /** @internal */
+  onTrackComplete(track: CellTrack): void {
+    if (track !== this._track) return;
+    this._finish();
+  }
+
+  private _finish(): void {
+    const reel = this._reel;
+    const jobs = this._jobs;
+    this._track = null;
+    this._events?.emit(this._endEvent, { reelIndex: reel.reelIndex });
+    // Null the stored events ref so `onSkip` (if `forceComplete` is
+    // called after natural completion) doesn't re-emit `:end` and
+    // double-fire on balanced listeners.
+    this._events = null;
+    // Natural completion: drop the controller un-aborted. Listener
+    // tweens scheduled off `cascade:dropIn:symbol` (squish, bounce)
+    // are expected to settle on their own timeline.
+    this._skipAbort = null;
+    // Only stage that lands the reel: 'all' (combined) and 'new' (final
+    // stage of two-stage). The gravity stage hands off to the drop-in
+    // stage; that's where `notifyLanded` belongs. Landing notification
+    // is MOVERS-ONLY (this stage's job cells): untouched survivors must
+    // not replay their landing animation on every cascade stage.
+    // Gravity movers get their reaction the moment they settle. the
+    // reel itself still lands at the final stage.
+    if (this._role === 'gravity') {
+      for (const job of jobs) {
+        job.symbol.onReelLanded(reel.landingContext(job.cell, job.symbol.symbolId));
+      }
+    } else {
+      const landed = this._landedCells;
+      landed.length = 0;
+      for (const job of jobs) landed.push(job.cell);
+      reel.notifyLanded(landed);
+    }
+    this._releaseJobs();
+    this._complete();
+  }
+
+  /** Return this run's jobs to the pool. */
+  private _releaseJobs(): void {
+    for (const job of this._jobs) this._jobPool.push(job);
+    this._jobs.length = 0;
+    this._trackJobs.length = 0;
   }
 
   update(_deltaMs: number): void {}
@@ -367,14 +404,14 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
     const before = this._drop;
     this._drop = mergeDropInConfig(this._baseDrop, this._speed.tumble?.dropIn);
     const cells = Math.max(1, this._jobs.length);
-    this.retime(this._timeline, respeedRate(runLength(before, cells), runLength(this._drop, cells)));
+    this.retime(this._track, respeedRate(runLength(before, cells), runLength(this._drop, cells)));
   }
 
   protected onSkip(ctx: SkipContext = { mode: 'slam' }): void {
     const axis = this._reel.axis;
-    if (this._timeline) {
-      this._timeline.kill();
-      this._timeline = null;
+    if (this._track) {
+      this._track.kill();
+      this._track = null;
     }
     // Snap every animating view to its final grid position.
     for (const job of this._jobs) {
@@ -384,7 +421,7 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
       job.view.alpha = 1;
       job.view.visible = true;
     }
-    this._jobs = [];
+    this._releaseJobs();
 
     // Defensive reveal: the two-stage `role === 'gravity'` path parks
     // new-symbol movers off-viewport at alpha = 0, and those aren't in

@@ -47,6 +47,9 @@ const DELIBERATELY_INTERNAL = new Set([
   // produced by HoldAndWinBuilder.build". A consumer builds the board through
   // HoldAndWinBuilder and never writes this struct by hand.
   'HoldAndWinBoardConfig',
+  // How a cascade phase hears its CellTrack (one animation per column). A
+  // phase subclass inherits it; nobody implements it outside the engine.
+  'CellTrackHost',
 ]);
 
 /** Build a program from the package tsconfig, so module resolution matches the real build. */

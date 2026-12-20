@@ -1,7 +1,7 @@
 import type { Ticker } from 'pixi.js';
 import type { Disposable } from './Disposable.js';
 import { TickerRef } from './TickerRef.js';
-import { Timeline, Tween, type Animation, type AnimationOwner, type TimelineVars, type Tweener, type TweenVars } from './tween.js';
+import { delayedCall, Timeline, Tween, type Animation, type AnimationOwner, type TimelineVars, type Tweener, type TweenVars } from './tween.js';
 
 /** A clock's state, as {@link ReelClock.subscribe} listeners and symbols read it. */
 export interface ClockState {
@@ -75,10 +75,8 @@ export class ReelClock implements Disposable, AnimationOwner {
       to: (target: object, vars: TweenVars) => this._own(new Tween(target, vars)),
       fromTo: (target: object, from: Record<string, unknown>, to: TweenVars) => this._own(new Tween(target, to, from)),
       timeline: (vars?: TimelineVars) => this._own(new Timeline(vars)),
-      delayedCall: <A extends unknown[]>(seconds: number, callback: (...args: A) => void, params?: A) => {
-        const args = (params ?? []) as A;
-        return this._own(new Tween(null, { duration: 0, delay: seconds, onComplete: () => callback(...args) }));
-      },
+      delayedCall: <A extends unknown[]>(seconds: number, callback: (...args: A) => void, params?: A) =>
+        this._own(delayedCall(seconds, callback, params)),
       killTweensOf: (target: object | readonly object[]) => {
         const anims = this._anims;
         const n = anims.length;
@@ -268,6 +266,11 @@ export class ReelClock implements Disposable, AnimationOwner {
     if (animation._owner !== this) return;
     animation._owner = null;
     this._animsDirty = true;
+  }
+
+  /** @internal Run an animation the engine built itself (a cascade track) on this clock. */
+  _run<T extends Animation>(animation: T): T {
+    return this._own(animation);
   }
 
   private _own<T extends Animation>(animation: T): T {

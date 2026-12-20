@@ -8,40 +8,48 @@
  * backwards, which is why nothing caught it.
  *
  * These assert the stagger OFFSET per cell, not just the tween endpoints.
- * The offset is `tl.to`'s third argument, so the recorder below keeps it --
- * the gravity-axis recorder drops it, and an ordering bug is invisible
- * without it.
+ * The offset is the second argument of `CellTrack.cell`, so the recorder
+ * below keeps it -- the gravity-axis recorder drops it, and an ordering bug
+ * is invisible without it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
-import { Timeline, type TimelinePosition, type TweenVars } from '../../src/utils/tween.js';
+import { CellTrack } from '../../src/cascade/CellTrack.js';
+import type { Container } from 'pixi.js';
 import { resolveCellOrder } from '../../src/cascade/TumbleConfig.js';
 import type { Direction } from '../../src/core/ReelAxis.js';
 
 const CELL = 100;
 const STAGGER = 60;
-/** One stagger step in seconds. what the phases hand a timeline as a position. */
+/** One stagger step in seconds. what the phases hand a track as a cell's start. */
 const STEP = STAGGER / 1000;
 
 /**
- * Where the timeline spy records each tween's position. Tweens are registered
- * in cell order (0..n-1), so the recorded array indexes by cell and the
- * VALUES say who goes first. The tweens themselves run on the clock as usual.
+ * Where the track spy records each cell's start, by view. A track takes its
+ * cells in the order they start, so the recorder keys them by view and the
+ * test reads them back in cell order: the VALUES say who goes first. The
+ * tracks themselves run on the clock as usual.
  */
-let offsetSink: number[] = [];
-const timelineTo = Timeline.prototype.to;
+let startSink = new Map<Container, number>();
+const trackCell = CellTrack.prototype.cell;
 
 beforeEach(() => {
-  vi.spyOn(Timeline.prototype, 'to').mockImplementation(function (
-    this: Timeline,
-    target: object,
-    vars: TweenVars,
-    position?: TimelinePosition,
+  vi.spyOn(CellTrack.prototype, 'cell').mockImplementation(function (
+    this: CellTrack,
+    view: Container,
+    at: number,
+    to: number,
   ) {
-    if ('y' in vars || 'x' in vars) offsetSink.push((position as number | undefined) ?? 0);
-    return timelineTo.call(this, target, vars, position);
+    startSink.set(view, at);
+    return trackCell.call(this, view, at, to);
   });
 });
+
+/** The recorded starts of reel 0's visible cells, top to bottom. */
+function byCell(h: { reelSet: { reels: Array<{ getSymbolAt(cell: number): { view: Container } }> } }, views?: Container[]): number[] {
+  const list = views ?? [0, 1, 2].map((cell) => h.reelSet.reels[0]!.getSymbolAt(cell).view);
+  return list.map((view) => startSink.get(view) ?? Number.NaN);
+}
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -49,10 +57,9 @@ afterEach(() => {
 
 function makeSet(
   direction: Direction,
-  offsets: number[],
   opts: { gravity?: 'auto' | Direction; cellOrder?: 'auto' | 'endFirst' | 'startFirst' } = {},
 ) {
-  offsetSink = offsets;
+  startSink = new Map();
   return createTestReelSet({
     reels: 1,
     visibleCells: 3,
@@ -73,15 +80,15 @@ async function fallOffsets(
   direction: Direction,
   opts?: { gravity?: 'auto' | Direction; cellOrder?: 'auto' | 'endFirst' | 'startFirst' },
 ): Promise<number[]> {
-  const offsets: number[] = [];
-  const h = makeSet(direction, offsets, opts);
-  offsets.length = 0;
+  const h = makeSet(direction, opts);
+  // The symbols that fall: the visible ones before the spin.
+  const views = [0, 1, 2].map((cell) => h.reelSet.reels[0]!.getSymbolAt(cell).view);
 
   const spin = h.reelSet.spin();
-  // One frame: the fall timeline is built when its start delay runs out.
+  // One frame: the fall track is built when its start delay runs out.
   h.advance(16);
   await Promise.resolve();
-  const recorded = [...offsets];
+  const recorded = byCell(h, views);
 
   h.reelSet.setResult([{ visible: ['b', 'b', 'b'] }]);
   h.reelSet.slamStop();
@@ -98,9 +105,7 @@ async function dropOffsets(
   direction: Direction,
   opts?: { gravity?: 'auto' | Direction; cellOrder?: 'auto' | 'endFirst' | 'startFirst' },
 ): Promise<number[]> {
-  const offsets: number[] = [];
-  const h = makeSet(direction, offsets, opts);
-  offsets.length = 0;
+  const h = makeSet(direction, opts);
 
   await h.run(
     h.reelSet.refill({
@@ -108,7 +113,8 @@ async function dropOffsets(
       grid: [{ visible: ['b', 'b', 'b'] }],
     }),
   );
-  const recorded = [...offsets];
+  // The symbols that dropped: the visible ones after the refill.
+  const recorded = byCell(h);
   h.destroy();
   return recorded;
 }

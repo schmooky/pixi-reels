@@ -120,3 +120,48 @@ export function resolveEase(ease: Ease | undefined): EaseFunction {
   }
   return fn;
 }
+
+/** Samples in a baked ease table: the curve is read by linear interpolation between them. */
+export const EASE_TABLE_SIZE = 1024;
+
+/**
+ * @internal An ease ready for a tween's hot loop: a baked table of
+ * {@link EASE_TABLE_SIZE} + 1 samples where the curve is smooth enough to
+ * read by interpolation, or the function itself (`steps(n)`, `bounce`,
+ * `circ` and functions you pass, which are called as they are).
+ */
+export interface BakedEase {
+  readonly table: Float64Array | null;
+  readonly fn: EaseFunction;
+}
+
+const baked = new Map<string, BakedEase>();
+
+/**
+ * @internal Bake `ease` once per name. Interpolating the table is off the
+ * true curve by under 1e-4 for every baked ease, well below a pixel; `0` and
+ * `1` are exact. Not baked, and called as they are: `steps(n)` (a jump a
+ * straight line would smear), `bounce` (kinks where it hits the floor) and
+ * `circ` (vertical at its ends): a table is furthest off at exactly those
+ * points, and all three are cheap to compute.
+ */
+export function bakeEase(ease: Ease | undefined): BakedEase {
+  if (typeof ease === 'function') return { table: null, fn: ease };
+  const name = ease ?? DEFAULT_EASE;
+  let entry = baked.get(name);
+  if (!entry) {
+    const fn = resolveEase(name);
+    let table: Float64Array | null = null;
+    if (!/^\s*(steps\(|circ|bounce)/.test(name)) {
+      table = new Float64Array(EASE_TABLE_SIZE + 2);
+      for (let i = 0; i <= EASE_TABLE_SIZE; i++) table[i] = fn(i / EASE_TABLE_SIZE);
+      table[0] = fn(0);
+      table[EASE_TABLE_SIZE] = fn(1);
+      // One spare sample so a read at exactly 1 needs no bounds check.
+      table[EASE_TABLE_SIZE + 1] = table[EASE_TABLE_SIZE]!;
+    }
+    entry = { table, fn };
+    baked.set(name, entry);
+  }
+  return entry;
+}

@@ -1,4 +1,4 @@
-import type { Tween } from '../utils/tween.js';
+import type { Animation } from '../utils/tween.js';
 import type { EventEmitter } from '../events/EventEmitter.js';
 import type { ReelEvents } from '../events/ReelEvents.js';
 import { CardSymbol } from './CardSymbol.js';
@@ -80,7 +80,7 @@ export class PhaseCardSymbol extends CardSymbol {
   private _phase = 'rest';
   private _width = 0;
   private _height = 0;
-  private _restCall: Tween | null = null;
+  private _restCall: Animation | null = null;
 
   constructor(opts: PhaseCardSymbolOptions) {
     const colors: Record<string, number> = { ...PHASE_CARD_COLORS };

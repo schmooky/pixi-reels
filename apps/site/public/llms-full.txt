@@ -8790,11 +8790,16 @@ class GlowSymbol extends SpriteSymbol {
 The tweener has `to()`, `fromTo()`, `timeline()`, `delayedCall()` and
 `killTweensOf()`. A timeline has `to()`, `fromTo()`, `call()` and `add()`,
 placed at seconds or at `'<'`, `'>'`, `'<+=n'`, `'>-=n'`, `'+=n'`, `'-=n'`.
-Tweens take `duration` and `delay` in seconds, `ease`, `repeat`, `yoyo`,
-`paused`, `onStart`, `onUpdate` and `onComplete`, and numeric property
-values or `'+=n'` / `'-=n'`. An animation has `kill()`, `pause()`,
-`resume()`, `timeScale()`, `progress()` (forward only), `eventCallback()`
-and `then()`.
+Tweens take `duration` and `delay` in seconds (a delay of `0` or more),
+`ease`, `repeat`, `yoyo`, `paused`, `onStart`, `onUpdate` and `onComplete`,
+and numeric property values or `'+=n'` / `'-=n'`. An animation has `kill()`,
+`pause()`, `resume()`, `timeScale()`, `progress()` (forward only),
+`eventCallback()` and `then()`. `delayedCall()` returns an `Animation`, not
+a `Tween`: it moves nothing, so it has no `targets()`.
+
+Named eases are baked into a lookup table the first time they are used and
+read by interpolation, within 1e-4 of the curve. `steps(n)`, `bounce`,
+`circ` and functions you pass run as they are.
 
 What GSAP has and the tweener does not: labels, `from()`, staggers,
 plugins, reverse and backward seeks, and tweening strings or colours. A

@@ -1,4 +1,4 @@
-import type { Timeline, Tween } from '../../utils/tween.js';
+import type { Animation, Timeline } from '../../utils/tween.js';
 import type { Reel } from '../../core/Reel.js';
 import type { AnticipationSegment, SkipContext, SpeedProfile, StepTiming } from '../../config/types.js';
 import type { EventEmitter } from '../../events/EventEmitter.js';
@@ -90,7 +90,7 @@ export class AnticipationPhase<TProfile extends SpeedProfile = SpeedProfile> ext
 
   protected readonly _options: AnticipationPhaseOptions<TProfile>;
   protected _tween: Timeline | null = null;
-  protected _delayed: Tween | null = null;
+  protected _delayed: Animation | null = null;
   /** Resolves the `tease` step. `null` outside a tease. */
   protected _finishTease: (() => void) | null = null;
 

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { ReelClock } from '../../src/utils/ReelClock.js';
-import { resolveEase } from '../../src/utils/ease.js';
+import { bakeEase, EASE_TABLE_SIZE, resolveEase } from '../../src/utils/ease.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import type { Ticker } from 'pixi.js';
 
@@ -283,5 +283,71 @@ describe('killTweensOf with a list', () => {
     clock.tweens.to(b, { x: 1, duration: 1 });
     clock.tweens.killTweensOf([a, b]);
     expect(clock.activeAnimations).toBe(0);
+  });
+});
+
+describe('the hot path', () => {
+  it('reads a named ease from its baked table within 1e-4 of the curve, exact at 0 and 1', () => {
+    for (const name of ['power1.out', 'power3.in', 'power4.inOut', 'sine.inOut', 'expo.out', 'expo.inOut', 'back.out(1.7)', 'back.inOut', 'elastic.out(1, 0.3)', 'elastic.inOut']) {
+      const { table, fn } = bakeEase(name);
+      expect(table, name).not.toBeNull();
+      for (let i = 0; i <= 997; i++) {
+        const p = i / 997;
+        const x = p * EASE_TABLE_SIZE;
+        const k = x | 0;
+        const read = table![k]! + (table![k + 1]! - table![k]!) * (x - k);
+        expect(Math.abs(read - fn(p)), `${name} at ${p}`).toBeLessThan(1e-4);
+      }
+      expect(table![0]).toBe(fn(0));
+      expect(table![EASE_TABLE_SIZE]).toBe(fn(1));
+    }
+  });
+
+  it('calls steps(n), bounce, circ and function eases as they are, unbaked', () => {
+    expect(bakeEase('steps(4)').table).toBeNull();
+    expect(bakeEase('bounce.out').table).toBeNull();
+    expect(bakeEase('circ.inOut').table).toBeNull();
+    const custom = (t: number): number => t * t;
+    expect(bakeEase(custom)).toEqual({ table: null, fn: custom });
+    const clock = new ReelClock();
+    const target = { x: 0 };
+    clock.tweens.to(target, { x: 1, duration: 1, ease: 'steps(4)' });
+    clock.advance(490);
+    expect(target.x).toBe(0.25);
+    clock.destroy();
+  });
+
+  it('refuses a negative delay instead of starting early', () => {
+    const clock = new ReelClock();
+    expect(() => clock.tweens.to({ x: 0 }, { x: 1, delay: -0.1 })).toThrow(RangeError);
+    clock.destroy();
+  });
+
+  it('plays a child added before the part of a timeline that already finished', () => {
+    const clock = new ReelClock();
+    const order: string[] = [];
+    const tl = clock.tweens.timeline();
+    tl.call(() => order.push('a'), undefined, 0);
+    tl.call(() => order.push('b'), undefined, 0.1);
+    tl.call(() => order.push('end'), undefined, 1);
+    clock.advance(200);
+    // Slotted at 0.05, behind 'a' and 'b' that already ran: it runs on the next frame.
+    tl.call(() => order.push('late'), undefined, 0.05);
+    clock.advance(16);
+    clock.advance(1000);
+    expect(order).toEqual(['a', 'b', 'late', 'end']);
+    clock.destroy();
+  });
+
+  it('makes a delayed call without a tween, and kill cancels it', () => {
+    const clock = new ReelClock();
+    const fn = vi.fn();
+    const call = clock.tweens.delayedCall(0.1, fn);
+    expect('targets' in call).toBe(false);
+    call.kill();
+    clock.advance(200);
+    expect(fn).not.toHaveBeenCalled();
+    expect(clock.activeAnimations).toBe(0);
+    clock.destroy();
   });
 });

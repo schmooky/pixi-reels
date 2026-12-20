@@ -1,4 +1,5 @@
-import type { Animation, Tween, Tweener } from '../../utils/tween.js';
+import { Animation, type Tweener } from '../../utils/tween.js';
+import { bakeEase, EASE_TABLE_SIZE, type BakedEase } from '../../utils/ease.js';
 import type { PhaseStepStatus } from '../../events/ReelEvents.js';
 import type { Container } from 'pixi.js';
 import type { Reel } from '../../core/Reel.js';
@@ -116,6 +117,68 @@ const NO_CONTEXT: PhaseCreateContext = {
 /** Ease for a bounce leg that does not name one. */
 const DEFAULT_BOUNCE_EASE = 'power1.out';
 
+/**
+ * The default landing bounce as one animation: out by `distance` in the
+ * first half, back to `base` in the second, both halves on one ease. Was a
+ * timeline of two tweens: three objects per reel per spin.
+ */
+class Bounce extends Animation {
+  private readonly _container: Container;
+  private readonly _horizontal: boolean;
+  private readonly _base: number;
+  private readonly _distance: number;
+  private readonly _half: number;
+  private readonly _ease: BakedEase;
+
+  constructor(ctx: BounceContext) {
+    super(null);
+    this._container = ctx.container;
+    this._horizontal = ctx.main === 'x';
+    this._base = ctx.base;
+    this._distance = ctx.distance;
+    this._half = Math.max(0, ctx.seconds / 2);
+    this._ease = bakeEase(ctx.ease);
+  }
+
+  duration(): number {
+    return this._half * 2;
+  }
+
+  _render(time: number): void {
+    if (this._done || this._killed) return;
+    this._time = time;
+    if (time < 0) return;
+    this._start();
+    const half = this._half;
+    const end = half * 2;
+    let value: number;
+    if (time >= end || half === 0) {
+      value = this._base;
+    } else if (time < half) {
+      value = this._base + this._distance * this._eased(time / half);
+    } else {
+      value = this._base + this._distance * (1 - this._eased((time - half) / half));
+    }
+    if (this._horizontal) this._container.x = value;
+    else this._container.y = value;
+    if (this._onUpdate !== null) this._onUpdate();
+    if (time >= end) this._complete();
+  }
+
+  _killTweensOf(target: object): void {
+    if (target === this._container) this.kill();
+  }
+
+  private _eased(p: number): number {
+    const table = this._ease.table;
+    if (table === null) return this._ease.fn(p);
+    const x = p * EASE_TABLE_SIZE;
+    const i = x | 0;
+    const a = table[i]!;
+    return a + (table[i + 1]! - a) * (x - i);
+  }
+}
+
 const SLAM: SkipContext = { mode: 'slam' };
 
 /**
@@ -139,7 +202,7 @@ interface StepRun {
   /** `ctx.until()` predicates waiting on a frame. */
   pending: Waiter[];
   /** `ctx.wait()` timers still running, so a respeed can retime them. */
-  timers: Set<Tween>;
+  timers: Set<Animation>;
   /** What the step in flight returned, so a respeed can retime its animation. */
   returned?: StepResult;
 }
@@ -701,10 +764,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
 
   /** The built-in bounce: out by `distance`, back to `base`, half the time each. */
   static defaultBounce(ctx: BounceContext): Animation {
-    return ctx.tweens
-      .timeline()
-      .to(ctx.container, { [ctx.main]: ctx.base + ctx.distance, duration: ctx.seconds / 2, ease: ctx.ease })
-      .to(ctx.container, { [ctx.main]: ctx.base, duration: ctx.seconds / 2, ease: ctx.ease });
+    return ctx.reel._clock._run(new Bounce(ctx));
   }
 
   /**

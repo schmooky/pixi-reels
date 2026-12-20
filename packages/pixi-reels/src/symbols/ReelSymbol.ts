@@ -2,8 +2,9 @@ import { Container } from 'pixi.js';
 import type { PerspectiveFactory } from './PerspectiveCell.js';
 import type { Disposable } from '../utils/Disposable.js';
 import type { ReelCellInset, ReelCellQuad, ReelLandingContext } from '../config/types.js';
-import type { Tweener } from '../utils/tween.js';
+import { Animation, type Tweener } from '../utils/tween.js';
 import type { ClockState, ReelClock } from '../utils/ReelClock.js';
+import { bakeEase, EASE_TABLE_SIZE } from '../utils/ease.js';
 
 const RUNNING: ClockState = { paused: false, timeScale: 1 };
 
@@ -16,6 +17,67 @@ function unboundTweener(name: string): Tweener {
     );
   };
   return { to: refuse, fromTo: refuse, timeline: refuse, delayedCall: refuse, killTweensOf: () => {} };
+}
+
+const POP_OUT = bakeEase('back.out(2.5)').table!;
+const IMPLODE_IN = bakeEase('power3.in').table!;
+
+function sample(table: Float64Array, p: number): number {
+  const x = (p >= 1 ? 1 : p) * EASE_TABLE_SIZE;
+  const i = x | 0;
+  const a = table[i]!;
+  return a + (table[i + 1]! - a) * (x - i);
+}
+
+/**
+ * The default `playDestroy` as one animation: a 60 ms pop to 1.1x scale
+ * (`back.out(2.5)`), and from 40 ms on a 140 ms implode of scale and alpha
+ * to 0 (`power3.in`) from wherever the pop had them. Baked into one object
+ * because a cascade destroys every winner on every level: as a timeline it
+ * was four objects a symbol.
+ */
+class Implode extends Animation {
+  private readonly _view: Container;
+  private _scale0 = 1;
+  private _alpha0 = 1;
+  private _imploding = false;
+
+  constructor(view: Container, delay: number) {
+    super(null, delay);
+    this._view = view;
+  }
+
+  duration(): number {
+    return 0.18;
+  }
+
+  _render(time: number): void {
+    if (this._done || this._killed) return;
+    this._time = time;
+    const t = time - this._delay;
+    if (t < 0) return;
+    this._start();
+    const view = this._view;
+    if (t < 0.04) {
+      const s = 1 + 0.1 * sample(POP_OUT, t / 0.06);
+      view.scale.set(s, s);
+    } else {
+      if (!this._imploding) {
+        this._imploding = true;
+        this._scale0 = 1 + 0.1 * sample(POP_OUT, 0.04 / 0.06);
+        this._alpha0 = view.alpha;
+      }
+      const k = 1 - sample(IMPLODE_IN, (t - 0.04) / 0.14);
+      const s = t >= 0.18 ? 0 : this._scale0 * k;
+      view.scale.set(s, s);
+      view.alpha = t >= 0.18 ? 0 : this._alpha0 * k;
+    }
+    if (t >= 0.18) this._complete();
+  }
+
+  _killTweensOf(target: object): void {
+    if (target === this._view || target === this._view.scale) this.kill();
+  }
 }
 
 /**
@@ -354,25 +416,22 @@ export abstract class ReelSymbol implements Disposable {
       return;
     }
 
+    const clock = this._clock;
+    // Unbound: throw the same error `this.tweens` does.
+    if (!clock) this.tweens.to(view, {});
+    // A brief anticipation pop with overshoot, then a snappy implode of scale
+    // and alpha into the cell centre: see `Implode`.
+    const implode = clock!._run(new Implode(view, delay));
     await new Promise<void>((resolve) => {
-      const tl = this.tweens
-        .timeline({ onComplete: () => {
-          if (signal) signal.removeEventListener('abort', onAbort);
-          resolve();
-        }, delay })
-        // Brief anticipation pop. small upscale, ~60 ms, with overshoot
-        // so the implode reads as a release. No rotation.
-        .to(view.scale, { x: 1.1, y: 1.1, duration: 0.06, ease: 'back.out(2.5)' })
-        // Snap implode. scale -> 0 + alpha -> 0 together, snappy ease-in
-        // so the symbol collapses into the cell centre and is gone.
-        .to(view.scale, { x: 0, y: 0, duration: 0.14, ease: 'power3.in' }, '<+=0.04')
-        .to(view, { alpha: 0, duration: 0.14, ease: 'power3.in' }, '<');
-
       const onAbort = (): void => {
-        tl.kill();
+        implode.kill();
         snapDestroyed();
         resolve();
       };
+      implode.eventCallback('onComplete', () => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+        resolve();
+      });
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
     });
 
@@ -473,31 +532,25 @@ export abstract class ReelSymbol implements Disposable {
       return;
     }
 
+    // Two tweens straight on the clock, no timeline: they start together and
+    // the longer one settles the call.
     await new Promise<void>((resolve) => {
-      const onAbort = (): void => {
-        tl.kill();
-        snapEnd();
+      const done = (): void => {
+        if (signal) signal.removeEventListener('abort', onAbort);
         resolve();
       };
-      const tl = this.tweens.timeline({
-        delay,
-        onComplete: () => {
-          if (signal) signal.removeEventListener('abort', onAbort);
-          resolve();
-        },
-      });
-      if (direction === 'out') {
-        tl.to(view.scale, { x: 0.72, y: 0.72, duration: 0.18, ease: 'power2.in' }).to(
-          view,
-          { alpha: 0, duration: 0.18, ease: 'power2.in' },
-          '<',
-        );
-      } else {
-        tl.to(view.scale, { x: 1, y: 1, duration: 0.2, ease: 'back.out(1.7)' }).to(
-          view,
-          { alpha: 1, duration: 0.16, ease: 'power2.out' },
-          '<',
-        );
+      const out = direction === 'out';
+      const scale = this.tweens.to(view.scale, out
+        ? { x: 0.72, y: 0.72, duration: 0.18, ease: 'power2.in', delay }
+        : { x: 1, y: 1, duration: 0.2, ease: 'back.out(1.7)', delay, onComplete: done });
+      const fade = this.tweens.to(view, out
+        ? { alpha: 0, duration: 0.18, ease: 'power2.in', delay, onComplete: done }
+        : { alpha: 1, duration: 0.16, ease: 'power2.out', delay });
+      function onAbort(): void {
+        scale.kill();
+        fade.kill();
+        snapEnd();
+        resolve();
       }
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
     });
