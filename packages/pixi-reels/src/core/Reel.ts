@@ -645,7 +645,7 @@ export class Reel implements Disposable {
    * MultiWays reshape moves it.
    */
   get symbolWidth(): number {
-    return this._axis.toScreen(this._cellCross, this._cellMain).x;
+    return this._axis.orientation === 'vertical' ? this._cellCross : this._cellMain;
   }
 
   /**
@@ -659,7 +659,7 @@ export class Reel implements Disposable {
    * reshape.
    */
   get symbolHeight(): number {
-    return this._axis.toScreen(this._cellCross, this._cellMain).y;
+    return this._axis.orientation === 'vertical' ? this._cellMain : this._cellCross;
   }
 
   /**
@@ -1168,7 +1168,8 @@ export class Reel implements Disposable {
     if (!this._atRest && keep === undefined) return;
     const leavingRest = this._atRest;
     this._atRest = false;
-    this._heldLift = new Set((keep ?? []).map((cell) => cell + this._bufferStart));
+    this._heldLift.clear();
+    if (keep) for (let i = 0; i < keep.length; i++) this._heldLift.add(keep[i]! + this._bufferStart);
     for (let i = 0; i < this.symbols.length; i++) {
       const symbol = this.symbols[i];
       // Leaving rest ends the landing: whatever beat the symbol reported on
@@ -1618,7 +1619,7 @@ export class Reel implements Disposable {
     while (this.symbols.length < newTotal) {
       // The appended slot is always the new tail, i.e. the buffer-end side.
       const id = this._randomProvider.next('bufferEnd', this.reelIndex);
-      const sym = this._symbolFactory.acquire(id);
+      const sym = this._symbolFactory.acquire(id, this._spinPresentationActive);
       const slot = this.symbols.length;
       sym.resize(newSize.width, newSize.height);
       this._placeSymbolView(sym, this._axis.getMain(sym.view), this._effectiveUnmask(id, slot));
@@ -1804,7 +1805,9 @@ export class Reel implements Disposable {
   syncSymbolLayer(): void {
     const layer = this._viewport.symbolLayer;
     if (!layer) return;
-    for (const child of this.container.children) {
+    const children = this.container.children;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]!;
       if (!child.parentRenderLayer) layer.attach(child);
     }
   }
@@ -2225,10 +2228,14 @@ export class Reel implements Disposable {
    * its neighbours are still spinning their own strips while this reel
    * feeds its anchor. `_finalizeFrame` sizes every anchor again at rest.
    */
-  private _placedSize(symbolId: string): { width: number; height: number } {
+  private _resizePlaced(symbol: ReelSymbol, symbolId: string): void {
+    // The numbers `_blockSize(1, cells)` and `symbolWidth` / `symbolHeight`
+    // give, without the objects: this runs on every wrap and placed cell.
     const size = this._symbolsData[symbolId]?.size;
-    if (size && size.reels === 1 && size.cells > 1) return this._blockSize(1, size.cells);
-    return { width: this.symbolWidth, height: this.symbolHeight };
+    const cells = size && size.reels === 1 && size.cells > 1 ? size.cells : 1;
+    const main = cells === 1 ? this._cellMain : cells * this._cellMain + (cells - 1) * this._mainGap;
+    if (this._axis.orientation === 'vertical') symbol.resize(this._cellCross, main);
+    else symbol.resize(main, this._cellCross);
   }
 
   /** @internal */ _replaceSymbol(index: number, newSymbolId: string): void {
@@ -2272,10 +2279,9 @@ export class Reel implements Disposable {
     // cache. The new symbol may be unmasked → choose parent + offset by id.
     if (isOldStub) {
       this._releaseOccupiedStub(oldSymbol);
-      const newSymbol = this._symbolFactory.acquire(newSymbolId);
+      const newSymbol = this._symbolFactory.acquire(newSymbolId, this._spinPresentationActive);
       const newIsUnmasked = this._effectiveUnmask(newSymbolId, index);
-      const placed = this._placedSize(newSymbolId);
-      newSymbol.resize(placed.width, placed.height);
+      this._resizePlaced(newSymbol, newSymbolId);
       newSymbol.view.alpha = 1;
       // Reset BEFORE placing: on a curved reel the placement is what writes
       // the cell's scale, and a reset after it would flatten the symbol back
@@ -2300,8 +2306,7 @@ export class Reel implements Disposable {
       // placed at one cell by a frame whose block never reached the window.
       const size = this._symbolsData[newSymbolId]?.size;
       if (size && size.reels === 1 && size.cells > 1) {
-        const placed = this._placedSize(newSymbolId);
-        oldSymbol.resize(placed.width, placed.height);
+        this._resizePlaced(oldSymbol, newSymbolId);
       }
       // The instance is reused WITHOUT deactivate/activate, so nothing else
       // resets its animation pose. A symbol that just played a one-shot win
@@ -2337,10 +2342,9 @@ export class Reel implements Disposable {
     }
 
     this._symbolFactory.release(oldSymbol);
-    const newSymbol = this._symbolFactory.acquire(newSymbolId);
+    const newSymbol = this._symbolFactory.acquire(newSymbolId, this._spinPresentationActive);
     const newIsUnmasked = this._effectiveUnmask(newSymbolId, index);
-    const placed = this._placedSize(newSymbolId);
-    newSymbol.resize(placed.width, placed.height);
+    this._resizePlaced(newSymbol, newSymbolId);
     newSymbol.view.alpha = 1;
     // Reset before placing. see the stub-replacement path above.
     newSymbol.view.scale.set(1, 1);

@@ -283,7 +283,7 @@ async function expand(set: ReelSet, options: ExpandOptions): Promise<ExpandResul
   assertColumnTargets(columns, 'expand() columns');
   const columnKeys = V1_OPTION_KEYS['initialFrame() / setResult() column'];
   for (let i = 0; i < columns.length; i++) {
-    assertNoV1Keys(columns[i], columnKeys, `expand() column ${i}`);
+    assertNoV1Keys(columns[i], columnKeys, 'expand()', i);
   }
   const bufferStart = set._reels[0].bufferStart;
   const bufferEnd = set._reels[0].bufferEnd;

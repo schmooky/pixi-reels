@@ -21,7 +21,7 @@ import { ReelPhase } from '../../src/spin/phases/ReelPhase.js';
 import type { BounceContext } from '../../src/spin/phases/ReelPhase.js';
 import { SpeedManager } from '../../src/speed/SpeedManager.js';
 import { step, replaceStep } from '../../src/spin/phases/steps.js';
-import { resolvePhaseProfile, resolveStepTiming } from '../../src/config/phaseProfile.js';
+import { resolvePhaseField, resolvePhaseProfile, resolveStepTiming } from '../../src/config/phaseProfile.js';
 import { onNotice, resetNoticesForTest } from '../../src/utils/notify.js';
 import type { PhaseCreateContext } from '../../src/spin/phases/ReelPhase.js';
 import type { PhaseFactory } from '../../src/spin/phases/PhaseFactory.js';
@@ -550,3 +550,52 @@ describe('what a section must NOT disturb', () => {
   });
 });
 
+describe('resolvePhaseField', () => {
+  it('reads every field as resolvePhaseProfile would, without building it', () => {
+    const withUndefined: SpeedProfile = { ...SECTIONED, stop: { ...SECTIONED.stop, stopDelay: undefined } };
+    for (const profile of [FLAT, SECTIONED, withUndefined]) {
+      for (const phase of ['stop', 'start', 'spin']) {
+        for (const anticipated of [false, true]) {
+          const merged = resolvePhaseProfile(profile, phase, anticipated) as unknown as Record<string, unknown>;
+          for (const key of Object.keys(merged)) {
+            if (key === 'stop' || key === 'start' || key === 'spin') continue;
+            expect(resolvePhaseField(profile, phase, anticipated, key as keyof SpeedProfile), `${phase} ${key}`).toEqual(
+              merged[key],
+            );
+          }
+        }
+      }
+    }
+  });
+});
+
+describe('the step context', () => {
+  it('can be taken apart, and reads quickened live', async () => {
+    const seen: Array<boolean | string> = [];
+    const { reelSet, ticker } = build(
+      (f) =>
+        f.register('stop', StopPhase, {
+          steps: (steps) =>
+            replaceStep(
+              steps,
+              'delay',
+              step('delay', async (ctx) => {
+                if (ctx.reel.reelIndex !== 0) return;
+                const { wait, until } = ctx;
+                await wait(20);
+                await until(() => true);
+                seen.push(ctx.quickened);
+                seen.push(ctx.signal.aborted ? 'aborted' : 'live');
+              }),
+            ),
+        }),
+      FLAT,
+    );
+    const spin = reelSet.spin();
+    reelSet.setResult(RESULT);
+    await pump(ticker, spin);
+    expect(seen).toEqual([false, 'live']);
+    reelSet.destroy();
+    ticker.destroy();
+  });
+});

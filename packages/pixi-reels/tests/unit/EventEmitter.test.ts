@@ -235,3 +235,65 @@ describe('EventEmitter.onAny', () => {
     expect(b).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('EventEmitter dispatch without copies', () => {
+  type Ev = { zero: []; one: [number]; four: [number, number, number, number]; six: [number, number, number, number, number, number] };
+
+  it('hands each listener exactly the arguments the emit was given', () => {
+    const e = new EventEmitter<Ev>();
+    const seen: number[][] = [];
+    const record = function (...args: number[]) {
+      seen.push(args);
+    };
+    e.on('zero', record);
+    e.on('one', record);
+    e.on('four', record);
+    e.on('six', record);
+    e.emit('zero');
+    e.emit('one', 1);
+    e.emit('four', 1, 2, 3, 4);
+    e.emit('six', 1, 2, 3, 4, 5, 6);
+    expect(seen).toEqual([[], [1], [1, 2, 3, 4], [1, 2, 3, 4, 5, 6]]);
+  });
+
+  it('hands onAny the name and the same arguments, at any count', () => {
+    const e = new EventEmitter<Ev>();
+    const seen: unknown[][] = [];
+    e.onAny((...args) => seen.push(args));
+    e.emit('zero');
+    e.emit('four', 1, 2, 3, 4);
+    e.emit('six', 1, 2, 3, 4, 5, 6);
+    expect(seen).toEqual([['zero'], ['four', 1, 2, 3, 4], ['six', 1, 2, 3, 4, 5, 6]]);
+  });
+
+  it('runs the listeners it found: one added during an emit waits for the next, one removed still runs', () => {
+    const e = new EventEmitter<Ev>();
+    const order: string[] = [];
+    const late = () => order.push('late');
+    const second = () => order.push('second');
+    e.on('zero', () => {
+      order.push('first');
+      e.on('zero', late);
+      e.off('zero', second);
+    });
+    e.on('zero', second);
+    e.emit('zero');
+    expect(order).toEqual(['first', 'second']);
+    order.length = 0;
+    e.emit('zero');
+    expect(order).toEqual(['first', 'late']);
+  });
+
+  it('says whether anything hears an event', () => {
+    const e = new EventEmitter<Ev>();
+    const fn = () => {};
+    expect(e.hasListeners('one')).toBe(false);
+    e.on('one', fn);
+    expect(e.hasListeners('one')).toBe(true);
+    expect(e.hasListeners('zero')).toBe(false);
+    e.off('one', fn);
+    expect(e.hasListeners('one')).toBe(false);
+    e.onAny(fn);
+    expect(e.hasListeners('zero')).toBe(true);
+  });
+});

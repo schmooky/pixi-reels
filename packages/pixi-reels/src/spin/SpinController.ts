@@ -2648,14 +2648,18 @@ export class SpinController implements Disposable {
 
   private _onFrame(deltaMs: number): void {
     if (!this._isSpinning) return;
-    for (const reel of this._reels) {
-      reel.update(deltaMs);
-    }
-    for (const phase of this._activePhases.values()) {
-      if (phase.isActive) {
-        phase.update(deltaMs);
-      }
-    }
-    for (const reel of this._reels) reel.syncSymbolLayer();
+    const reels = this._reels;
+    for (let i = 0; i < reels.length; i++) reels[i]!.update(deltaMs);
+    // forEach with a bound method: no iterator and no closure per frame, in
+    // the map's order as before.
+    this._frameDelta = deltaMs;
+    this._activePhases.forEach(this._updatePhase, this);
+    for (let i = 0; i < reels.length; i++) reels[i]!.syncSymbolLayer();
+  }
+
+  private _frameDelta = 0;
+
+  private _updatePhase(phase: ReelPhase<any>): void {
+    if (phase.isActive) phase.update(this._frameDelta);
   }
 }

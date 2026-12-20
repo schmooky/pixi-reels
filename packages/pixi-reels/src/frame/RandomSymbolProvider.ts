@@ -21,6 +21,8 @@ export type DrawSlot = 'spinning' | 'bufferStart' | 'bufferEnd';
  */
 type DrawFill = 'cell' | 'strip';
 
+const SLOT_INDEX: Readonly<Record<SymbolPoolSlots, number>> = { spinning: 0, buffer: 1, bufferStart: 2, bufferEnd: 3 };
+
 /** A compiled draw table: ids with weight > 0 plus their cumulative weights. */
 interface DrawTable {
   ids: string[];
@@ -50,7 +52,11 @@ export class RandomSymbolProvider implements RandomSymbolControl {
   /** Installed pools, keyed by `${slots}:${reel}`. */
   private _pools = new Map<string, SymbolPool>();
   /** Compiled tables, same key shape. Dropped wholesale on any mutation. */
-  private _tables = new Map<string, DrawTable>();
+  /**
+   * Compiled tables by `[slot * 2 + fill][reel + 1]` (reel `undefined` at 0):
+   * a draw runs per wrap, and a string key would be built for every one.
+   */
+  private _tables: Array<Array<DrawTable | undefined> | undefined> = [];
   private _rng: () => number;
 
   /** Buffer slots before the window, when known. Bounds the tall blocks a strip may stream. */
@@ -130,14 +136,14 @@ export class RandomSymbolProvider implements RandomSymbolControl {
         exclude: pool.exclude ? [...pool.exclude] : undefined,
       });
     }
-    this._tables.clear();
+    this._tables = [];
     // Roll back rather than leave the set holding a pool it cannot draw from.
     try {
       this._assertDrawable();
     } catch (err) {
       if (previous === undefined) this._pools.delete(key);
       else this._pools.set(key, previous);
-      this._tables.clear();
+      this._tables = [];
       throw err;
     }
   }
@@ -145,7 +151,7 @@ export class RandomSymbolProvider implements RandomSymbolControl {
   /** @inheritdoc */
   clear(): void {
     this._pools.clear();
-    this._tables.clear();
+    this._tables = [];
   }
 
   /** @inheritdoc */
@@ -194,7 +200,7 @@ export class RandomSymbolProvider implements RandomSymbolControl {
         exclude: pool.exclude?.filter((id) => present.has(id)),
       });
     }
-    this._tables.clear();
+    this._tables = [];
     this._assertDrawable();
   }
 
@@ -207,9 +213,6 @@ export class RandomSymbolProvider implements RandomSymbolControl {
     return `${slots}:${reel ?? ALL_REELS}`;
   }
 
-  private _tableKey(slots: SymbolPoolSlots, reel: number | undefined, fill: DrawFill): string {
-    return `${this._key(slots, reel)}:${fill}`;
-  }
 
   private _readBaseWeights(symbolsData: Record<string, SymbolData>): void {
     this._baseWeights = {};
@@ -309,14 +312,16 @@ export class RandomSymbolProvider implements RandomSymbolControl {
   }
 
   private _table(slots: SymbolPoolSlots, reelIndex: number | undefined, fill: DrawFill): DrawTable {
-    const key = this._tableKey(slots, reelIndex, fill);
-    const cached = this._tables.get(key);
+    const row = SLOT_INDEX[slots] * 2 + (fill === 'cell' ? 0 : 1);
+    const column = reelIndex === undefined ? 0 : reelIndex + 1;
+    const byReel = (this._tables[row] ??= []);
+    const cached = byReel[column];
     if (cached) return cached;
     const table = this._compile(slots, reelIndex, fill);
     if (table.total <= 0) {
       throw new Error(this._emptyPoolMessage(slots, reelIndex));
     }
-    this._tables.set(key, table);
+    byReel[column] = table;
     return table;
   }
 

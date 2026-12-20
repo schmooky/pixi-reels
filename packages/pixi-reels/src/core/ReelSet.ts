@@ -1485,7 +1485,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     assertColumnTargets(grid, context);
     const columnKeys = V1_OPTION_KEYS['initialFrame() / setResult() column'];
     for (let i = 0; i < grid.length; i++) {
-      assertNoV1Keys(grid[i], columnKeys, `${context} column ${i}`);
+      assertNoV1Keys(grid[i], columnKeys, context, i);
     }
     assertBufferCountsInRange(
       grid,

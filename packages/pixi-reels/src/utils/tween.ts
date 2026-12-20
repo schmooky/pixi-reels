@@ -577,7 +577,7 @@ export class Timeline extends Animation implements AnimationOwner {
 
   /** Add an animation, or a callback, at `position`. */
   add(child: Animation | (() => void), position?: TimelinePosition): this {
-    if (typeof child === 'function') return this.call(child, [], position);
+    if (typeof child === 'function') return this.call(child, undefined, position);
     if (child._owner) child._owner._remove(child);
     const start = this._position(position);
     child._slot = start;

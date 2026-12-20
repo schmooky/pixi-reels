@@ -324,7 +324,7 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile>
   onCellStart(track: CellTrack, index: number): void {
     if (track !== this._track) return;
     const signal = this._skipAbort?.signal;
-    if (!signal || !this._events) return;
+    if (!signal || !this._events?.hasListeners(this._symbolEvent)) return;
     const job = this._trackJobs[index]!;
     this._events.emit(this._symbolEvent, {
       symbol: job.symbol,

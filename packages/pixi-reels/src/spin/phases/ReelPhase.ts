@@ -3,14 +3,15 @@ import { bakeEase, EASE_TABLE_SIZE, type BakedEase } from '../../utils/ease.js';
 import type { PhaseStepStatus } from '../../events/ReelEvents.js';
 import type { Container } from 'pixi.js';
 import type { Reel } from '../../core/Reel.js';
-import type { SkipContext, SpeedProfile } from '../../config/types.js';
+import type { SkipContext, SpeedProfile, StepTiming } from '../../config/types.js';
 import {
   configuredStepNames,
+  resolvePhaseField,
   resolvePhaseProfile,
   resolveStepTiming,
 } from '../../config/phaseProfile.js';
 import { noticeWarnOnce } from '../../utils/notify.js';
-import { runStep } from './steps.js';
+import { startStep, type StepAbort } from './steps.js';
 import type { Cancellable, PhaseStep, RunningStep, StepContext, StepResult } from './steps.js';
 
 /** What a custom bounce animation receives. See {@link BounceOptions.animation}. */
@@ -305,6 +306,14 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     );
   }
 
+  /**
+   * @internal One field of {@link timing}, read without building the merged
+   * profile: what a phase reads every frame. Live, like `timing`.
+   */
+  protected _timingField<K extends keyof TProfile>(key: K): TProfile[K] {
+    return resolvePhaseField(this._speed, this._context.phase || this.name, this._context.anticipated, key);
+  }
+
   /** {@link timing} for another profile: the one a respeed replaced, say. */
   protected timingFor(profile: TProfile): TProfile {
     return resolvePhaseProfile(profile, this._context.phase || this.name, this._context.anticipated);
@@ -352,8 +361,12 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     this._primedQuicken = true;
   }
 
-  /** Enter the phase. Returns a promise that resolves when the phase is complete. */
-  async run(config: TConfig): Promise<void> {
+  /**
+   * Enter the phase. Returns a promise that resolves when the phase is
+   * complete. Not `async`: that would wrap the promise below in a second one
+   * for every phase of every reel.
+   */
+  run(config: TConfig): Promise<void> {
     this._isActive = true;
     this._config = config;
     this._quickened = this._primedQuicken;
@@ -602,14 +615,10 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
       this._nextStep(run);
       return;
     }
-    const controller = new AbortController();
     this._stepEvent(current.name, 'start');
-    let returned: StepResult | undefined;
-    const running = runStep(
-      (ctx) => (returned = current.run(ctx)),
-      this._stepContext(run, current.name, controller.signal),
-      controller,
-    );
+    const ctx = this._stepContext(run, current.name);
+    const running = startStep(current.run, ctx, ctx);
+    const returned = running.result;
     // An instant step (no result, or a 0 ms wait) chains synchronously, so a
     // reel with no start delay begins to move inside `run()` as it always
     // did, not a microtask later.
@@ -639,71 +648,21 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
 
   /** `phase:step` on the reel: where a step is, for a trace or an events panel. */
   private _stepEvent(step: string, status: PhaseStepStatus): void {
-    this._reel.events.emit('phase:step', { phase: this.name, step, status });
+    const events = this._reel.events;
+    if (events.hasListeners('phase:step')) events.emit('phase:step', { phase: this.name, step, status });
   }
 
-  private _stepContext(
-    run: StepRun,
-    stepName: string,
-    signal: AbortSignal,
-  ): Omit<StepContext<TConfig, TProfile>, 'signal'> {
-    const reel = this._reel;
+  private _stepContext(run: StepRun, stepName: string): PhaseStepContext<TConfig, TProfile> {
     const anticipated = this._context.anticipated;
-    return {
-      reel,
-      profile: this.timing,
-      step: resolveStepTiming(this._speed, this._context.phase || this.name, stepName, anticipated),
+    return new PhaseStepContext<TConfig, TProfile>(
+      run,
+      this._reel,
+      this.timing,
+      resolveStepTiming(this._speed, this._context.phase || this.name, stepName, anticipated),
       anticipated,
-      config: this._config as TConfig,
-      tweens: reel.tweens,
-      container: reel.container,
-      main: reel.axis.mainProp,
-      phase: this,
-      get quickened() {
-        return run.quickened;
-      },
-      wait: (ms: number) =>
-        new Promise<void>((resolve) => {
-          if (ms <= 0 || signal.aborted) {
-            resolve();
-            return;
-          }
-          // A delayed call, not clock.wait(): a respeed retimes it through run.timers.
-          const onAbort = (): void => {
-            run.timers.delete(call);
-            call.kill();
-            resolve();
-          };
-          const call = reel.tweens.delayedCall(ms / 1000, () => {
-            run.timers.delete(call);
-            signal.removeEventListener('abort', onAbort);
-            resolve();
-          });
-          run.timers.add(call);
-          signal.addEventListener('abort', onAbort, { once: true });
-        }),
-      until: (predicate: () => boolean) => {
-        const waiter: Waiter = { predicate, resolve: () => {} };
-        waiter.promise = new Promise<void>((resolve) => {
-          if (signal.aborted || predicate()) {
-            resolve();
-            return;
-          }
-          const onAbort = (): void => {
-            const i = run.pending.indexOf(waiter);
-            if (i !== -1) run.pending.splice(i, 1);
-            resolve();
-          };
-          waiter.resolve = () => {
-            signal.removeEventListener('abort', onAbort);
-            resolve();
-          };
-          run.pending.push(waiter);
-          signal.addEventListener('abort', onAbort, { once: true });
-        });
-        return waiter.promise;
-      },
-    };
+      this._config as TConfig,
+      this,
+    );
   }
 
   private _cancelSteps(): void {
@@ -847,5 +806,115 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
         settle();
       },
     };
+  }
+}
+
+/**
+ * The context a built-in phase hands each step. One object per step: the
+ * abort controller is made the first time the step reads `signal` (an
+ * instant step never does), and `wait` / `until` are bound the first time
+ * they are read, so a step may still take them apart (`({ wait }) => ...`).
+ */
+class PhaseStepContext<TConfig, TProfile extends SpeedProfile>
+  implements StepContext<TConfig, TProfile>, StepAbort
+{
+  readonly tweens: Tweener;
+  readonly container: Container;
+  readonly main: 'x' | 'y';
+  private _controller: AbortController | null = null;
+  private _aborted = false;
+  private _wait: ((ms: number) => Promise<void>) | null = null;
+  private _until: ((predicate: () => boolean) => Promise<void>) | null = null;
+
+  constructor(
+    private readonly _run: StepRun,
+    readonly reel: Reel,
+    readonly profile: TProfile,
+    readonly step: readonly StepTiming[],
+    readonly anticipated: boolean,
+    readonly config: TConfig,
+    readonly phase: ReelPhase<TConfig, TProfile>,
+  ) {
+    this.tweens = reel.tweens;
+    this.container = reel.container;
+    this.main = reel.axis.mainProp;
+  }
+
+  get quickened(): boolean {
+    return this._run.quickened;
+  }
+
+  get signal(): AbortSignal {
+    if (!this._controller) {
+      this._controller = new AbortController();
+      if (this._aborted) this._controller.abort();
+    }
+    return this._controller.signal;
+  }
+
+  get aborted(): boolean {
+    return this._aborted;
+  }
+
+  abort(): void {
+    if (this._aborted) return;
+    this._aborted = true;
+    this._controller?.abort();
+  }
+
+  get wait(): (ms: number) => Promise<void> {
+    return (this._wait ??= (ms) => this._doWait(ms));
+  }
+
+  get until(): (predicate: () => boolean) => Promise<void> {
+    return (this._until ??= (predicate) => this._doUntil(predicate));
+  }
+
+  private _doWait(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      if (ms <= 0 || this._aborted) {
+        resolve();
+        return;
+      }
+      const run = this._run;
+      const signal = this.signal;
+      // A delayed call, not clock.wait(): a respeed retimes it through run.timers.
+      const onAbort = (): void => {
+        run.timers.delete(call);
+        call.kill();
+        resolve();
+      };
+      const call = this.reel.tweens.delayedCall(ms / 1000, () => {
+        run.timers.delete(call);
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      });
+      run.timers.add(call);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  private _doUntil(predicate: () => boolean): Promise<void> {
+    const run = this._run;
+    const waiter: Waiter = { predicate, resolve: () => {} };
+    waiter.promise = new Promise<void>((resolve) => {
+      if (this._aborted || predicate()) {
+        resolve();
+        return;
+      }
+      const signal = this.signal;
+      const onAbort = (): void => {
+        const i = run.pending.indexOf(waiter);
+        if (i !== -1) run.pending.splice(i, 1);
+        resolve();
+      };
+      waiter.resolve = () => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      run.pending.push(waiter);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    return waiter.promise;
   }
 }

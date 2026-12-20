@@ -295,17 +295,37 @@ export class ReelClock implements Disposable, AnimationOwner {
   /** Sweep finished entries out, unless a frame is iterating the arrays. */
   private _compact(): void {
     if (this._iterating) return;
+    // Three plain loops rather than one sweep with a predicate: the predicate
+    // would be a closure made on every compact.
     if (this._animsDirty) {
       this._animsDirty = false;
-      sweep(this._anims, (a) => a._owner === this);
+      const list = this._anims;
+      let j = 0;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i]!;
+        if (item._owner === this) list[j++] = item;
+      }
+      list.length = j;
     }
     if (this._waitsDirty) {
       this._waitsDirty = false;
-      sweep(this._waits, (w) => !w.done);
+      const list = this._waits;
+      let j = 0;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i]!;
+        if (!item.done) list[j++] = item;
+      }
+      list.length = j;
     }
     if (this._framesDirty) {
       this._framesDirty = false;
-      sweep(this._frameListeners, (f) => f.live);
+      const list = this._frameListeners;
+      let j = 0;
+      for (let i = 0; i < list.length; i++) {
+        const item = list[i]!;
+        if (item.live) list[j++] = item;
+      }
+      list.length = j;
     }
   }
 
@@ -313,14 +333,4 @@ export class ReelClock implements Disposable, AnimationOwner {
     const state = this.state;
     for (const listener of [...this._listeners]) listener(state);
   }
-}
-
-/** Keep, in order and in place, the entries `keep` accepts. */
-function sweep<T>(list: T[], keep: (item: T) => boolean): void {
-  let j = 0;
-  for (let i = 0; i < list.length; i++) {
-    const item = list[i]!;
-    if (keep(item)) list[j++] = item;
-  }
-  list.length = j;
 }

@@ -6068,6 +6068,8 @@ Each step is a spin of its own reels with every earlier reel held, so the usual 
 
 Every bus (`reelSet.events`, `reel.events`, a board's `events`) also takes `onAny((event, ...args) => ...)` and `offAny(fn)`. An `onAny` listener gets every event, name first, after the event's own listeners. It is meant for a trace, an events panel or a recorder; game logic should subscribe to the events it needs by name. Engine notices are not events. `onNotice(fn)` hears them the same way, whatever the log level.
 
+`hasListeners(event)` says whether anything hears an event, an `onAny` included. The engine checks it before building the payload of an event it raises per cell or per step (`phase:step`, `cascade:fall:symbol`, the drop-in symbol events), so a set nobody listens to builds none of them. A game that raises its own events on a bus can do the same.
+
 ```ts
 type ReelEvents = {
   'phase:enter':     [phaseName: string];
@@ -9221,7 +9223,7 @@ The function behind an Ease. Throws on a name it cannot read, naming what it can
 
 ### resolvePhaseProfile
 URL: https://pixi-reels.schmooky.dev/api/functions/index.resolvePhaseProfile/
-The profile a phase runs on, with its own section folded into the flat fields: the profile first, then profile[phase], then that section''s whenAnticipated…
+The resolvePhaseProfile function in the pixi-reels API.
 
 ### resolveStepTiming
 URL: https://pixi-reels.schmooky.dev/api/functions/index.resolveStepTiming/

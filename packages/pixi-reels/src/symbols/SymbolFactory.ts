@@ -54,11 +54,21 @@ export class SymbolFactory {
     this._pool.setMaxPerKey(capacity);
   }
 
-  /** Get a symbol (from pool or newly created), activated with symbolId. */
-  acquire(symbolId: string): ReelSymbol {
+  /**
+   * Get a symbol (from pool or newly created), activated with symbolId.
+   * `joiningSpin`: the reel is spinning and calls `onReelSpinStart(true)` on
+   * the symbol right after placing it, so activation may skip live work the
+   * spin is about to put to sleep (see `ReelSymbol._joiningSpin`).
+   */
+  acquire(symbolId: string, joiningSpin = false): ReelSymbol {
     const symbol = this._pool.acquire(symbolId);
     if (symbol.symbolId !== symbolId) {
-      symbol.activate(symbolId);
+      symbol._joiningSpin = joiningSpin;
+      try {
+        symbol.activate(symbolId);
+      } finally {
+        symbol._joiningSpin = false;
+      }
     }
     return symbol;
   }

@@ -274,6 +274,14 @@ export abstract class ReelSymbol implements Disposable {
    * the visible reel or is recycled from the pool. Resets container
    * transform / filter state for parity with deactivate().
    */
+  /**
+   * @internal `true` only during an `activate()` for a reel that is spinning
+   * and will call `onReelSpinStart(true)` straight after placing this symbol.
+   * A symbol whose spin presentation replaces its live art (a snapshot) can
+   * skip waking that art, which the spin start would put back to sleep.
+   */
+  _joiningSpin = false;
+
   activate(symbolId: string): void {
     this._symbolId = symbolId;
     this.view.visible = true;

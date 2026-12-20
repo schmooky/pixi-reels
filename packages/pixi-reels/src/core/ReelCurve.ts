@@ -237,6 +237,9 @@ export class ReelCurve {
     // Project the rectangle the ART is really in - for a trimmed atlas frame,
     // much smaller than the cell. Using the whole cell would inflate a small
     // symbol and give it the cell's keystone instead of its own, milder one.
+    // Plain numbers all the way down to the one quad returned: this runs
+    // for every strip symbol on every frame of a curved spin.
+    const vertical = this._axis.orientation === 'vertical';
     let mainFrom = mainStart;
     let mainTo = mainStart + this._cellMain;
     let crossFrom = 0;
@@ -244,56 +247,56 @@ export class ReelCurve {
     if (inset) {
       // The inset is screen-space; project it onto the reel's own axes so
       // "left/top" means the right thing on a sideways set too.
-      const from = this._axis.toLocal(inset.left, inset.top);
-      const to = this._axis.toLocal(inset.right, inset.bottom);
-      mainFrom = mainStart + from.main * this._cellMain;
-      mainTo = mainStart + to.main * this._cellMain;
-      crossFrom = from.cross * this._cellCross;
-      crossTo = to.cross * this._cellCross;
+      const fromMain = vertical ? inset.top : inset.left;
+      const fromCross = vertical ? inset.left : inset.top;
+      const toMain = vertical ? inset.bottom : inset.right;
+      const toCross = vertical ? inset.right : inset.bottom;
+      mainFrom = mainStart + fromMain * this._cellMain;
+      mainTo = mainStart + toMain * this._cellMain;
+      crossFrom = fromCross * this._cellCross;
+      crossTo = toCross * this._cellCross;
     }
 
-    const near = this._project(mainFrom);
-    const far = this._project(mainTo);
+    this._projectInto(mainFrom);
+    const nearMainAt = this._pMain;
+    const nearScale = this._pScale;
+    this._projectInto(mainTo);
+    const farMainAt = this._pMain;
+    const farScale = this._pScale;
     // Converge on the camera's optical axis. Default is the reel's own
     // centreline, so a cell narrows in place; aimed at the board's middle, a
     // receding cell also LEANS toward it and the reels read as one drum.
     const centre = this.focusCross;
-    const nearFrom = centre + (crossFrom - centre) * near.scale;
-    const nearTo = centre + (crossTo - centre) * near.scale;
-    const farFrom = centre + (crossFrom - centre) * far.scale;
-    const farTo = centre + (crossTo - centre) * far.scale;
+    const nearFrom = centre + (crossFrom - centre) * nearScale;
+    const nearTo = centre + (crossTo - centre) * nearScale;
+    const farFrom = centre + (crossFrom - centre) * farScale;
+    const farTo = centre + (crossTo - centre) * farScale;
     // View-local: the view's origin is the flat cell's leading corner.
-    const nearMain = near.main - mainStart;
-    const farMain = far.main - mainStart;
-
-    const a0 = this._axis.toScreen(nearFrom, nearMain);
-    const a1 = this._axis.toScreen(nearTo, nearMain);
-    const b0 = this._axis.toScreen(farFrom, farMain);
-    const b1 = this._axis.toScreen(farTo, farMain);
-
-    const origin = this._axis.toScreen(crossFrom, mainFrom - mainStart);
-    const size = this._axis.toScreen(crossTo - crossFrom, mainTo - mainFrom);
-    const box = { x: origin.x, y: origin.y, width: size.x, height: size.y };
-    const vertical = this._axis.orientation === 'vertical';
+    const nearMain = nearMainAt - mainStart;
+    const farMain = farMainAt - mainStart;
+    const boxMain = mainFrom - mainStart;
+    const sizeMain = mainTo - mainFrom;
+    const sizeCross = crossTo - crossFrom;
 
     // Clockwise from screen top-left. Vertical: smaller main is the TOP edge,
     // so the near pair is (TL, TR). Horizontal: it is the LEFT edge, so the
     // near pair is (TL, BL). Art stays upright either way, so the texture's
-    // top-left must keep landing on the screen's top-left.
+    // top-left must keep landing on the screen's top-left. (cross, main) is
+    // (x, y) on a vertical set and (y, x) on a horizontal one.
     return vertical
       ? {
-          ...box,
-          x0: a0.x, y0: a0.y,
-          x1: a1.x, y1: a1.y,
-          x2: b1.x, y2: b1.y,
-          x3: b0.x, y3: b0.y,
+          x: crossFrom, y: boxMain, width: sizeCross, height: sizeMain,
+          x0: nearFrom, y0: nearMain,
+          x1: nearTo, y1: nearMain,
+          x2: farTo, y2: farMain,
+          x3: farFrom, y3: farMain,
         }
       : {
-          ...box,
-          x0: a0.x, y0: a0.y,
-          x1: b0.x, y1: b0.y,
-          x2: b1.x, y2: b1.y,
-          x3: a1.x, y3: a1.y,
+          x: boxMain, y: crossFrom, width: sizeMain, height: sizeCross,
+          x0: nearMain, y0: nearFrom,
+          x1: farMain, y1: farFrom,
+          x2: farMain, y2: farTo,
+          x3: nearMain, y3: nearTo,
         };
   }
 
@@ -328,6 +331,25 @@ export class ReelCurve {
    * to the edge value gave every buffer cell two equal edges, i.e. a flat
    * rectangle beside a hard-curved neighbour.
    */
+  /** {@link _project} into `_pMain` / `_pScale`, without the object. */
+  private _projectInto(main: number): void {
+    if (this.isFlat || this._halfExtent <= 0) {
+      this._pMain = main;
+      this._pScale = 1;
+      return;
+    }
+    const h = this._halfExtent;
+    const phi = (main - h) / this._radius;
+    const scale = this._perspectiveAt(Math.min(Math.abs(phi), Math.PI));
+    const edge = h * this._edgeMapped;
+    this._pScale = scale;
+    if (phi > this._arc) this._pMain = h + edge + (main - 2 * h) * this._edgeSlope;
+    else if (phi < -this._arc) this._pMain = h - edge + main * this._edgeSlope;
+    else this._pMain = h + (h * Math.sin(phi) * scale) / this._norm;
+  }
+  private _pMain = 0;
+  private _pScale = 1;
+
   private _project(main: number): { main: number; scale: number } {
     if (this.isFlat || this._halfExtent <= 0) return { main, scale: 1 };
     const h = this._halfExtent;

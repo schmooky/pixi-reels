@@ -129,6 +129,30 @@ export function tuneProfile<TProfile extends SpeedProfile>(
  * A profile with no section for `phase` is returned as it is, so a phase that
  * has always read `profile.spinSpeed` reads exactly what it always did.
  */
+/**
+ * One field of {@link resolvePhaseProfile}'s result, without building it:
+ * the anticipated half, then the section, then the profile, skipping
+ * `undefined` as the merge does.
+ */
+export function resolvePhaseField<TProfile extends SpeedProfile, K extends keyof TProfile>(
+  profile: TProfile,
+  phase: string,
+  anticipated: boolean,
+  key: K,
+): TProfile[K] {
+  const section = sectionOf(profile, phase);
+  if (section && key !== 'steps' && key !== 'whenAnticipated') {
+    const name = key as string;
+    if (anticipated) {
+      const value: unknown = section.whenAnticipated ? Reflect.get(section.whenAnticipated, name) : undefined;
+      if (value !== undefined) return value as TProfile[K];
+    }
+    const value: unknown = Reflect.get(section, name);
+    if (value !== undefined) return value as TProfile[K];
+  }
+  return profile[key];
+}
+
 export function resolvePhaseProfile<TProfile extends SpeedProfile>(
   profile: TProfile,
   phase: string,

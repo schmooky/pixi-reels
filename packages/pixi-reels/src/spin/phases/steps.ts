@@ -183,55 +183,108 @@ export function runStep<TCtx extends StepContext<any, any>>(
     Partial<Pick<StepContext, 'step' | 'anticipated'>>,
   controller: AbortController = new AbortController(),
 ): RunningStep {
-  let settled = false;
-  let settle: () => void = () => {};
-  const done = new Promise<void>((resolve) => {
-    settle = () => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
-  });
-
-  const result = run({
+  const full = {
     step: NO_STEP_TIMING,
     anticipated: false,
     ...ctx,
     signal: controller.signal,
-  } as TCtx);
-  let cancelInner: (() => void) | null = null;
-  if (isCancellable(result)) {
-    cancelInner = () => result.cancel();
-    void result.done.then(() => settle());
-  } else if (isAnimation(result)) {
-    cancelInner = () => result.kill();
-    // A killed animation never resolves its own promise; `cancel` settles.
-    void result.then(() => settle());
-  } else if (result && typeof (result as Promise<void>).then === 'function') {
-    (result as Promise<void>).then(settle, (error: unknown) => {
-      // A step cancelled through `ctx.signal` may end by rejecting; that is
-      // its abort. Any other rejection is a step that failed: report it, and
-      // let the phase go on as it always has.
-      if (!controller.signal.aborted) {
-        noticeError('phase-step-rejected', "a phase step's promise rejected; the phase goes on:", error);
-      }
-      settle();
-    });
-  } else {
-    settle();
+  } as TCtx;
+  return startStep(run, full, {
+    abort: () => controller.abort(),
+    get aborted() {
+      return controller.signal.aborted;
+    },
+  });
+}
+
+/** @internal How a step's context is aborted when the step is cancelled. */
+export interface StepAbort {
+  abort(): void;
+  readonly aborted: boolean;
+}
+
+const SETTLED: Promise<void> = Promise.resolve();
+
+/**
+ * @internal A step in flight. One object: no promise until someone reads
+ * `done`, and no closure per step for cancel.
+ */
+export class StepHandle implements RunningStep {
+  settled = false;
+  /** What the step's `run` returned. */
+  readonly result: StepResult;
+  private _done: Promise<void> | null = null;
+  private _resolve: (() => void) | null = null;
+  private _inner: Animation | Cancellable | null = null;
+
+  constructor(
+    run: (ctx: any) => StepResult,
+    ctx: StepContext<any, any>,
+    private readonly _abort: StepAbort,
+  ) {
+    const result = run(ctx);
+    this.result = result;
+    if (isCancellable(result)) {
+      this._inner = result;
+      void result.done.then(() => this.settle());
+    } else if (isAnimation(result)) {
+      this._inner = result;
+      // A killed animation never resolves its own promise; `cancel` settles.
+      void result.then(() => this.settle());
+    } else if (result && typeof (result as Promise<void>).then === 'function') {
+      (result as Promise<void>).then(
+        () => this.settle(),
+        (error: unknown) => {
+          // A step cancelled through `ctx.signal` may end by rejecting; that is
+          // its abort. Any other rejection is a step that failed: report it, and
+          // let the phase go on as it always has.
+          if (!_abort.aborted) {
+            noticeError('phase-step-rejected', "a phase step's promise rejected; the phase goes on:", error);
+          }
+          this.settle();
+        },
+      );
+    } else {
+      this.settled = true;
+    }
   }
 
-  return {
-    done,
-    get settled() {
-      return settled;
-    },
-    cancel: () => {
-      const inner = cancelInner;
-      cancelInner = null;
-      inner?.();
-      if (!controller.signal.aborted) controller.abort();
-      settle();
-    },
-  };
+  get done(): Promise<void> {
+    if (!this._done) {
+      this._done = this.settled
+        ? SETTLED
+        : new Promise<void>((resolve) => {
+            this._resolve = resolve;
+          });
+    }
+    return this._done;
+  }
+
+  settle(): void {
+    if (this.settled) return;
+    this.settled = true;
+    const resolve = this._resolve;
+    this._resolve = null;
+    resolve?.();
+  }
+
+  cancel(): void {
+    const inner = this._inner;
+    this._inner = null;
+    if (inner) {
+      if (isAnimation(inner)) inner.kill();
+      else inner.cancel();
+    }
+    if (!this._abort.aborted) this._abort.abort();
+    this.settle();
+  }
+}
+
+/** @internal {@link runStep} for a context that is already whole: no copy of it. */
+export function startStep<TCtx extends StepContext<any, any>>(
+  run: (ctx: TCtx) => StepResult,
+  ctx: TCtx,
+  abort: StepAbort,
+): StepHandle {
+  return new StepHandle(run as (ctx: any) => StepResult, ctx, abort);
 }

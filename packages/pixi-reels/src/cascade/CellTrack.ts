@@ -35,10 +35,13 @@ const DONE = 2;
 export class CellTrack extends Animation {
   private _host: CellTrackHost | null = null;
   private _views: Container[] = [];
-  private _at: number[] = [];
-  private _from: number[] = [];
-  private _to: number[] = [];
-  private _state: number[] = [];
+  // Typed arrays, grown by doubling and kept with the pooled track: numbers
+  // stored unboxed, and no array is made again once a track has seen a reel's
+  // worth of cells.
+  private _at = new Float64Array(8);
+  private _from = new Float64Array(8);
+  private _to = new Float64Array(8);
+  private _state = new Uint8Array(8);
   private _count = 0;
   private _next = 0;
   private _horizontal = false;
@@ -91,6 +94,7 @@ export class CellTrack extends Animation {
   /** Add a cell that starts `at` seconds into the run and ends at `to`. Add cells in the order they start. */
   cell(view: Container, at: number, to: number): this {
     const i = this._count++;
+    if (i === this._at.length) this._grow();
     this._views[i] = view;
     this._at[i] = at;
     this._to[i] = to;
@@ -99,6 +103,19 @@ export class CellTrack extends Animation {
     const end = at + this._dur;
     if (end > this._end) this._end = end;
     return this;
+  }
+
+  private _grow(): void {
+    const size = this._at.length * 2;
+    const grow = <T extends Float64Array | Uint8Array>(from: T, make: (n: number) => T): T => {
+      const to = make(size);
+      to.set(from);
+      return to;
+    };
+    this._at = grow(this._at, (n) => new Float64Array(n));
+    this._from = grow(this._from, (n) => new Float64Array(n));
+    this._to = grow(this._to, (n) => new Float64Array(n));
+    this._state = grow(this._state, (n) => new Uint8Array(n));
   }
 
   /** Fix the hand-over point once every cell is in: `before` seconds before the run ends; `0` for none. */

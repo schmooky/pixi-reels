@@ -1020,7 +1020,7 @@ export class ReelSetBuilder<Id extends string = string> {
     assertColumnTargets(frame, 'initialFrame()');
     const columnKeys = V1_OPTION_KEYS['initialFrame() / setResult() column'];
     for (let i = 0; i < (frame?.length ?? 0); i++) {
-      assertNoV1Keys(frame[i], columnKeys, `initialFrame() column ${i}`);
+      assertNoV1Keys(frame[i], columnKeys, 'initialFrame()', i);
     }
     // Stored un-materialized so `build()` can validate it against the
     // final bufferSymbols config. Builder methods are order-free, so

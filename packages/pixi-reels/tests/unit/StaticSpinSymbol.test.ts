@@ -138,6 +138,30 @@ describe('StaticSpinSymbol', () => {
     cache.destroy();
   });
 
+  it('a symbol joining a spinning reel never wakes its inner symbol when its snapshot is cached', () => {
+    const { cache } = makeCache();
+    const { symbol, inner } = makeSymbol(cache);
+    // Bake 'lemon' once, as the first wrap of a spin does.
+    symbol.onReelSpinStart();
+    symbol.deactivate();
+    symbol.activate('lemon');
+    symbol.onReelSpinStart(true);
+    symbol.deactivate();
+
+    // The next wrap: the reel acquires with the joining hint, then notifies.
+    inner.log.length = 0;
+    symbol._joiningSpin = true;
+    symbol.activate('lemon');
+    symbol._joiningSpin = false;
+    symbol.onReelSpinStart(true);
+
+    expect(symbol.isShowingSnapshot).toBe(true);
+    expect(inner.log).toEqual([]);
+    expect(inner.symbolId).toBe('');
+    symbol.destroy();
+    cache.destroy();
+  });
+
   it('reactivates the inner symbol on the landed id at spin end', () => {
     const { cache } = makeCache();
     const { symbol, inner } = makeSymbol(cache);

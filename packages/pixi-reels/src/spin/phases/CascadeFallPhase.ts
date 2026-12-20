@@ -219,7 +219,7 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile>
   onCellStart(track: CellTrack, index: number): void {
     if (track !== this._track) return;
     const signal = this._skipAbort?.signal;
-    if (!signal || !this._events) return;
+    if (!signal || !this._events?.hasListeners('cascade:fall:symbol')) return;
     this._events.emit('cascade:fall:symbol', {
       symbol: this._trackSymbols[index]!,
       view: track.viewAt(index),

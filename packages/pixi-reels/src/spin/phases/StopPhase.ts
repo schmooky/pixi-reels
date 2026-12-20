@@ -136,7 +136,7 @@ export class StopPhase<TProfile extends SpeedProfile = SpeedProfile> extends Ree
   }
 
   update(deltaMs: number): void {
-    const brake = this.timing.brake;
+    const brake = this._timingField('brake');
     if (brake && this._stage === 'spinning' && !this._config?.preserveSpeed) this._brake(brake, deltaMs);
     this.tickSteps();
   }
@@ -148,7 +148,7 @@ export class StopPhase<TProfile extends SpeedProfile = SpeedProfile> extends Ree
    */
   private _brake(brake: StopBrake, deltaMs: number): void {
     const reel = this._reel;
-    const full = this.timing.spinSpeed;
+    const full = this._timingField('spinSpeed');
     const crawl = Math.min(brake.crawl ?? 2.5, full);
     const aim = Math.max(crawl, Math.min(full, reel.stopFeedRemaining * (brake.perSymbol ?? 2.4)));
     if (reel.hasDrive) {

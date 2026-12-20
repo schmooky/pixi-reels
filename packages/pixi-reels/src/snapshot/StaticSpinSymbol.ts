@@ -135,6 +135,11 @@ export class StaticSpinSymbol extends ReelSymbol {
       this._showSnapshot(symbolId, { instant: true });
       return;
     }
+    // Joining a reel already spinning: `onReelSpinStart(true)` follows once
+    // the reel has sized and placed this symbol, and shows the snapshot. Waking
+    // the inner symbol now (for Spine: a pooled skeleton and its idle track)
+    // would only be undone by that call, on every wrap.
+    if (this._joiningSpin) return;
     if (this._inner.symbolId !== symbolId) this._inner.activate(symbolId);
     this._hideSnapshot();
   }
