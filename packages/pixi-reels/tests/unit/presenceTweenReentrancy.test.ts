@@ -16,6 +16,7 @@ import { ReelSetBuilder } from '../../src/allFeatures.js';
 import type { ReelSymbol } from '../../src/symbols/ReelSymbol.js';
 import { SpriteSymbol } from '../../src/symbols/SpriteSymbol.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
+import { ReelClock } from '../../src/utils/ReelClock.js';
 
 const CELL = 100;
 
@@ -24,9 +25,10 @@ const pose = (sym: ReelSymbol) => ({
   position: { x: sym.view.x, y: sym.view.y },
 });
 
-/** A 1 x 3 block's art, standing in its cell. */
-function tall(): SpriteSymbol {
+/** A 1 x 3 block's art, standing in its cell, on a clock `ticker` drives. */
+function tall(ticker: FakeTicker): SpriteSymbol {
   const sym = new SpriteSymbol({ textures: { tall: RenderTexture.create({ width: 50, height: 150 }) } });
+  sym.bindClock(new ReelClock(ticker as unknown as Ticker));
   sym.activate('tall');
   sym.resize(CELL, CELL * 3);
   sym.view.position.set(10, 20);
@@ -36,9 +38,10 @@ function tall(): SpriteSymbol {
 describe('overlapping presence tweens on one symbol restore its rest transform', () => {
   for (const method of ['playDestroy', 'playOut', 'playIn'] as const) {
     it(`${method}() three times at once`, async () => {
-      const sym = tall();
+      const ticker = new FakeTicker();
+      const sym = tall(ticker);
       const rest = pose(sym);
-      await Promise.all([sym[method](), sym[method](), sym[method]()]);
+      await ticker.runUntil(Promise.all([sym[method](), sym[method](), sym[method]()]));
       expect(pose(sym)).toEqual(rest);
       sym.destroy();
     });
@@ -69,7 +72,7 @@ describe('overlapping presence tweens on one symbol restore its rest transform',
       expect(reel.getSymbolAt(2)).toBe(anchor);
       const rest = pose(anchor);
 
-      await reelSet.destroySymbols([0, 1, 2].map((cell) => ({ reel: 0, cell })));
+      await ticker.runUntil(reelSet.destroySymbols([0, 1, 2].map((cell) => ({ reel: 0, cell }))));
 
       expect(pose(anchor)).toEqual(rest);
     } finally {

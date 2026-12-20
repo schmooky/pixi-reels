@@ -1,4 +1,4 @@
-import type { gsap } from 'gsap';
+import type { Tween } from '../../utils/tween.js';
 import { ReelPhase, respeedRate } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
 import type {SpeedProfile, SkipContext } from '../../config/types.js';
@@ -39,7 +39,7 @@ export class CascadePlacePhase<TProfile extends SpeedProfile = SpeedProfile> ext
   override readonly quickenable = true;
 
   protected _config: CascadePlacePhaseConfig | null = null;
-  protected _delayedCall: gsap.core.Tween | null = null;
+  protected _delayedCall: Tween | null = null;
   /** Build-time gravity setting; `'auto'` resolves per reel at place time. */
   protected readonly _gravity: 'auto' | Direction;
 
@@ -52,7 +52,7 @@ export class CascadePlacePhase<TProfile extends SpeedProfile = SpeedProfile> ext
     this._config = config;
     const delaySec = (config.delay ?? 0) / 1000;
     if (delaySec > 0) {
-      this._delayedCall = this._reel.gsap.delayedCall(delaySec, () => this._doPlace());
+      this._delayedCall = this._reel.tweens.delayedCall(delaySec, () => this._doPlace());
     } else {
       this._doPlace();
     }

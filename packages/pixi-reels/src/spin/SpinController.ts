@@ -37,7 +37,6 @@ import { StandardMode } from './modes/StandardMode.js';
 import type { Disposable } from '../utils/Disposable.js';
 import { TickerRef } from '../utils/TickerRef.js';
 import { ReelClock } from '../utils/ReelClock.js';
-import { DEFAULT_GSAP } from '../utils/gsap.js';
 import { coordinateBigSymbols } from './bigSymbolBlocks.js';
 import { noticeError, noticeWarn, noticeWarnOnce } from '../utils/notify.js';
 import type { ColumnTarget } from '../frame/ColumnTarget.js';
@@ -487,7 +486,7 @@ export class SpinController implements Disposable {
     clock?: ReelClock,
   ) {
     this._reels = reels;
-    this._clock = clock ?? new ReelClock(DEFAULT_GSAP);
+    this._clock = clock ?? new ReelClock(ticker);
     this._speedManager = speedManager;
     this._frameBuilder = frameBuilder;
     this._phaseFactory = phaseFactory;
@@ -1622,14 +1621,11 @@ export class SpinController implements Disposable {
     // its tweens -- on a set that is being torn down.
     this._spinGeneration++;
 
-    // Every phase owns a gsap timeline writing reel speed and symbol view
-    // positions, and `onSkip()` (reached via `forceComplete`) is the only
-    // thing that kills them. Dropping the map without this left those
-    // timelines on the gsap root timeline, still writing to display objects
-    // that `ReelSet.destroy()` frees moments later. Consumers who drive gsap
-    // from a PixiJS ticker feel it worst: the tweens do not stop when the
-    // set's own app goes away, because any other live ticker keeps advancing
-    // the shared root timeline.
+    // Every phase owns a timeline writing reel speed and symbol view
+    // positions, and `onSkip()` (reached via `forceComplete`) is what lands
+    // them in their skip poses. Dropping the map without this would leave
+    // those timelines on the clock, still writing to display objects that
+    // `ReelSet.destroy()` frees moments later.
     //
     // Safe to run the skip poses here: ReelSet.destroy() calls us before
     // reel.destroy(), so the views these tweens touch are still alive.

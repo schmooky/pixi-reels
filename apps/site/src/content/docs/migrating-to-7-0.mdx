@@ -1,0 +1,134 @@
+---
+title: Migrating to 7.0.0
+order: 10
+description: The engine no longer uses GSAP. Its tweens run on each reel set's
+  own clock, driven by the set's ticker. gsap is not a peer dependency any
+  more; the places the engine handed you its gsap now hand you its tweener.
+---
+
+7.0.0 removes the engine's dependency on GSAP. Every tween the engine runs
+(spin ramps, landing bounces, anticipation, cascades, nudges, pin flights,
+symbol win pulses) now runs on the reel set's clock, which the set's ticker
+advances every frame. Strip motion and tweens step on the same frame, pause
+and time scale reach every tween without adopting it, and the
+two-copies-of-gsap trap that `.gsap(instance)` and `driveGsapWithTicker()`
+existed to work around is gone.
+
+Ease names are unchanged: `'power2.out'`, `'back.out(1.7)'`,
+`'elastic.out(1, 0.3)'`, `'steps(4)'` and the rest of the GSAP names work as
+before, in every config that takes an ease. An ease can now also be a
+function `(t) => number`.
+
+## gsap is no longer a peer dependency
+
+`pixi-reels` does not import `gsap`. Install it only if your own game code
+uses it:
+
+```bash
+npm install pixi-reels pixi.js
+```
+
+Your own gsap animations keep working; they simply are not on the set's
+clock. To pause them with the set, listen to the clock:
+
+```ts
+reelSet.events.on('clock:changed', ({ paused, timeScale }) => {
+  myTimeline.paused(paused);
+  myTimeline.timeScale(timeScale);
+});
+```
+
+## `.gsap()`, `driveGsapWithTicker()` and the `Gsap` type are removed
+
+The set's ticker (`builder.ticker(app.ticker)`) now drives the engine's
+tweens, so there is nothing to inject and nothing to sync. Delete the calls:
+
+```ts
+// 6.x
+const stopSync = driveGsapWithTicker(app.ticker, gsap);
+const reelSet = new ReelSetBuilder()
+  .ticker(app.ticker)
+  .gsap(gsap)
+  // ...
+  .build();
+
+// 7.0
+const reelSet = new ReelSetBuilder()
+  .ticker(app.ticker)
+  // ...
+  .build();
+```
+
+If you drove gsap from `app.ticker` for your own animations, keep doing
+that yourself with `gsap.ticker.remove(gsap.updateRoot)` and
+`app.ticker.add(...)`; the engine no longer needs it.
+
+Also gone: `ReelConfig.gsap`, `ReelSymbol.bindGsap()`, the `gsap` option of
+`createTestReelSet()`, the gsap parameter of `SymbolFactory`, and
+`ReelClock.adopt()`. `new ReelClock(gsap)` is now `new ReelClock(ticker?)`.
+
+## `gsap` accessors became `tweens`
+
+Everywhere the engine handed you its gsap, it now hands you a tweener with
+the same calls the engine used:
+
+| 6.x | 7.0 |
+| --- | --- |
+| `reel.gsap` | `reel.tweens` |
+| `ctx.gsap` in a phase step | `ctx.tweens` |
+| `ctx.gsap` in a custom bounce (`BounceContext`) | `ctx.tweens` |
+| `this.gsap` in a `ReelSymbol` subclass | `this.tweens` |
+| `reelSet.clock.gsap` | `reelSet.clock.tweens` |
+
+```ts
+class GlowSymbol extends SpriteSymbol {
+  async playWin(): Promise<void> {
+    // 6.x: await this.gsap.to(this.view.scale, { x: 1.2, y: 1.2, duration: 0.2 });
+    await this.tweens.to(this.view.scale, { x: 1.2, y: 1.2, duration: 0.2, yoyo: true, repeat: 1 });
+  }
+}
+```
+
+The tweener has `to()`, `fromTo()`, `timeline()`, `delayedCall()` and
+`killTweensOf()`. A timeline has `to()`, `fromTo()`, `call()` and `add()`,
+placed at seconds or at `'<'`, `'>'`, `'<+=n'`, `'>-=n'`, `'+=n'`, `'-=n'`.
+Tweens take `duration` and `delay` in seconds, `ease`, `repeat`, `yoyo`,
+`paused`, `onStart`, `onUpdate` and `onComplete`, and numeric property
+values or `'+=n'` / `'-=n'`. An animation has `kill()`, `pause()`,
+`resume()`, `timeScale()`, `progress()` (forward only), `eventCallback()`
+and `then()`.
+
+What GSAP has and the tweener does not: labels, `from()`, staggers,
+plugins, reverse and backward seeks, and tweening strings or colours. A
+setting it does not know, or a value that is not a number, throws when the
+tween is made or starts, rather than doing nothing. For those, use gsap in
+your own code.
+
+The `Tween`, `Timeline` and `Animation` types replace `gsap.core.Tween`,
+`gsap.core.Timeline` and `gsap.core.Animation` in the engine's signatures
+(a step's `StepResult`, `BounceOptions.animation`, `ReelBounce.animation`).
+Import them from `pixi-reels`.
+
+A symbol built by hand, outside a reel set, throws on `this.tweens` until it
+is bound: call `symbol.bindClock(clock)` first. Symbols a set builds are
+bound for you.
+
+## Headless tests tick to move tweens
+
+gsap ran on its own timer, so a test could `await` an engine tween and gsap
+finished it in real time. The engine's tweens now move only when the set's
+ticker ticks, which makes a test deterministic but means an `await` on a
+nudge, a pin flight or a cascade needs ticks behind it. The harness has a
+helper for that:
+
+```ts
+const h = createTestReelSet({ reels: 5, visibleCells: 3, symbolIds: ['a', 'b'] });
+
+// 6.x: await h.reelSet.movePin(from, to);
+await h.run(h.reelSet.movePin(from, to));
+
+// Your own FakeTicker:
+await ticker.runUntil(reelSet.nudge(0, { distance: 1 }));
+```
+
+`spinAndLand()` needs no change: a slam lands at once.

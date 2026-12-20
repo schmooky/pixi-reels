@@ -9,7 +9,7 @@
  * reel's orientation, and now it does.
  *
  * The symbol learns its set's travel axis from `SymbolFactory` at create time,
- * the same channel that binds gsap. `resize(width, height)` stays
+ * the same channel that binds its clock. `resize(width, height)` stays
  * screen-space; this is the one effect that genuinely follows travel.
  */
 import { describe, it, expect } from 'vitest';

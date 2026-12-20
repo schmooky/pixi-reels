@@ -12,27 +12,22 @@ If you already know `pixi-reels`, skim the [cascades guide](/mechanics/cascade/#
 ## Step 0. Install
 
 ```bash
-npm install pixi-reels pixi.js gsap
+npm install pixi-reels pixi.js
 ```
 
-`pixi-reels` requires PixiJS v8 and uses GSAP for its tweens. Both are peer dependencies.
+`pixi-reels` requires PixiJS v8, its one peer dependency. Its tweens run on the reel set's own clock, so there is no animation library to install or sync.
 
 ## Step 1. Boot PixiJS
 
 ```ts
 import { Application } from 'pixi.js';
-import { gsap } from 'gsap';
 
 const app = new Application();
 await app.init({ background: 0xffffff, resizeTo: window, antialias: true });
 document.body.appendChild(app.canvas);
-
-// Sync GSAP to PixiJS so tweens run in hidden tabs / iframes.
-gsap.ticker.remove(gsap.updateRoot);
-app.ticker.add(() => gsap.updateRoot(app.ticker.lastTime / 1000));
 ```
 
-The two GSAP lines are required. Without them GSAP freezes in background tabs and your cascade animations stall mid-drop. See [the GSAP gotcha section in CLAUDE.md](https://github.com/schmooky/pixi-reels/blob/main/CLAUDE.md#known-gotchas).
+The reel set you build next takes `app.ticker`, and that one ticker drives both the strips and every cascade tween, so the fall and the drop-in stay in step with the reels.
 
 ## Step 2. Wire the reel set
 

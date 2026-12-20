@@ -2291,8 +2291,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
 
   /**
    * The set's clock: the one time source its strips, tweens and waits run
-   * on. Hand a tween made with another gsap reference to `clock.adopt()` to
-   * put it on the set's time too.
+   * on. Make a tween with `clock.tweens` to put it on the set's time too.
    */
   get clock(): ReelClock {
     return this._clock;
@@ -2304,7 +2303,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
   }
 
   /**
-   * Stop the set's time. The strips, every tween on the set's gsap and every
+   * Stop the set's time. The strips, every tween on the set's clock and every
    * wait (stop stagger, tumble holds, win presentation pauses, the
    * `timeoutMs` watchdog) hold where they are until {@link resume}. A round
    * in flight stays in flight; `setResult()` and `skip()` still work and

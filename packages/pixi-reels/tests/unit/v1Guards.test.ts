@@ -147,7 +147,7 @@ describe('cascade grids go through the same gate as setResult', () => {
     const h = makeCascadeSet();
     try {
       await expect(
-        h.reelSet.runCascade({
+        h.run(h.reelSet.runCascade({
           detectWinners: (grid) => (grid[0][0] === 'a' ? [{ reel: 0, cell: 0 }] : []),
           nextGrid: () =>
             [
@@ -155,7 +155,7 @@ describe('cascade grids go through the same gate as setResult', () => {
               { visible: ['a', 'a', 'a'] },
             ] as never,
           pauseAfterDestroyMs: 0,
-        }),
+        })),
       ).rejects.toThrowError(/runCascade\(\): nextGrid column 0: 'bufferBelow' was renamed to 'bufferEnd'/);
     } finally {
       h.destroy();

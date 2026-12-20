@@ -1,4 +1,4 @@
-import type { gsap } from 'gsap';
+import type { Timeline } from '../../utils/tween.js';
 import { ReelPhase } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
 import type { SpeedProfile, SkipContext } from '../../config/types.js';
@@ -65,7 +65,7 @@ export class AdjustPhase<TProfile extends SpeedProfile = SpeedProfile> extends R
 
   protected _durationMs: number;
   protected _ease: string;
-  protected _tween: gsap.core.Timeline | null = null;
+  protected _tween: Timeline | null = null;
   protected _settle: (() => void) | null = null;
 
   constructor(reel: Reel, speed: TProfile, opts: { durationMs: number; ease?: string }) {
@@ -116,7 +116,7 @@ export class AdjustPhase<TProfile extends SpeedProfile = SpeedProfile> extends R
 
     const dur = this._durationMs / 1000;
     const ease = this._ease;
-    this._tween = this._reel.gsap.timeline({
+    this._tween = this._reel.tweens.timeline({
       onComplete: () => {
         this._settle?.();
         this._settle = null;
@@ -132,12 +132,12 @@ export class AdjustPhase<TProfile extends SpeedProfile = SpeedProfile> extends R
   }
 
   update(_deltaMs: number): void {
-    // GSAP-driven; no per-frame work needed.
+    // Tween-driven; no per-frame work needed.
   }
 
   /** The pose is the natural end (overlays on their new cells), so a `'quicken'` completes here. */
   protected onSkip(ctx: SkipContext = { mode: 'slam' }): void {
-    // Held in a local: gsap runs the timeline's `onComplete` inside
+    // Held in a local: the clock runs the timeline's `onComplete` inside
     // `progress(1)`, and that callback clears `_tween`.
     const tween = this._tween;
     if (tween) {

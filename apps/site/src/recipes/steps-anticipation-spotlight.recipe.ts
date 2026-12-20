@@ -1,5 +1,4 @@
 import * as PIXI from 'pixi.js';
-import { gsap } from 'gsap';
 import {
   AnticipationPhase,
   CardSymbol,
@@ -46,12 +45,12 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   const shades: PIXI.Graphics[] = [];
   const dim = (ctx: AnticipationStepContext) => {
     const others = shades.filter((_, i) => i !== ctx.reel.reelIndex);
-    gsap.killTweensOf(shades);
-    return gsap.to(others, { alpha: 0.62, duration: 0.15, ease: 'power1.out' });
+    ctx.tweens.killTweensOf(shades);
+    return ctx.tweens.to(others, { alpha: 0.62, duration: 0.15, ease: 'power1.out' });
   };
-  const lift = () => {
-    gsap.killTweensOf(shades);
-    return gsap.to(shades, { alpha: 0, duration: 0.15, ease: 'power1.out' });
+  const lift = (ctx: AnticipationStepContext) => {
+    ctx.tweens.killTweensOf(shades);
+    return ctx.tweens.to(shades, { alpha: 0, duration: 0.15, ease: 'power1.out' });
   };
 
   const reelSet = new ReelSetBuilder()
@@ -80,7 +79,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
   // The backstop: a slam cancels `lift`, so the shades are cleared here too.
   reelSet.events.on('spin:complete', () => {
-    gsap.killTweensOf(shades);
+    reelSet.clock.tweens.killTweensOf(shades);
     for (const g of shades) g.alpha = 0;
   });
 
@@ -112,7 +111,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     reelSet,
     cleanup: () => {
       unwatch();
-      gsap.killTweensOf(shades);
+      reelSet.clock.tweens.killTweensOf(shades);
       try { shadeLayer.destroy({ children: true }); } catch {}
       try { hud.destroy({ children: true }); } catch {}
     },

@@ -71,9 +71,9 @@ so you can test it.
 ## Install
 
 ```bash
-npm install pixi-reels pixi.js gsap
+npm install pixi-reels pixi.js
 # or
-pnpm add pixi-reels pixi.js gsap
+pnpm add pixi-reels pixi.js
 ```
 
 Optional peers, only where you import their subpath:
@@ -446,12 +446,12 @@ A method whose feature is missing throws and names the import to add. See
 Peer dependencies:
 
 - `pixi.js` ^8.23.0
-- `gsap` ^3.15.0
 - `pixi-marrow` ^0.3.1 (optional, only for `pixi-reels/spine`)
 - `pixi-silk` ^1.0.1 (optional, only for `pixi-reels/debug`)
 
-Drive GSAP from the Pixi ticker (`driveGsapWithTicker(app.ticker)`), so tweens keep time with the
-reels in hidden tabs and iframes.
+The engine has no animation dependency: its tweens run on each reel set's clock, which the set's
+ticker (`builder.ticker(app.ticker)`) advances, so they keep time with the reels in hidden tabs
+and iframes with nothing to sync.
 
 ## What pixi-reels does not do
 

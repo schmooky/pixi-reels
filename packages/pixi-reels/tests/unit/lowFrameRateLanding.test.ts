@@ -7,10 +7,8 @@
  * and the reel landed a slot off with a stray symbol in its first cell. CI's
  * software renderer runs slow enough to hit it.
  */
-import type { Ticker } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { createTestReelSet } from '../../src/testing/testHarness.js';
-import { driveGsapWithTicker } from '../../src/utils/gsapTicker.js';
 import type { ColumnTarget } from '../../src/frame/ColumnTarget.js';
 
 const IDS = ['a', 'b', 'c', 'd', 'e'];
@@ -24,10 +22,9 @@ function gridFor(round: number): ColumnTarget[] {
 
 describe('landing at a low frame rate', () => {
   it('lands every round on its target from 8 to 60 fps', async () => {
-    // One set and one clock for every rate: gsap reads its time off this
-    // ticker, and a second ticker would start that clock again from zero.
+    // One set and one clock for every rate: the set's tweens run off this
+    // ticker, whatever its frame length.
     const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: IDS });
-    const stopGsap = driveGsapWithTicker(h.ticker as unknown as Ticker);
     try {
       let round = 0;
       for (const fps of [8, 10, 15, 20, 24, 30, 60]) {
@@ -47,7 +44,6 @@ describe('landing at a low frame rate', () => {
         }
       }
     } finally {
-      stopGsap();
       h.destroy();
     }
   }, 60_000);

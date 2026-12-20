@@ -36,7 +36,6 @@ https://pixi-reels.schmooky.dev/reference/api-builder/
 | `.frameMiddleware(mw)` | edit the strip before it lands (feature-mode strips) |
 | `.initialFrame(ColumnTarget[])` | the board shown before the first spin |
 | `.rng(fn)` | source for random filler only. Outcomes come from `setResult`. |
-| `.gsap(instance)` | when the app and engine resolve different gsap copies |
 | `.poolCapacity(n)` | cap symbol pool size on very large grids |
 | `.motionModel('tween' \| 'drive', config?)` | how the strip moves |
 | `.use(...features)` | install optional mechanics on the `pixi-reels/core` builder (below) |

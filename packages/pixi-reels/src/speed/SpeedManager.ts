@@ -7,7 +7,7 @@ import { mergeSection, tuneProfile } from '../config/phaseProfile.js';
  *
  * A `SpeedProfile` is a bundle of timings. how long the wind-up takes,
  * how fast the reel scrolls at full speed, how deep the landing bounce
- * is, which GSAP easing drives each transition. `SpeedManager` holds
+ * is, which ease drives each transition. `SpeedManager` holds
  * those profiles by name and tracks which one is active.
  *
  * A set built without `.speed(...)` has one profile, `normal`

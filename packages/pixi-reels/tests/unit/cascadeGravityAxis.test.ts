@@ -9,9 +9,9 @@
  * forward mirrored" check passes happily when both sides are broken the same
  * way, so every expectation below names the edge symbols must come from.
  */
-import { describe, expect, it, vi } from 'vitest';
-import { gsap as defaultGsap } from 'gsap';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
+import { Timeline, type TimelinePosition, type TweenVars } from '../../src/utils/tween.js';
 import type { Direction, Orientation } from '../../src/core/ReelAxis.js';
 
 interface Tween {
@@ -21,37 +21,40 @@ interface Tween {
 }
 
 /**
- * A gsap stand-in that records every `.to()` endpoint pair, applies the final
- * value immediately, and completes synchronously. Recording BOTH ends is the
- * point: a drop-in that lands correctly can still have entered from the wrong
- * edge, and only `from` shows that.
+ * Where the timeline spy records every main-axis tween's endpoint pair.
+ * `from` is read when the tween starts, which is when it reads its own start
+ * value: a drop-in moves its symbol to the entry edge in a call just before.
+ * Recording BOTH ends is the point: a drop-in that lands correctly can still
+ * have entered from the wrong edge, and only `from` shows that.
  */
-function recordingGsap(log: Tween[]): typeof defaultGsap {
-  const makeTimeline = (vars?: { onComplete?: () => void }) => {
-    const tl: Record<string, unknown> = {};
-    tl.to = (target: Record<string, number>, v: Record<string, unknown>) => {
-      const prop = 'y' in v ? 'y' : 'x' in v ? 'x' : null;
-      if (prop) {
-        log.push({ prop, from: target[prop], to: v[prop] as number });
-        target[prop] = v[prop] as number;
-      }
-      return tl;
-    };
-    tl.call = (fn: () => void) => { fn(); return tl; };
-    tl.kill = vi.fn();
-    tl.progress = vi.fn();
-    tl.eventCallback = () => tl;
-    if (vars?.onComplete) queueMicrotask(vars.onComplete);
-    return tl;
-  };
-  return {
-    ...defaultGsap,
-    timeline: makeTimeline,
-    to: (t: Record<string, number>, v: Record<string, unknown>) =>
-      (makeTimeline() as { to: (a: unknown, b: unknown) => unknown }).to(t, v),
-    delayedCall: (_d: number, fn: () => void) => { fn(); return { kill: vi.fn() }; },
-  } as unknown as typeof defaultGsap;
-}
+let tweenLog: Tween[] = [];
+const timelineTo = Timeline.prototype.to;
+
+beforeEach(() => {
+  vi.spyOn(Timeline.prototype, 'to').mockImplementation(function (
+    this: Timeline,
+    target: object,
+    vars: TweenVars,
+    position?: TimelinePosition,
+  ) {
+    const prop = 'y' in vars ? 'y' : 'x' in vars ? 'x' : null;
+    if (!prop) return timelineTo.call(this, target, vars, position);
+    const entry: Tween = { prop, from: Number.NaN, to: vars[prop] as number };
+    tweenLog.push(entry);
+    const onStart = vars.onStart;
+    return timelineTo.call(this, target, {
+      ...vars,
+      onStart: () => {
+        entry.from = (target as Record<string, number>)[prop]!;
+        onStart?.();
+      },
+    }, position);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const CELL_W = 120;
 const CELL_H = 100;
@@ -68,6 +71,7 @@ function makeSet(
   log: Tween[],
   gravity?: 'auto' | Direction,
 ) {
+  tweenLog = log;
   return createTestReelSet({
     reels: 1,
     visibleCells: 3,
@@ -75,7 +79,6 @@ function makeSet(
     symbolSize: { width: CELL_W, height: CELL_H },
     orientation,
     direction,
-    gsap: recordingGsap(log),
     tumble: {
       gravity,
       fall: { duration: 100, cellStagger: 0 },
@@ -91,10 +94,12 @@ async function refillClearing(
   cell: number,
   grid: string[],
 ): Promise<void> {
-  await set.reelSet.refill({
-    winners: [{ reel: 0, cell }],
-    grid: [{ visible: grid }],
-  });
+  await set.run(
+    set.reelSet.refill({
+      winners: [{ reel: 0, cell }],
+      grid: [{ visible: grid }],
+    }),
+  );
 }
 
 const COMBOS: Array<[Orientation, Direction, 'x' | 'y']> = [
@@ -115,6 +120,8 @@ describe('cascade gravity follows the reel axis', () => {
 
       // spin() runs CascadeFallPhase: every visible symbol leaves the board.
       const spin = h.reelSet.spin();
+      // Two frames: one builds the fall timeline, the next starts its tweens.
+      h.advance(32);
       await Promise.resolve();
 
       expect(log.length, 'fall tweens recorded').toBeGreaterThan(0);

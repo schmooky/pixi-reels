@@ -2,15 +2,13 @@
  * A skip press while a MultiWays reshape migrates a pin overlay (the
  * AdjustPhase tween).
  *
- * `AdjustPhase.onSkip` fast-forwards its timeline with `progress(1)`. gsap
- * runs the timeline's `onComplete` inside that call, and the `onComplete`
+ * `AdjustPhase.onSkip` fast-forwards its timeline with `progress(1)`. The
+ * clock runs the timeline's `onComplete` inside that call, and the `onComplete`
  * clears the phase's tween handle, so `kill()` on the next line threw a
  * TypeError out of the press and left the round half skipped.
  */
-import type { Ticker } from 'pixi.js';
 import { describe, it, expect } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
-import { driveGsapWithTicker } from '../../src/utils/gsapTicker.js';
 import type { SpeedProfile } from '../../src/config/types.js';
 import type { ColumnTarget } from '../../src/frame/ColumnTarget.js';
 
@@ -35,8 +33,7 @@ describe('AdjustPhase skip', () => {
       multiways: { minCells: 2, maxCells: 6, reelExtent: 600 },
       symbolIds: ['a', 'wild'],
     });
-    // One clock for the reels and the tweens, so the press lands mid-tween.
-    const stopGsap = driveGsapWithTicker(h.ticker as unknown as Ticker);
+    // The set's ticker drives the reels and the tweens, so the press lands mid-tween.
     const { reelSet } = h;
     try {
       reelSet.speed.addProfile(FAST.name, FAST);
@@ -70,7 +67,6 @@ describe('AdjustPhase skip', () => {
       expect(reelSet.reels.map((r) => r.visibleCells)).toEqual([3, 3, 3]);
     } finally {
       h.destroy();
-      stopGsap();
     }
   });
 });

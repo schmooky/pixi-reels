@@ -483,7 +483,7 @@ function render(sections, recipes, faq, version, demoUrls) {
   lines.push('## Quick start');
   lines.push('');
   lines.push('```bash');
-  lines.push('npm install pixi-reels pixi.js gsap');
+  lines.push('npm install pixi-reels pixi.js');
   lines.push('```');
   lines.push('');
   lines.push('```ts');
@@ -590,7 +590,7 @@ function renderIndex(sections, faq, version) {
   lines.push('');
   lines.push(`> pixi-reels ${version} is a slot machine reel engine for PixiJS v8: a fluent builder, typed events, spin phases, speed modes, cascades, Hold & Win, big symbols and win spotlights. It ships reel-only primitives; win math, paytables, RNG and audio stay in the game.`);
   lines.push('');
-  lines.push('Install with `npm install pixi-reels pixi.js gsap`. Every mechanic page opens on live demos whose source is the recipe module shown beside them, runnable as-is in the Studio.');
+  lines.push('Install with `npm install pixi-reels pixi.js`. Every mechanic page opens on live demos whose source is the recipe module shown beside them, runnable as-is in the Studio.');
   lines.push('Every page under /mechanics/, /learn/, /reference/ and /faq/ is also served as markdown: replace the trailing slash with `.md`.');
   lines.push('');
   lines.push(`- Site: ${SITE_URL}`);

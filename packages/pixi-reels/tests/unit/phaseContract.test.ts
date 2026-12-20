@@ -149,8 +149,8 @@ describe('a stop phase written on ReelPhase', () => {
     const spin = reelSet.spin();
     reelSet.setResult(RESULT);
     // Into the stop phase and far enough into the bounce that every reel has
-    // visibly left its resting position. GSAP runs on the real clock here, so
-    // wait for the movement rather than counting frames.
+    // visibly left its resting position. The clock's waits run on the real
+    // clock here, so wait for the movement rather than counting frames.
     const moved = new Set<number>();
     for (let i = 0; i < 2000 && moved.size < 3; i++) {
       ticker.tick(16);

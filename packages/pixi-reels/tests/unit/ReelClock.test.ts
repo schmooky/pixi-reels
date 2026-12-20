@@ -1,10 +1,9 @@
 /**
  * ReelClock: one time source for a reel set. Waits, tweens made on the
- * clock's gsap and the ticker delta all stop on pause() and follow the time
- * scale.
+ * clock's tweener and the ticker delta all stop on pause() and follow the
+ * time scale.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { gsap } from 'gsap';
 import { ReelClock } from '../../src/utils/ReelClock.js';
 
 describe('ReelClock waits', () => {
@@ -12,7 +11,7 @@ describe('ReelClock waits', () => {
   afterEach(() => vi.useRealTimers());
 
   it('resolves after the given clock time', async () => {
-    const clock = new ReelClock(gsap);
+    const clock = new ReelClock();
     let done = false;
     void clock.wait(100).then(() => (done = true));
     await vi.advanceTimersByTimeAsync(99);
@@ -22,7 +21,7 @@ describe('ReelClock waits', () => {
   });
 
   it('holds a wait while paused and runs the rest on resume', async () => {
-    const clock = new ReelClock(gsap);
+    const clock = new ReelClock();
     let done = false;
     void clock.wait(100).then(() => (done = true));
     await vi.advanceTimersByTimeAsync(60);
@@ -37,7 +36,7 @@ describe('ReelClock waits', () => {
   });
 
   it('runs a wait faster at a higher time scale, including one already running', async () => {
-    const clock = new ReelClock(gsap);
+    const clock = new ReelClock();
     let done = false;
     void clock.wait(100).then(() => (done = true));
     await vi.advanceTimersByTimeAsync(50);
@@ -50,7 +49,7 @@ describe('ReelClock waits', () => {
   });
 
   it('resolves early on abort and on destroy', async () => {
-    const clock = new ReelClock(gsap);
+    const clock = new ReelClock();
     const controller = new AbortController();
     let aborted = false;
     let destroyed = false;
@@ -65,33 +64,32 @@ describe('ReelClock waits', () => {
 });
 
 describe('ReelClock tweens and state', () => {
-  it('adopts tweens made on its gsap: scale and pause follow the clock', () => {
-    const clock = new ReelClock(gsap);
-    const tween = clock.gsap.to({ x: 0 }, { x: 1, duration: 10 });
-    const own = clock.gsap.to({ x: 0 }, { x: 1, duration: 10 });
+  it('runs its tweens on clock time: scale and pause apply, a tween paused by the game stays paused', () => {
+    const clock = new ReelClock();
+    const a = { x: 0 };
+    const b = { x: 0 };
+    const own = clock.tweens.to(b, { x: 1, duration: 1, ease: 'none' });
+    clock.tweens.to(a, { x: 1, duration: 1, ease: 'none' });
     try {
       clock.timeScale = 0.5;
-      expect(tween.timeScale()).toBe(0.5);
-      // A tween made after the change starts at the clock's scale.
-      const late = clock.gsap.to({ x: 0 }, { x: 1, duration: 10 });
-      expect(late.timeScale()).toBe(0.5);
-      late.kill();
-
+      clock.advance(400);
+      expect(a.x).toBeCloseTo(0.2);
       own.pause(); // the game paused this one itself
       clock.pause();
-      expect(tween.paused()).toBe(true);
+      clock.advance(400);
+      expect(a.x).toBeCloseTo(0.2);
       clock.resume();
-      expect(tween.paused()).toBe(false);
+      clock.advance(400);
+      expect(a.x).toBeCloseTo(0.4);
       expect(own.paused()).toBe(true);
+      expect(b.x).toBeCloseTo(0.2);
     } finally {
-      tween.kill();
-      own.kill();
       clock.destroy();
     }
   });
 
   it('scales and stops the ticker delta', () => {
-    const clock = new ReelClock(gsap);
+    const clock = new ReelClock();
     expect(clock.delta(16)).toBe(16);
     clock.timeScale = 0.25;
     expect(clock.delta(16)).toBe(4);
@@ -100,7 +98,7 @@ describe('ReelClock tweens and state', () => {
   });
 
   it('notifies on every change and refuses a time scale that is not above zero', () => {
-    const clock = new ReelClock(gsap);
+    const clock = new ReelClock();
     const states: string[] = [];
     clock.subscribe((s) => states.push(`${s.paused}:${s.timeScale}`));
     expect(clock.pause()).toBe(true);

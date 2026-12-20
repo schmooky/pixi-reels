@@ -1,8 +1,7 @@
-import type { gsap } from 'gsap';
-import type { Gsap } from './gsap.js';
+import type { Ticker } from 'pixi.js';
 import type { Disposable } from './Disposable.js';
-
-type Animation = gsap.core.Animation;
+import { TickerRef } from './TickerRef.js';
+import { Timeline, Tween, type Animation, type AnimationOwner, type TimelineVars, type Tweener, type TweenVars } from './tween.js';
 
 /** A clock's state, as {@link ReelClock.subscribe} listeners and symbols read it. */
 export interface ClockState {
@@ -19,22 +18,19 @@ interface Wait {
   finish: () => void;
 }
 
-/** gsap namespace methods that create a top-level animation the clock adopts. */
-const CREATORS = ['to', 'from', 'fromTo', 'timeline', 'delayedCall'] as const;
-
 /**
  * One time source for a reel set: pause, resume and time scale apply to
  * everything the set animates.
  *
  * A reel set runs on three kinds of time: the ticker's frame delta (strip
- * motion, phase timing), gsap tweens (bounces, nudges, cascades, symbol
+ * motion, phase timing), tweens (bounces, nudges, cascades, symbol
  * animations) and plain waits (stop stagger, tumble holds, win presentation
  * pauses). The clock owns all three:
  *
  *   - the ticker delta goes through {@link delta},
- *   - every tween made with {@link gsap} (the set's own gsap, which is what
- *     `reel.gsap`, a phase's `ctx.gsap` and a symbol's `this.gsap` are) is
- *     adopted, and a tween made elsewhere can be handed to {@link adopt},
+ *   - every tween made with {@link tweens} (which is what `reel.tweens`, a
+ *     phase's `ctx.tweens` and a symbol's `this.tweens` are) runs on the
+ *     clock, advanced by the set's ticker,
  *   - waits go through {@link wait}.
  *
  * Time stops when the clock is paused and runs `timeScale` times as fast
@@ -49,22 +45,39 @@ const CREATORS = ['to', 'from', 'fromTo', 'timeline', 'delayedCall'] as const;
  * reelSet.timeScale = 0.25; // slow motion, for a review of the feel
  * ```
  */
-export class ReelClock implements Disposable {
-  /** The set's gsap: the instance it was built with, with every new tween adopted by this clock. */
-  readonly gsap: Gsap;
+export class ReelClock implements Disposable, AnimationOwner {
+  /** Makes tweens, timelines and delayed calls that run on this clock. */
+  readonly tweens: Tweener;
 
   private _scale = 1;
   private _paused = false;
   private _destroyed = false;
   private readonly _anims = new Set<Animation>();
-  /** Animations this clock paused, so `resume()` leaves alone any a game paused itself. */
-  private readonly _pausedByClock = new Set<Animation>();
   private readonly _waits = new Set<Wait>();
   private readonly _listeners = new Set<(state: ClockState) => void>();
-  private _adoptedSinceSweep = 0;
+  private readonly _frameListeners = new Set<() => void>();
+  private readonly _tickerRef: TickerRef | null;
 
-  constructor(base: Gsap) {
-    this.gsap = clockedGsap(base, this);
+  /**
+   * @param ticker - Advances the clock's tweens every frame (a reel set
+   *   passes its own). Without one, call {@link advance} yourself.
+   */
+  constructor(ticker?: Ticker) {
+    this.tweens = {
+      to: (target: object, vars: TweenVars) => this._own(new Tween(target, vars)),
+      fromTo: (target: object, from: Record<string, unknown>, to: TweenVars) => this._own(new Tween(target, to, from)),
+      timeline: (vars?: TimelineVars) => this._own(new Timeline(vars)),
+      delayedCall: <A extends unknown[]>(seconds: number, callback: (...args: A) => void, params?: A) => {
+        const args = (params ?? []) as A;
+        return this._own(new Tween(null, { duration: 0, delay: seconds, onComplete: () => callback(...args) }));
+      },
+      killTweensOf: (target: object | readonly object[]) => {
+        const targets = Array.isArray(target) ? target : [target];
+        for (const t of targets) for (const anim of [...this._anims]) anim._killTweensOf(t);
+      },
+    };
+    this._tickerRef = ticker ? new TickerRef(ticker) : null;
+    this._tickerRef?.add((t) => this.advance(t.deltaMS));
   }
 
   get paused(): boolean {
@@ -98,9 +111,6 @@ export class ReelClock implements Disposable {
       throw new RangeError(`ReelClock.timeScale must be a finite number above 0 (use pause() to stop time), got ${String(value)}.`);
     }
     if (value === this._scale || this._destroyed) return;
-    const ratio = value / this._scale;
-    this._sweep();
-    for (const anim of this._anims) anim.timeScale(anim.timeScale() * ratio);
     if (!this._paused) for (const w of this._waits) this._suspend(w);
     this._scale = value;
     if (!this._paused) for (const w of this._waits) this._arm(w);
@@ -111,13 +121,6 @@ export class ReelClock implements Disposable {
   pause(): boolean {
     if (this._paused || this._destroyed) return false;
     this._paused = true;
-    this._sweep();
-    for (const anim of this._anims) {
-      if (!anim.paused()) {
-        anim.pause();
-        this._pausedByClock.add(anim);
-      }
-    }
     for (const w of this._waits) this._suspend(w);
     this._notify();
     return true;
@@ -127,10 +130,6 @@ export class ReelClock implements Disposable {
   resume(): boolean {
     if (!this._paused || this._destroyed) return false;
     this._paused = false;
-    for (const anim of this._pausedByClock) {
-      if (isAlive(anim)) anim.resume();
-    }
-    this._pausedByClock.clear();
     for (const w of this._waits) this._arm(w);
     this._notify();
     return true;
@@ -169,21 +168,32 @@ export class ReelClock implements Disposable {
   }
 
   /**
-   * Put a gsap animation on this clock: it takes the clock's time scale now,
-   * follows later changes, and pauses with it. Tweens made through
-   * {@link gsap} are adopted already; this is for one made with another gsap
-   * reference. Returns the animation.
+   * Move every tween on this clock forward by `ms` of ticker time, scaled by
+   * {@link timeScale}; nothing moves while paused. A clock built with a
+   * ticker (every reel set's is) calls this each frame itself: call it only
+   * on a clock you built without one, or tweens run twice as fast.
    */
-  adopt<T>(animation: T): T {
-    if (this._destroyed || !isAnimation(animation)) return animation;
-    if (this._scale !== 1) animation.timeScale(animation.timeScale() * this._scale);
-    if (this._paused && !animation.paused()) {
-      animation.pause();
-      this._pausedByClock.add(animation);
-    }
-    this._anims.add(animation);
-    if (++this._adoptedSinceSweep >= 64) this._sweep();
-    return animation;
+  advance(ms: number): void {
+    if (this._paused || this._destroyed || !(ms > 0)) return;
+    const seconds = (ms * this._scale) / 1000;
+    for (const anim of [...this._anims]) anim._advance(seconds);
+    for (const listener of [...this._frameListeners]) listener();
+  }
+
+  /**
+   * @internal Run `listener` after the clock's tweens move, every frame time
+   * moves. Returns the function that removes it.
+   */
+  _onFrame(listener: () => void): () => void {
+    this._frameListeners.add(listener);
+    return () => {
+      this._frameListeners.delete(listener);
+    };
+  }
+
+  /** How many tweens, timelines and delayed calls are running on this clock. */
+  get activeAnimations(): number {
+    return this._anims.size;
   }
 
   /** Hear every pause, resume and time-scale change. Returns the function that unsubscribes. */
@@ -194,14 +204,34 @@ export class ReelClock implements Disposable {
     };
   }
 
-  /** Resolves every pending wait and lets go of every animation; nothing is paused or resumed. */
+  /**
+   * Resolves every pending wait, kills every tween still on the clock (no
+   * callback fires) and stops listening to the ticker.
+   */
   destroy(): void {
     if (this._destroyed) return;
     this._destroyed = true;
+    this._tickerRef?.destroy();
     for (const w of [...this._waits]) w.finish();
+    for (const anim of [...this._anims]) anim.kill();
     this._anims.clear();
-    this._pausedByClock.clear();
     this._listeners.clear();
+    this._frameListeners.clear();
+  }
+
+  /** @internal An animation on this clock completed or was killed. */
+  _remove(animation: Animation): void {
+    this._anims.delete(animation);
+  }
+
+  private _own<T extends Animation>(animation: T): T {
+    if (this._destroyed) {
+      // A tween made on a destroyed clock would never move; say so instead of stalling.
+      throw new Error('ReelClock: cannot make a tween on a destroyed clock (its reel set was destroyed).');
+    }
+    animation._owner = this;
+    this._anims.add(animation);
+    return animation;
   }
 
   private _arm(wait: Wait): void {
@@ -217,55 +247,8 @@ export class ReelClock implements Disposable {
     wait.remaining = Math.max(0, wait.remaining - (Date.now() - wait.startedAt) * this._scale);
   }
 
-  /** Forget animations that finished or were killed. */
-  private _sweep(): void {
-    this._adoptedSinceSweep = 0;
-    for (const anim of this._anims) {
-      if (isAlive(anim)) continue;
-      this._anims.delete(anim);
-      this._pausedByClock.delete(anim);
-    }
-  }
-
   private _notify(): void {
     const state = this.state;
     for (const listener of [...this._listeners]) listener(state);
   }
-}
-
-function isAnimation(value: unknown): value is Animation {
-  const a = value as Partial<Animation> | null;
-  return (
-    !!a &&
-    typeof a.timeScale === 'function' &&
-    typeof a.pause === 'function' &&
-    typeof a.paused === 'function' &&
-    typeof a.resume === 'function' &&
-    typeof a.totalProgress === 'function'
-  );
-}
-
-/** Still on a timeline and not finished. gsap unparents an animation when it completes or is killed. */
-function isAlive(anim: Animation): boolean {
-  return !!anim.parent && anim.totalProgress() < 1;
-}
-
-/**
- * The set's gsap: everything delegates to `base`, and the namespace methods
- * that create a top-level animation hand it to the clock on the way out.
- * Children added to a timeline ride on their parent, so only the top level
- * needs adopting.
- */
-function clockedGsap(base: Gsap, clock: ReelClock): Gsap {
-  const clocked = Object.create(base) as Gsap;
-  for (const name of CREATORS) {
-    const create = base[name] as unknown;
-    if (typeof create !== 'function') continue;
-    Object.defineProperty(clocked, name, {
-      value: (...args: unknown[]) => clock.adopt((create as (...a: unknown[]) => unknown).apply(base, args)),
-      writable: true,
-      configurable: true,
-    });
-  }
-  return clocked;
 }

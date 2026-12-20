@@ -3,6 +3,13 @@ import type { Ticker } from 'pixi.js';
 type TickerCallback = (ticker: Ticker) => void;
 
 /**
+ * The real `setTimeout`, captured at load: `runUntil` yields a macrotask per
+ * frame so engine timers and promise chains run, and a test that installs
+ * fake timers afterwards must not freeze that yield.
+ */
+const realSetTimeout = globalThis.setTimeout;
+
+/**
  * Minimal drop-in replacement for `PIXI.Ticker` for tests.
  *
  * Exposes the exact surface `pixi-reels` uses internally (`add`, `remove`,
@@ -87,6 +94,44 @@ export class FakeTicker {
       this.tick(step);
       remaining -= step;
     }
+  }
+
+  /**
+   * Tick frame after frame until `promise` settles, and return what it
+   * settled with. Engine tweens move only when the set's ticker ticks, so
+   * this is how a headless test awaits a nudge, a pin flight or a cascade.
+   * Between frames it yields a macrotask, so promise chains and the clock's
+   * timers run too. Throws once `maxMs` of ticker time passes unsettled.
+   */
+  async runUntil<T>(promise: Promise<T>, options: { stepMs?: number; maxMs?: number } = {}): Promise<T> {
+    const stepMs = options.stepMs ?? 16;
+    const maxMs = options.maxMs ?? 120_000;
+    let settled = false;
+    const watched = promise.then(
+      (value) => {
+        settled = true;
+        return value;
+      },
+      (error: unknown) => {
+        settled = true;
+        throw error;
+      },
+    );
+    // Handled here so a rejection is not reported as unhandled while frames
+    // are still ticking; the caller still sees it from the returned promise.
+    watched.catch(() => {});
+    // Let a promise that is already settled say so before the first frame.
+    await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+    let elapsed = 0;
+    while (!settled) {
+      if (elapsed >= maxMs) {
+        throw new Error(`FakeTicker.runUntil: the promise had not settled after ${maxMs} ms of ticks.`);
+      }
+      this.tick(stepMs);
+      elapsed += stepMs;
+      await new Promise<void>((resolve) => realSetTimeout(resolve, 0));
+    }
+    return watched;
   }
 
   get listenerCount(): number {

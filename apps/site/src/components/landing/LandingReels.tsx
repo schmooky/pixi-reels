@@ -95,9 +95,10 @@ const VARIANTS: Record<LandingVariant, VariantConfig> = {
 // canvases on the page (see RecipeRunner.tsx for the full story).
 const DESTROY_RENDERER = { removeView: true } as const;
 
-// One gsap driver for the whole page. Several canvases mount at once; exactly
-// one of them drives `gsap.updateRoot` off its ticker, and a survivor takes
-// over when that one unmounts.
+// One gsap driver for the whole page, for the kit stickers' own gsap tweens
+// (the engine's tweens run on each set's ticker and need none). Several
+// canvases mount at once; exactly one of them drives `gsap.updateRoot` off its
+// ticker, and a survivor takes over when that one unmounts.
 const liveApps = new Set<Application>();
 let driverApp: Application | null = null;
 let driverFn: ((t: Ticker) => void) | null = null;
@@ -169,7 +170,6 @@ async function mount(host: HTMLDivElement, cfg: VariantConfig): Promise<Mounted>
       }
     })
     .speed('normal', cfg.speed)
-    .gsap(gsap)
     .ticker(app.ticker);
   if (cfg.tumble) {
     builder.tumble({

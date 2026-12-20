@@ -24,7 +24,7 @@ const CORE_INDEX = `${SRC}/core/index.ts`;
  * list only ever grows after someone has already shipped the regression.
  *
  * A type counts as "ours" when it is declared under `src/`. Anything from
- * pixi.js, gsap or the TS lib is a dependency's job to export, not ours.
+ * pixi.js or the TS lib is a dependency's job to export, not ours.
  */
 
 /**
@@ -153,7 +153,7 @@ describe('public type surface', () => {
         // A type parameter is named by the declaration itself, not imported.
         if (referenced.flags & ts.SymbolFlags.TypeParameter) continue;
         const decls = referenced.declarations ?? [];
-        if (decls.length === 0 || !decls.some(ours)) continue; // pixi.js, gsap, lib.*
+        if (decls.length === 0 || !decls.some(ours)) continue; // pixi.js, lib.*
         if (exportedSymbols.has(referenced)) continue;
         if (referenced.flags & TYPE_LIKE && exportedTypes.has(checker.getDeclaredTypeOfSymbol(referenced)))
           continue;

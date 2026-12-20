@@ -1,6 +1,7 @@
 import { Sprite } from 'pixi.js';
 import type { ReelLandingContext } from '../config/types.js';
-import type { gsap } from 'gsap';
+import type { Tween } from '../utils/tween.js';
+import type { ReelClock } from '../utils/ReelClock.js';
 
 import { ReelSymbol } from '../symbols/ReelSymbol.js';
 import type { MotionBlurOptions, SpinTextureCache } from './SpinTextureCache.js';
@@ -86,7 +87,7 @@ export class StaticSpinSymbol extends ReelSymbol {
   private _anticipating = false;
   private _cellW = 0;
   private _cellH = 0;
-  private _rampTween: gsap.core.Tween | null = null;
+  private _rampTween: Tween | null = null;
 
   constructor(options: StaticSpinSymbolOptions) {
     super();
@@ -104,6 +105,16 @@ export class StaticSpinSymbol extends ReelSymbol {
     this._blurSprite.anchor.set(0.5, 0.5);
     this._blurSprite.visible = false;
     this.view.addChild(this._staticSprite, this._blurSprite);
+  }
+
+  /**
+   * @internal Bind the wrapper and the symbol it wraps to the set's clock:
+   * the inner symbol's own tweens (its `playDestroy`, its win pulse) run on
+   * that clock, and it hears pause and time-scale changes too.
+   */
+  override bindClock(clock: ReelClock): void {
+    super.bindClock(clock);
+    this._inner.bindClock(clock);
   }
 
   /** The wrapped live symbol. for type-specific access (`inner as SpineReelSymbol`). */
@@ -171,7 +182,7 @@ export class StaticSpinSymbol extends ReelSymbol {
       this._blurSprite.visible = false;
       return;
     }
-    this._rampTween = this.gsap.to(this._blurSprite, {
+    this._rampTween = this.tweens.to(this._blurSprite, {
       alpha: 0,
       duration: this._rampMs / 1000,
       ease: 'power1.out',
@@ -304,7 +315,7 @@ export class StaticSpinSymbol extends ReelSymbol {
     this._staticSprite.alpha = 1;
     this._blurSprite.visible = true;
     this._blurSprite.alpha = 0;
-    this._rampTween = this.gsap.to(this._blurSprite, {
+    this._rampTween = this.tweens.to(this._blurSprite, {
       alpha: 1,
       duration: this._rampMs / 1000,
       ease: 'power1.in',

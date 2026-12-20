@@ -17,7 +17,6 @@ import { gsap } from 'gsap';
 import {
   ReelSetBuilder,
   SpeedPresets,
-  driveGsapWithTicker,
   enableDebug,
   type Direction,
   type Orientation,
@@ -43,7 +42,10 @@ async function main(): Promise<void> {
   const app = new Application();
   await app.init({ background: 0x12121f, resizeTo: window, antialias: true });
   document.body.appendChild(app.canvas);
-  driveGsapWithTicker(app.ticker, gsap);
+  // The engine's tweens run on each set's ticker; this drives the kit symbols'
+  // own gsap tweens off the same ticker.
+  gsap.ticker.remove(gsap.updateRoot);
+  app.ticker.add((t) => gsap.updateRoot(t.lastTime / 1000));
 
   const { textures, blurTextures } = await loadPrototypeSymbols();
   // A handful of frames is plenty; the atlas ships 84 and this demo is about

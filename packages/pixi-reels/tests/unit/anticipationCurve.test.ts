@@ -7,9 +7,9 @@
  * `power2.out` on a speed value is a step in acceleration, the tease is 65%
  * dead hold, and there was no way to ask a reel to speed UP.
  *
- * Timing notes match `anticipationStagger.test.ts`: GSAP self-ticks in node,
- * so phases complete on their own; the FakeTicker is pumped in real time so
- * `reel.update` runs.
+ * Timing notes match `anticipationStagger.test.ts`: the FakeTicker is pumped
+ * in real time, so `reel.update` and the phases' tweens run while the
+ * clock's waits pass.
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';

@@ -14,8 +14,7 @@
  * sits at viewport-local 0,0). The Y must include the reel's container
  * offset so the at-rest cell position is correct in viewport coords.
  */
-import { describe, it, expect } from 'vitest';
-import { gsap as defaultGsap } from 'gsap';
+import { describe, it, expect, vi } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
 
 const SYMBOLS = ['a', 'wild', 'b'];
@@ -152,23 +151,24 @@ describe('unmask on a jagged / pyramid layout (non-zero reel mainOffset)', () =>
     // reel offset unless the sync runs on each tick. Before the fix the wild
     // jumped a full cell out of its column for the whole tween and snapped
     // back at the end.
-    let onUpdate: (() => void) | null = null;
-    const pausedGsap = {
-      ...defaultGsap,
-      to: (target: { p: number }, vars: { onUpdate?: () => void }) => {
-        target.p = 0.4;
-        onUpdate = vars.onUpdate ?? null;
-        vars.onUpdate?.();
-        return { kill: () => {}, progress: () => {} } as unknown as gsap.core.Tween;
-      },
-    } as unknown as typeof defaultGsap;
-
     const h = createTestReelSet({
       reels: 5,
       visibleCells: [3, 4, 5, 4, 3],
       symbolIds: SYMBOLS,
       symbolData: { wild: { unmask: true } },
-      gsap: pausedGsap,
+    });
+    // Hold the nudge tween paused at 40%: the one tween that moves a `{ p }`
+    // progress holder. Every other tween runs on the clock untouched.
+    let nudgeTweenRan = false;
+    const tweens = h.reelSet.clock.tweens;
+    const to = tweens.to;
+    vi.spyOn(tweens, 'to').mockImplementation((target, vars) => {
+      const tween = to(target, vars);
+      if ('p' in target && 'p' in vars) {
+        nudgeTweenRan = true;
+        tween.pause().progress(0.4);
+      }
+      return tween;
     });
     try {
       await h.spinAndLand([ { visible: ['wild', 'a', 'a'] }, { visible: ['a', 'a', 'a', 'a'] }, { visible: ['a', 'a', 'a', 'a', 'a'] }, { visible: ['a', 'a', 'a', 'a'] }, { visible: ['a', 'a', 'a'] } ]);
@@ -179,10 +179,10 @@ describe('unmask on a jagged / pyramid layout (non-zero reel mainOffset)', () =>
       const wildView = reel.getSymbolAt(0).view;
       expect(wildView.parent).toBe(h.reelSet.viewport.unmaskedContainer);
 
-      // Never settles (the shim leaves the tween paused); `destroy()` rejects
-      // it, so swallow that rather than leaking an unhandled rejection.
+      // Never settles (the tween stays paused); `destroy()` rejects it, so
+      // swallow that rather than leaking an unhandled rejection.
       h.reelSet.nudge(0, { distance: 1, direction: 'forward', incoming: ['b'] }).catch(() => {});
-      expect(onUpdate, 'the nudge tween ran').not.toBeNull();
+      expect(nudgeTweenRan, 'the nudge tween ran').toBe(true);
 
       // Mid-tween the lifted view must sit one partial cell below its at-rest
       // position, still carrying the reel offset - never at bare reel-local.
@@ -221,10 +221,10 @@ describe('unmask on a jagged / pyramid layout (non-zero reel mainOffset)', () =>
  * coordinate, so it does not inherit that container motion and used to hang
  * still for the whole ~600 ms overshoot.
  *
- * Same clock trick as `reverseNaturalStop.test.ts`: GSAP is NOT wired to the
- * FakeTicker here, so the strip advances on ticker pumps while the bounce
- * advances on real wall time. Pumping both together runs a real bounce, which
- * is the only way to reach this code -- `spinAndLand`/`slamStop()` skip it.
+ * The strip and the bounce both advance on ticker pumps; the clock's waits
+ * between them run on real timers, so each pump also yields a little wall
+ * time. Pumping both together runs a real bounce, which is the only way to
+ * reach this code -- `spinAndLand`/`slamStop()` skip it.
  */
 describe('unmask through the stop bounce', () => {
   it('a lifted unmask view tracks the reel for every frame of the bounce', async () => {
@@ -309,6 +309,8 @@ function makeTumbleHarness(initialFrame: string[][]) {
     .build();
   return {
     reelSet,
+    /** Tick until `p` settles: the fall and drop-in timelines render on the ticker. */
+    run: <T>(p: Promise<T>) => ticker.runUntil(p),
     destroy: () => { reelSet.destroy(); ticker.destroy(); },
   };
 }
@@ -335,15 +337,15 @@ describe('unmask through the cascade refill path', () => {
         dropInParentWasMasked = sym.view.parent === reel.container;
       });
 
-      await h.reelSet.destroySymbols(winners);
-      await h.reelSet.refill({
+      await h.run(h.reelSet.destroySymbols(winners));
+      await h.run(h.reelSet.refill({
         winners,
         grid: [
           { visible: ['a', 'a', 'a'] },
           { visible: ['wild', 'a', 'a'] }, // new arrival at the top
           { visible: ['a', 'a', 'a'] },
         ],
-      });
+      }));
 
       // During the drop-in the wild was inside the masked container.
       expect(dropInParentWasMasked).toBe(true);
@@ -369,15 +371,15 @@ describe('unmask through the cascade refill path', () => {
     try {
       // wild sits lifted at cell 0 (initialFrame is an at-rest landing).
       const winners = [{ reel: 1, cell: 2 }];
-      await h.reelSet.destroySymbols(winners);
-      await h.reelSet.refill({
+      await h.run(h.reelSet.destroySymbols(winners));
+      await h.run(h.reelSet.refill({
         winners,
         grid: [
           { visible: ['a', 'a', 'a'] },
           { visible: ['b', 'wild', 'a'] }, // survivor slides 0 -> 1
           { visible: ['a', 'a', 'a'] },
         ],
-      });
+      }));
 
       const reel = h.reelSet.reels[1];
       expect(reel.getVisibleSymbols()[1]).toBe('wild');
@@ -482,7 +484,7 @@ describe('unmask never lifts a buffer cell', () => {
       // Nudge backward by one: the lifted wild rotates from visible cell 0
       // into the buffer above. Nothing replaces it, so only the settle can
       // put it back under the mask.
-      await h.reelSet.nudge(0, { distance: 1, direction: 'reverse', incoming: ['b'] });
+      await h.run(h.reelSet.nudge(0, { distance: 1, direction: 'reverse', incoming: ['b'] }));
 
       expect(reel.symbols[1].symbolId).toBe('wild');
       expect(reel.symbols[1].view.parent).toBe(reel.container);

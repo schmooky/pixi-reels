@@ -249,9 +249,6 @@ importers:
       fast-check:
         specifier: ^4.11.0
         version: 4.11.0
-      gsap:
-        specifier: ^3.15.1
-        version: 3.15.1
       pixi-marrow:
         specifier: ^0.3.1
         version: 0.3.1(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
@@ -8893,7 +8890,7 @@ snapshots:
 
   minimatch@10.2.3:
     dependencies:
-      brace-expansion: 5.0.9
+      brace-expansion: 5.1.4
     optional: true
 
   minimatch@10.2.6:

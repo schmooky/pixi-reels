@@ -10,12 +10,10 @@
  * throw must not escape the tick either. StopPhase's `land` step, which calls
  * every landed symbol's `onReelLanded()`, starts that way, after `spinOut`.
  */
-import type { Ticker } from 'pixi.js';
 import { describe, it, expect } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
 import { StopPhase } from '../../src/spin/phases/StopPhase.js';
 import { step, insertAfter, insertBefore } from '../../src/spin/phases/steps.js';
-import { driveGsapWithTicker } from '../../src/utils/gsapTicker.js';
 import { onNotice, type Notice } from '../../src/utils/notify.js';
 import type { SpeedProfile } from '../../src/config/types.js';
 
@@ -48,7 +46,6 @@ describe('a throwing step', () => {
         })),
       }),
     });
-    const stopGsap = driveGsapWithTicker(h.ticker as unknown as Ticker);
     const notices: Notice[] = [];
     const offNotice = onNotice((n) => notices.push(n));
     const { reelSet } = h;
@@ -71,7 +68,6 @@ describe('a throwing step', () => {
     } finally {
       offNotice();
       h.destroy();
-      stopGsap();
     }
   });
 });

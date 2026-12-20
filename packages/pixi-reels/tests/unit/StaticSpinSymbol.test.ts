@@ -227,7 +227,7 @@ describe('StaticSpinSymbol', () => {
       /** What the cell draws: the wrapper's alpha times the live art's. */
       const shown = () => symbol.view.alpha * symbol.inner.view.alpha;
 
-      await reelSet.destroySymbols([{ reel: 0, cell: 0 }]);
+      await ticker.runUntil(reelSet.destroySymbols([{ reel: 0, cell: 0 }]));
       expect(shown()).toBe(0);
 
       // The same id takes the reel's fast path: the instance is reused

@@ -12,61 +12,53 @@
  * the gravity-axis recorder drops it, and an ordering bug is invisible
  * without it.
  */
-import { describe, expect, it, vi } from 'vitest';
-import { gsap as defaultGsap } from 'gsap';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
+import { Timeline, type TimelinePosition, type TweenVars } from '../../src/utils/tween.js';
 import { resolveCellOrder } from '../../src/cascade/TumbleConfig.js';
 import type { Direction } from '../../src/core/ReelAxis.js';
 
 const CELL = 100;
 const STAGGER = 60;
-/** One stagger step in seconds. what the phases hand gsap as a position. */
+/** One stagger step in seconds. what the phases hand a timeline as a position. */
 const STEP = STAGGER / 1000;
 
 /**
- * gsap stand-in that records each tween's position on the timeline. Tweens
- * are registered in cell order (0..n-1), so the recorded array indexes by
- * cell and the VALUES say who goes first.
+ * Where the timeline spy records each tween's position. Tweens are registered
+ * in cell order (0..n-1), so the recorded array indexes by cell and the
+ * VALUES say who goes first. The tweens themselves run on the clock as usual.
  */
-function offsetRecordingGsap(offsets: number[]): typeof defaultGsap {
-  const makeTimeline = (vars?: { onComplete?: () => void }) => {
-    const tl: Record<string, unknown> = {};
-    tl.to = (target: Record<string, number>, v: Record<string, unknown>, position?: number) => {
-      const prop = 'y' in v ? 'y' : 'x' in v ? 'x' : null;
-      if (prop) {
-        offsets.push(position ?? 0);
-        target[prop] = v[prop] as number;
-      }
-      return tl;
-    };
-    tl.call = (fn: () => void) => { fn(); return tl; };
-    tl.kill = vi.fn();
-    tl.progress = vi.fn();
-    tl.eventCallback = () => tl;
-    if (vars?.onComplete) queueMicrotask(vars.onComplete);
-    return tl;
-  };
-  return {
-    ...defaultGsap,
-    timeline: makeTimeline,
-    to: (t: Record<string, number>, v: Record<string, unknown>) =>
-      (makeTimeline() as { to: (a: unknown, b: unknown) => unknown }).to(t, v),
-    delayedCall: (_d: number, fn: () => void) => { fn(); return { kill: vi.fn() }; },
-  } as unknown as typeof defaultGsap;
-}
+let offsetSink: number[] = [];
+const timelineTo = Timeline.prototype.to;
+
+beforeEach(() => {
+  vi.spyOn(Timeline.prototype, 'to').mockImplementation(function (
+    this: Timeline,
+    target: object,
+    vars: TweenVars,
+    position?: TimelinePosition,
+  ) {
+    if ('y' in vars || 'x' in vars) offsetSink.push((position as number | undefined) ?? 0);
+    return timelineTo.call(this, target, vars, position);
+  });
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function makeSet(
   direction: Direction,
   offsets: number[],
   opts: { gravity?: 'auto' | Direction; cellOrder?: 'auto' | 'endFirst' | 'startFirst' } = {},
 ) {
+  offsetSink = offsets;
   return createTestReelSet({
     reels: 1,
     visibleCells: 3,
     symbolIds: ['a', 'b'],
     symbolSize: { width: CELL, height: CELL },
     direction,
-    gsap: offsetRecordingGsap(offsets),
     tumble: {
       gravity: opts.gravity,
       fall: { duration: 100, cellStagger: STAGGER, cellOrder: opts.cellOrder },
@@ -86,6 +78,8 @@ async function fallOffsets(
   offsets.length = 0;
 
   const spin = h.reelSet.spin();
+  // One frame: the fall timeline is built when its start delay runs out.
+  h.advance(16);
   await Promise.resolve();
   const recorded = [...offsets];
 
@@ -108,10 +102,12 @@ async function dropOffsets(
   const h = makeSet(direction, offsets, opts);
   offsets.length = 0;
 
-  await h.reelSet.refill({
-    winners: [{ reel: 0, cell: 0 }, { reel: 0, cell: 1 }, { reel: 0, cell: 2 }],
-    grid: [{ visible: ['b', 'b', 'b'] }],
-  });
+  await h.run(
+    h.reelSet.refill({
+      winners: [{ reel: 0, cell: 0 }, { reel: 0, cell: 1 }, { reel: 0, cell: 2 }],
+      grid: [{ visible: ['b', 'b', 'b'] }],
+    }),
+  );
   const recorded = [...offsets];
   h.destroy();
   return recorded;

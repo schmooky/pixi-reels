@@ -13,7 +13,7 @@ import { sortByValueDesc } from './Win.js';
  *     `playAnimation(name)` method (e.g. SpineSymbol), it's invoked; else
  *     it falls back to `playWin()`.
  *   - `(symbol, cell, win) => Promise<void>`. drive the animation
- *     yourself. Good for GSAP bounces, line-specific pulses, etc.
+ *     yourself. Good for tweened bounces, line-specific pulses, etc.
  */
 export type WinSymbolAnim =
   | 'win'

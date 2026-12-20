@@ -26,11 +26,10 @@ import type { ReelSet, ReelSetEvents, SpeedProfile } from '../../src/index.js';
  *      and stays un-aborted on natural completion. letting listener-side
  *      squish / bounce tweens hang off it via `signal.addEventListener`.
  *
- * Note on GSAP in tests: `tl.call(...)` callbacks at offset 0 don't fire
- * synchronously inside `tl` construction; GSAP renders on its own ticker.
- * The `await new Promise(r => setTimeout(r, 50))` lines below give the
- * GSAP ticker one or two real frames to render the timeline so the
- * per-symbol events actually emit before we slam.
+ * Note on timelines in tests: `tl.call(...)` callbacks at offset 0 don't
+ * fire synchronously inside `tl` construction; the timeline renders when the
+ * set's ticker advances its clock. `renderFrame(h)` below ticks one frame so
+ * the per-symbol events actually emit before we slam.
  */
 
 interface Harness {
@@ -65,9 +64,11 @@ function buildHarness(initialFrame: string[][]): Harness {
   };
 }
 
-/** Yields long enough for GSAP's own ticker to render at least one frame. */
-const yieldToGsap = (ms = 50): Promise<void> =>
-  new Promise((r) => setTimeout(r, ms));
+/** Ticks one frame, so the set's clock renders the phase's timeline, and lets promise chains run. */
+const renderFrame = async (h: Harness): Promise<void> => {
+  h.ticker.tick(16);
+  await Promise.resolve();
+};
 
 describe('mergeFallConfig / mergeDropInConfig', () => {
   const base = resolveTumbleConfig({
@@ -203,8 +204,8 @@ describe('CascadeFallPhase. SpeedProfile.tumble override (timeline path)', () =>
     const phase = new CascadeFallPhase(reel, turbo, baseFall);
 
     const done = phase.run({ spinningMode: new StandardMode(), delay: 0, events: bus });
-    // Let GSAP render the offset-0 tl.call(s) so the events emit.
-    await yieldToGsap();
+    // Render the offset-0 tl.call(s) so the events emit.
+    await renderFrame(h);
     phase.forceComplete();
     await done;
 
@@ -231,7 +232,7 @@ describe('CascadeFallPhase. SpeedProfile.tumble override (timeline path)', () =>
     const phase = new CascadeFallPhase(reel, SpeedPresets.NORMAL, baseFall);
 
     const done = phase.run({ spinningMode: new StandardMode(), delay: 0, events: bus });
-    await yieldToGsap();
+    await renderFrame(h);
     phase.forceComplete();
     await done;
 
@@ -264,7 +265,7 @@ describe('CascadeDropInPhase. SpeedProfile.tumble override (timeline path)', () 
     const phase = new CascadeDropInPhase(reel, turbo, baseDrop);
 
     const done = phase.run({ winnerCells: [], initial: true, events: bus });
-    await yieldToGsap();
+    await renderFrame(h);
     phase.forceComplete();
     await done;
 
@@ -289,7 +290,7 @@ describe('cascade:fall:symbol. AbortSignal', () => {
     const phase = new CascadeFallPhase(reel, SpeedPresets.NORMAL, fall);
 
     const done = phase.run({ spinningMode: new StandardMode(), delay: 0, events: bus });
-    await yieldToGsap();
+    await renderFrame(h);
 
     expect(signals.length).toBeGreaterThan(0);
     for (const s of signals) expect(s.aborted).toBe(false);
@@ -312,7 +313,7 @@ describe('cascade:fall:symbol. AbortSignal', () => {
     const phase = new CascadeFallPhase(reel, SpeedPresets.NORMAL, fall);
 
     const done = phase.run({ spinningMode: new StandardMode(), delay: 0, events: bus });
-    await yieldToGsap();
+    await renderFrame(h);
     expect(aborted).toEqual([]);
 
     phase.forceComplete();
@@ -338,7 +339,7 @@ describe('cascade:dropIn:symbol. AbortSignal', () => {
     const phase = new CascadeDropInPhase(reel, SpeedPresets.NORMAL, drop);
 
     const done = phase.run({ winnerCells: [], initial: true, events: bus });
-    await yieldToGsap();
+    await renderFrame(h);
     expect(aborted).toEqual([]);
 
     phase.forceComplete();
@@ -372,7 +373,7 @@ describe('cascade:gravity:symbol. AbortSignal', () => {
       role: 'gravity',
       events: bus,
     });
-    await yieldToGsap();
+    await renderFrame(h);
     expect(aborted).toEqual([]);
 
     phase.forceComplete();

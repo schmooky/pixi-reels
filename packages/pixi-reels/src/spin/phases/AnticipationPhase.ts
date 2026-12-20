@@ -1,4 +1,4 @@
-import type { gsap } from 'gsap';
+import type { Timeline, Tween } from '../../utils/tween.js';
 import type { Reel } from '../../core/Reel.js';
 import type { AnticipationSegment, SkipContext, SpeedProfile, StepTiming } from '../../config/types.js';
 import type { EventEmitter } from '../../events/EventEmitter.js';
@@ -89,8 +89,8 @@ export class AnticipationPhase<TProfile extends SpeedProfile = SpeedProfile> ext
   override readonly quickenable = true;
 
   protected readonly _options: AnticipationPhaseOptions<TProfile>;
-  protected _tween: gsap.core.Timeline | null = null;
-  protected _delayed: gsap.core.Tween | null = null;
+  protected _tween: Timeline | null = null;
+  protected _delayed: Tween | null = null;
   /** Resolves the `tease` step. `null` outside a tease. */
   protected _finishTease: (() => void) | null = null;
 
@@ -194,7 +194,7 @@ export class AnticipationPhase<TProfile extends SpeedProfile = SpeedProfile> ext
     }
 
     // Decelerate over the first 35% of the hold, sit there for the rest.
-    this._tween = reel.gsap.timeline();
+    this._tween = reel.tweens.timeline();
     this._tween.to(reel, {
       speed: targetSpeed,
       duration: duration * 0.35,
@@ -256,7 +256,7 @@ export class AnticipationPhase<TProfile extends SpeedProfile = SpeedProfile> ext
       return;
     }
 
-    this._tween = reel.gsap.timeline();
+    this._tween = reel.tweens.timeline();
     this._tween.to(reel, {
       speed: target,
       duration: seg.duration / 1000,
@@ -289,13 +289,13 @@ export class AnticipationPhase<TProfile extends SpeedProfile = SpeedProfile> ext
     this._runSegment();
   }
 
-  /** GSAP-driven wait, so a hidden tab pauses the tease with everything else. */
+  /** A wait on the set's clock, so a hidden tab pauses the tease with everything else. */
   protected _holdFor(ms: number, done: () => void): void {
     if (ms <= 0) {
       done();
       return;
     }
-    this._delayed = this._reel.gsap.delayedCall(ms / 1000, () => {
+    this._delayed = this._reel.tweens.delayedCall(ms / 1000, () => {
       this._delayed = null;
       done();
     });

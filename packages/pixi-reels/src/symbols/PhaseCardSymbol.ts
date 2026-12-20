@@ -1,4 +1,4 @@
-import type { gsap } from 'gsap';
+import type { Tween } from '../utils/tween.js';
 import type { EventEmitter } from '../events/EventEmitter.js';
 import type { ReelEvents } from '../events/ReelEvents.js';
 import { CardSymbol } from './CardSymbol.js';
@@ -80,7 +80,7 @@ export class PhaseCardSymbol extends CardSymbol {
   private _phase = 'rest';
   private _width = 0;
   private _height = 0;
-  private _restCall: gsap.core.Tween | null = null;
+  private _restCall: Tween | null = null;
 
   constructor(opts: PhaseCardSymbolOptions) {
     const colors: Record<string, number> = { ...PHASE_CARD_COLORS };
@@ -112,7 +112,7 @@ export class PhaseCardSymbol extends CardSymbol {
         this.setPhase('rest');
         return;
       }
-      this._restCall = this.gsap.delayedCall(this._landedMs / 1000, () => {
+      this._restCall = this.tweens.delayedCall(this._landedMs / 1000, () => {
         this._restCall = null;
         this.setPhase('rest');
       });

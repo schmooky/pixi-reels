@@ -241,7 +241,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
     // Before the fix, the runCascade body called the builder while
     // assembling the refill args, which lined the side effects up with
     // refill-START, not refill gravity-END. This test pins the contract.
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -253,7 +253,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
     reelSet.events.on('cascade:dropIn:start', (info) => timeline.push(`dropIn:start:${info.reelIndex}`));
 
     let detects = 0;
-    await reelSet.runCascade({
+    await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         detects += 1;
         if (detects > 1) return [];
@@ -267,7 +267,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
         timeline.push('builder:invoked');
         return Promise.resolve();
       },
-    });
+    }));
 
     // Find the builder marker. It must appear AFTER every reel's
     // `cascade:gravity:end` and BEFORE every reel's `cascade:dropIn:start`.
@@ -287,7 +287,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
   });
 
   it('invokes gravityHold once per chain stage and awaits the result', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -296,7 +296,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
     const holdsBuilt: Array<{ chain: number; winnersCount: number }> = [];
     let callsDetect = 0;
 
-    await reelSet.runCascade({
+    await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         callsDetect += 1;
         if (callsDetect > 2) return [];
@@ -311,7 +311,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
         // Tiny delay so the await is observably non-trivial.
         return new Promise((r) => setTimeout(r, 5));
       },
-    });
+    }));
 
     // Two refill stages -> gravityHold called twice with chain 1 and 2.
     expect(holdsBuilt).toEqual([

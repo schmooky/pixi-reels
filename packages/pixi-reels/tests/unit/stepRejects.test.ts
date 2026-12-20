@@ -7,12 +7,10 @@
  * had worked. It is reported as `phase-step-rejected` now, and the round
  * still goes on.
  */
-import type { Ticker } from 'pixi.js';
 import { describe, expect, it } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
 import { StopPhase } from '../../src/spin/phases/StopPhase.js';
 import { insertAfter, step } from '../../src/spin/phases/steps.js';
-import { driveGsapWithTicker } from '../../src/utils/gsapTicker.js';
 import { onNotice, type Notice } from '../../src/utils/notify.js';
 
 describe('a step whose promise rejects', () => {
@@ -27,7 +25,6 @@ describe('a step whose promise rejects', () => {
           ctx.reel.reelIndex === 1 ? Promise.reject(failure) : undefined)),
       }),
     });
-    const stopGsap = driveGsapWithTicker(h.ticker as unknown as Ticker);
     const notices: Notice[] = [];
     const off = onNotice((n) => notices.push(n));
     try {
@@ -43,7 +40,6 @@ describe('a step whose promise rejects', () => {
       expect(notices.filter((n) => n.code === 'phase-step-rejected').map((n) => n.detail[0])).toEqual([failure]);
     } finally {
       off();
-      stopGsap();
       h.destroy();
     }
   });

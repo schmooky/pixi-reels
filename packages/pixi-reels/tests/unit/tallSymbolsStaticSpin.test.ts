@@ -6,7 +6,6 @@
 import type { Ticker } from 'pixi.js';
 import { RenderTexture, type Texture } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
-import { gsap as defaultGsap } from 'gsap';
 
 vi.mock('pixi.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('pixi.js')>();
@@ -42,19 +41,6 @@ const FAST: SpeedProfile = {
   minimumSpinTime: 0,
 };
 
-const GSAP_KEYS = new Set(['duration', 'ease', 'delay', 'onUpdate', 'onComplete', 'onStart', 'overwrite']);
-const syncGsap = {
-  ...defaultGsap,
-  to: (target: Record<string, unknown>, vars: Record<string, unknown>) => {
-    for (const [key, value] of Object.entries(vars)) {
-      if (!GSAP_KEYS.has(key)) target[key] = value;
-    }
-    (vars.onUpdate as (() => void) | undefined)?.();
-    (vars.onComplete as (() => void) | undefined)?.();
-    return { kill: vi.fn(), progress: vi.fn() } as unknown as gsap.core.Tween;
-  },
-} as unknown as typeof defaultGsap;
-
 describe('tall blocks on StaticSpinSymbol', () => {
   it('captures the tall id once per block size, never at one cell, and lands clean', async () => {
     const captures: Array<{ width: number; height: number }> = [];
@@ -77,7 +63,6 @@ describe('tall blocks on StaticSpinSymbol', () => {
       .bufferSymbols({ start: TALL, end: 1 })
       .symbolSize(CELL.width, CELL.height)
       .ticker(ticker as unknown as Ticker)
-      .gsap(syncGsap)
       .symbols((r) => {
         r.register('a', StaticSpinSymbol, register('a'));
         r.register('b', StaticSpinSymbol, register('b'));

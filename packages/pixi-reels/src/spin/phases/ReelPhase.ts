@@ -1,9 +1,8 @@
-import type { gsap } from 'gsap';
+import type { Animation, Tween, Tweener } from '../../utils/tween.js';
 import type { PhaseStepStatus } from '../../events/ReelEvents.js';
 import type { Container } from 'pixi.js';
 import type { Reel } from '../../core/Reel.js';
 import type { SkipContext, SpeedProfile } from '../../config/types.js';
-import type { Gsap } from '../../utils/gsap.js';
 import {
   configuredStepNames,
   resolvePhaseProfile,
@@ -16,7 +15,8 @@ import type { Cancellable, PhaseStep, RunningStep, StepContext, StepResult } fro
 /** What a custom bounce animation receives. See {@link BounceOptions.animation}. */
 export interface BounceContext {
   reel: Reel;
-  gsap: Gsap;
+  /** Makes tweens on the set's clock. */
+  tweens: Tweener;
   /** `reel.container`, the thing to move. */
   container: Container;
   /** The container property that is the travel axis. */
@@ -46,7 +46,7 @@ export interface BounceOptions {
    * profile's `bounceDuration`.
    */
   duration?: number;
-  /** GSAP ease for each leg. Default: the profile's `bounceEase`, then `'power1.out'`. */
+  /** Ease for each leg. Default: the profile's `bounceEase`, then `'power1.out'`. */
   ease?: string;
   /**
    * The tween itself, for a different shape than out-and-back: an elastic
@@ -54,7 +54,7 @@ export interface BounceOptions {
    * end with the container at `base`. The lifted-view bookkeeping is done
    * around it either way. Default: {@link ReelPhase.defaultBounce}.
    */
-  animation?: (ctx: BounceContext) => gsap.core.Animation;
+  animation?: (ctx: BounceContext) => Animation;
 }
 
 /** A landing bounce in flight, returned by {@link ReelPhase.bounce}. */
@@ -74,7 +74,7 @@ export interface ReelBounce extends Cancellable {
    * The tween moving the reel, so a live `setSpeed` can speed up a bounce
    * already playing. Absent when there is no bounce (`distance` of 0).
    */
-  readonly animation?: gsap.core.Animation;
+  readonly animation?: Animation;
 }
 
 /**
@@ -139,7 +139,7 @@ interface StepRun {
   /** `ctx.until()` predicates waiting on a frame. */
   pending: Waiter[];
   /** `ctx.wait()` timers still running, so a respeed can retime them. */
-  timers: Set<gsap.core.Tween>;
+  timers: Set<Tween>;
   /** What the step in flight returned, so a respeed can retime its animation. */
   returned?: StepResult;
 }
@@ -379,7 +379,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
    * A `rate` of `Infinity` finishes it at once, callbacks included; a rate of
    * 1, or one that is not positive, leaves it alone.
    */
-  protected retime(animation: gsap.core.Animation | null | undefined, rate: number): void {
+  protected retime(animation: Animation | null | undefined, rate: number): void {
     if (!animation || !(rate > 0) || rate === 1) return;
     if (rate === Number.POSITIVE_INFINITY) {
       animation.progress(1);
@@ -396,11 +396,11 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     const run = this._stepRun;
     if (!run || !run.current) return;
     const returned = run.returned as
-      | (gsap.core.Animation & { animation?: undefined })
-      | { animation?: gsap.core.Animation }
+      | (Animation & { animation?: undefined })
+      | { animation?: Animation }
       | undefined;
-    if (returned && typeof (returned as gsap.core.Animation).timeScale === 'function') {
-      this.retime(returned as gsap.core.Animation, rate);
+    if (returned && typeof (returned as Animation).timeScale === 'function') {
+      this.retime(returned as Animation, rate);
     } else if (returned?.animation) {
       // A cancellable that carries its tween: a bounce.
       this.retime(returned.animation, rate);
@@ -592,7 +592,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
       step: resolveStepTiming(this._speed, this._context.phase || this.name, stepName, anticipated),
       anticipated,
       config: this._config as TConfig,
-      gsap: reel.gsap,
+      tweens: reel.tweens,
       container: reel.container,
       main: reel.axis.mainProp,
       phase: this,
@@ -605,7 +605,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
             resolve();
             return;
           }
-          const call = reel.gsap.delayedCall(ms / 1000, () => {
+          const call = reel.tweens.delayedCall(ms / 1000, () => {
             run.timers.delete(call);
             resolve();
           });
@@ -693,8 +693,8 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
   }
 
   /** The built-in bounce: out by `distance`, back to `base`, half the time each. */
-  static defaultBounce(ctx: BounceContext): gsap.core.Animation {
-    return ctx.gsap
+  static defaultBounce(ctx: BounceContext): Animation {
+    return ctx.tweens
       .timeline()
       .to(ctx.container, { [ctx.main]: ctx.base + ctx.distance, duration: ctx.seconds / 2, ease: ctx.ease })
       .to(ctx.container, { [ctx.main]: ctx.base, duration: ctx.seconds / 2, ease: ctx.ease });
@@ -710,7 +710,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
    * inherit the reel's offset, so for as long as the bounce runs the base
    * carries those views along on every frame, and the settle lands them on
    * the exact resting position rather than the tween's last epsilon. That
-   * bookkeeping is why the bounce is a helper and not two lines of GSAP, and
+   * bookkeeping is why the bounce is a helper and not a two-line tween, and
    * why a different bounce shape goes through `options.animation` rather
    * than a raw tween of the container.
    *
@@ -741,12 +741,12 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     };
     // Every frame, not only the tween's onUpdate: a custom animation has no
     // way to forget the lifted views.
-    reel.gsap.ticker.add(followLifted);
+    const stopFollowing = reel._clock._onFrame(followLifted);
 
     const build = options.animation ?? ReelPhase.defaultBounce;
     const animation = build({
       reel,
-      gsap: reel.gsap,
+      tweens: reel.tweens,
       container: reel.container,
       main: axis.mainProp,
       base,
@@ -761,7 +761,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
       settle = () => {
         if (finished) return;
         finished = true;
-        reel.gsap.ticker.remove(followLifted);
+        stopFollowing();
         // The last tick can land a hair short of the end value; settle the
         // lifted views on the exact resting position rather than that epsilon.
         followLifted();

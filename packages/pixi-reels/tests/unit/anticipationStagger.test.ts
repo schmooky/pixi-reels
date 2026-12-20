@@ -14,9 +14,9 @@
  *     fire in the same microtask - sub-millisecond apart.
  *   - With a numeric stagger the reel at tease-order `k>0` waits
  *     `k * stagger` ms via a real `setTimeout`, producing measurable gaps.
- *   - GSAP self-ticks in node, so the anticipation + stop phases complete on
- *     their own and the spin promise resolves without a manual driver. We
- *     still pump the FakeTicker so reel motion / `_onTick` run realistically.
+ *   - The FakeTicker is pumped in real time: it runs reel motion, `_onTick`
+ *     and the phases' tweens, while the clock's waits pass on real time,
+ *     so the anticipation + stop phases complete and the spin resolves.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createTestReelSet, captureEvents } from '../../src/testing/index.js';

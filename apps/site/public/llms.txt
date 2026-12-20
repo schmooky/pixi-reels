@@ -2,7 +2,7 @@
 
 > pixi-reels 6.1.0 is a slot machine reel engine for PixiJS v8: a fluent builder, typed events, spin phases, speed modes, cascades, Hold & Win, big symbols and win spotlights. It ships reel-only primitives; win math, paytables, RNG and audio stay in the game.
 
-Install with `npm install pixi-reels pixi.js gsap`. Every mechanic page opens on live demos whose source is the recipe module shown beside them, runnable as-is in the Studio.
+Install with `npm install pixi-reels pixi.js`. Every mechanic page opens on live demos whose source is the recipe module shown beside them, runnable as-is in the Studio.
 Every page under /mechanics/, /learn/, /reference/ and /faq/ is also served as markdown: replace the trailing slash with `.md`.
 
 - Site: https://pixi-reels.schmooky.dev
@@ -54,6 +54,7 @@ Every page under /mechanics/, /learn/, /reference/ and /faq/ is also served as m
 - [Migrating to 4.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-4-0/): The visual debug tools moved to the pixi-reels/debug subpath and draw with pixi-silk; two imports change and two console helpers are gone. A Hold & Win board's…
 - [Migrating to 5.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-5-0/): Spine symbols are drawn by pixi-marrow instead of the official spine-pixi-v8 runtime, two peers move up, and a few things the engine does change on screen -…
 - [Migrating to 6.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-6-0/): The API of 5.x works unchanged. Four things the engine does by default change - a spin times out after 30 seconds without a result, setResult() outside a round…
+- [Migrating to 7.0.0](https://pixi-reels.schmooky.dev/reference/migrating-to-7-0/): The engine no longer uses GSAP. Its tweens run on each reel set's own clock, driven by the set's ticker. gsap is not a peer dependency any more; the places the…
 - [Changelog](https://pixi-reels.schmooky.dev/reference/changelog/): Per-release notes for the pixi-reels engine. Latest published version: v6.1.0.
 
 ## Architecture deep-dives
@@ -80,5 +81,5 @@ Every page under /mechanics/, /learn/, /reference/ and /faq/ is also served as m
 ## Optional
 
 - [FAQ index](https://pixi-reels.schmooky.dev/llms-faq.txt): 331 answered questions, one link each, grouped by subject.
-- [Generated API index](https://pixi-reels.schmooky.dev/llms-api.txt): 361 exported symbols, one link each.
+- [Generated API index](https://pixi-reels.schmooky.dev/llms-api.txt): 372 exported symbols, one link each.
 - [Full docs](https://pixi-reels.schmooky.dev/llms-full.txt): every page above, each recipe's source and every FAQ answer inlined in one file.

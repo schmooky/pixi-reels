@@ -2,10 +2,21 @@ import { Container } from 'pixi.js';
 import type { PerspectiveFactory } from './PerspectiveCell.js';
 import type { Disposable } from '../utils/Disposable.js';
 import type { ReelCellInset, ReelCellQuad, ReelLandingContext } from '../config/types.js';
-import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
+import type { Tweener } from '../utils/tween.js';
 import type { ClockState, ReelClock } from '../utils/ReelClock.js';
 
 const RUNNING: ClockState = { paused: false, timeScale: 1 };
+
+/** The tweener of a symbol with no clock: it cannot make a tween, and has none to kill. */
+function unboundTweener(name: string): Tweener {
+  const refuse = (): never => {
+    throw new Error(
+      `${name}.tweens: this symbol is not bound to a clock. ` +
+        'Symbols built by a reel set are; a symbol built by hand needs bindClock(clock) first.',
+    );
+  };
+  return { to: refuse, fromTo: refuse, timeline: refuse, delayedCall: refuse, killTweensOf: () => {} };
+}
 
 /**
  * One visible cell on a reel. the thing that actually draws.
@@ -44,7 +55,6 @@ export abstract class ReelSymbol implements Disposable {
   private _symbolId: string = '';
   private _isDestroyed = false;
 
-  private _gsap: Gsap = DEFAULT_GSAP;
   private _mainAxis: 'x' | 'y' = 'y';
   private _clock: ReelClock | null = null;
   private _clockOff: (() => void) | null = null;
@@ -54,25 +64,16 @@ export abstract class ReelSymbol implements Disposable {
   }
 
   /**
-   * The gsap instance this symbol should animate on. Use it instead of
-   * importing `gsap` in a subclass: under a symlinked-workspace module
-   * resolution your import and the engine's can be different instances, and
-   * only this one is on the timeline the reel set actually drives.
+   * Makes tweens on the owning set's clock: they advance with the set's
+   * ticker, and pause and scale with the set. Animate a subclass with it.
    *
-   * Bound to the owning set by `SymbolFactory`; falls back to the instance
-   * resolved at lib-load time for a symbol built outside a set.
+   * Bound by `SymbolFactory` when the symbol is created. On a symbol built
+   * outside a set and never bound with {@link bindClock}, making a tween
+   * throws (it would have no clock to run on); `killTweensOf` has nothing
+   * to kill and does nothing, so cleanup paths stay safe.
    */
-  protected get gsap(): Gsap {
-    return this._gsap;
-  }
-
-  /**
-   * @internal. Called by `SymbolFactory` when the symbol is created, so a
-   * pooled symbol animates on its own set's gsap rather than whichever set
-   * happened to build last.
-   */
-  bindGsap(instance: Gsap): void {
-    this._gsap = instance;
+  protected get tweens(): Tweener {
+    return this._clock?.tweens ?? unboundTweener(this.constructor.name);
   }
 
   /**
@@ -94,7 +95,7 @@ export abstract class ReelSymbol implements Disposable {
 
   /**
    * The owning set's clock state: paused or not, and its time scale. Tweens
-   * on {@link gsap} follow the clock by themselves; read this (and override
+   * on {@link tweens} follow the clock by themselves; read this (and override
    * {@link onClockChange}) for an animation that runs on its own time, like
    * a Spine skeleton or an `AnimatedSprite`.
    */
@@ -131,7 +132,7 @@ export abstract class ReelSymbol implements Disposable {
   /**
    * Subclass hook: the set was paused, resumed or given a new time scale.
    * Apply it to anything that animates on its own time. The default does
-   * nothing; gsap tweens on {@link gsap} need nothing.
+   * nothing; tweens on {@link tweens} need nothing.
    */
   protected onClockChange(_state: ClockState): void {}
 
@@ -354,7 +355,7 @@ export abstract class ReelSymbol implements Disposable {
     }
 
     await new Promise<void>((resolve) => {
-      const tl = this.gsap
+      const tl = this.tweens
         .timeline({ onComplete: () => {
           if (signal) signal.removeEventListener('abort', onAbort);
           resolve();
@@ -478,7 +479,7 @@ export abstract class ReelSymbol implements Disposable {
         snapEnd();
         resolve();
       };
-      const tl = this.gsap.timeline({
+      const tl = this.tweens.timeline({
         delay,
         onComplete: () => {
           if (signal) signal.removeEventListener('abort', onAbort);

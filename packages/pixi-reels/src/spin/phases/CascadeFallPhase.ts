@@ -1,4 +1,4 @@
-import type { gsap } from 'gsap';
+import type { Timeline, Tween } from '../../utils/tween.js';
 import type { Container } from 'pixi.js';
 import { ReelPhase, respeedRate } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
@@ -55,8 +55,8 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
    *  duration of a single run so a `setSpeed` between phases is honoured
    *  on the next entry. */
   protected _fall: ResolvedFallConfig;
-  protected _timeline: gsap.core.Timeline | null = null;
-  protected _delayedCall: gsap.core.Tween | null = null;
+  protected _timeline: Timeline | null = null;
+  protected _delayedCall: Tween | null = null;
   /** Views actively being faded out. Tracked so `onSkip` can hide them
    *  rather than leaving them at mid-fall position. */
   protected _fallingViews: Container[] = [];
@@ -105,7 +105,7 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
 
     const delaySec = (config.delay ?? 0) / 1000;
     if (delaySec > 0) {
-      this._delayedCall = this._reel.gsap.delayedCall(delaySec, () => this._beginFall(config.events));
+      this._delayedCall = this._reel.tweens.delayedCall(delaySec, () => this._beginFall(config.events));
     } else {
       this._beginFall(config.events);
     }
@@ -183,7 +183,7 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
       return;
     }
 
-    const tl = this._reel.gsap.timeline({
+    const tl = this._reel.tweens.timeline({
       onComplete: () => {
         this._timeline = null;
         for (const v of views) v.alpha = 0;

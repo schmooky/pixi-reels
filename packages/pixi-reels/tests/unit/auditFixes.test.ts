@@ -117,19 +117,19 @@ describe('ReelSet.refill. input validation', () => {
   });
 
   it('accepts valid input and resolves with the full RefillResult shape', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'b', 'c'],
       ['a', 'b', 'c'],
       ['a', 'b', 'c'],
     ]);
-    const result = await reelSet.refill({
+    const result = await ticker.runUntil(reelSet.refill({
       winners: [{ reel: 0, cell: 0 }],
       grid: [
         { visible: ['d', 'b', 'c'] },
         { visible: ['a', 'b', 'c'] },
         { visible: ['a', 'b', 'c'] },
       ],
-    });
+    }));
 
     // Lock in every field of RefillResult so accidental shape changes
     // surface here, not in a downstream consumer's runtime.
@@ -437,7 +437,7 @@ describe('ReelSet.destroySymbols. AbortSignal', () => {
 // -- destroySymbols Promise.allSettled + failed payload ------------------
 describe('ReelSet.destroySymbols. Promise.allSettled', () => {
   it('continues when one cell rejects and surfaces it in cascade:destroy:end', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'b', 'c'],
       ['a', 'b', 'c'],
       ['a', 'b', 'c'],
@@ -458,7 +458,7 @@ describe('ReelSet.destroySymbols. Promise.allSettled', () => {
       { reel: 2, cell: 2 },
     ];
     // Should resolve normally even though one tween rejected.
-    await expect(reelSet.destroySymbols(cells, { zIndex: null })).resolves.toBeUndefined();
+    await expect(ticker.runUntil(reelSet.destroySymbols(cells, { zIndex: null }))).resolves.toBeUndefined();
     expect(warnSpy).toHaveBeenCalled();
     warnSpy.mockRestore();
     targetSym.playDestroy = original;
@@ -495,7 +495,7 @@ describe('ReelSet.destroySymbols. Promise.allSettled', () => {
 // -- _runReelTask recovery from a per-reel rejection ----------------------
 describe('SpinController. per-reel rejection recovery', () => {
   it('a rejected refill phase chain does NOT hang refill(). it slams instead', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'b', 'c'],
       ['a', 'b', 'c'],
       ['a', 'b', 'c'],
@@ -519,14 +519,14 @@ describe('SpinController. per-reel rejection recovery', () => {
 
     // Refill: expect resolve (not hang, not reject) thanks to _runReelTask
     // catching the per-reel rejection and slamming.
-    const result = await reelSet.refill({
+    const result = await ticker.runUntil(reelSet.refill({
       winners: [{ reel: 0, cell: 0 }, { reel: 1, cell: 0 }, { reel: 2, cell: 0 }],
       grid: [
         { visible: ['d', 'a', 'b'] },
         { visible: ['d', 'a', 'b'] },
         { visible: ['d', 'a', 'b'] },
       ],
-    });
+    }));
     expect(result.wasSkipped).toBe(true);
     expect(errSpy).toHaveBeenCalled();
     errSpy.mockRestore();

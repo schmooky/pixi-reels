@@ -50,7 +50,7 @@ describe('destroying a reel set mid-cascade', () => {
     });
     const settled = round.then(() => 'resolved', (e: unknown) => e);
     for (let i = 0; i < 50 && step === 0; i++) ticker.tick(16);
-    await Promise.race([inPause, new Promise((r) => setTimeout(r, 200))]);
+    await ticker.runUntil(inPause);
 
     reelSet.destroy();
     abort.abort();

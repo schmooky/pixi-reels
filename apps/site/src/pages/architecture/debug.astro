@@ -606,12 +606,12 @@ const PLAQUE_OPTS: [string, string][] = [
     </div>
   </div>
 
-  <h2>Tickers, disposal and gsap</h2>
+  <h2>Tickers, disposal and tweens</h2>
 
   <p>
     Three pieces of plumbing underpin everything above, and they are the first things to
-    check when a debug tool, or the game, misbehaves: how objects clean up, which gsap
-    instance the engine is tweening on, and who is driving gsap's clock.
+    check when a debug tool, or the game, misbehaves: how objects clean up, where the
+    engine's tweens live, and what drives them.
   </p>
 
   <div class="not-prose my-6 grid gap-3 md:grid-cols-3">
@@ -620,12 +620,12 @@ const PLAQUE_OPTS: [string, string][] = [
       <p class="text-sm text-foreground/80"><code>Disposable</code> is <code>{'{ destroy(): void; readonly isDestroyed }'}</code>. Any class that subscribes to tickers, creates display objects or holds references implements it. The original library's main leak was <code>ticker.add</code> without a matching <code>remove</code>, so no class may call <code>ticker.add()</code> directly: it goes through <code>TickerRef</code>, which keeps its own callback list, ignores <code>add</code> after destroy, only removes callbacks it tracks, and on an idempotent <code>destroy()</code> removes every tracked callback. <code>ReelSet.destroy()</code> cascades through every subsystem; <code>SpinMetrics</code> and the overlay both use <code>TickerRef</code>.</p>
     </div>
     <div class="rounded-lg border border-border bg-card p-4">
-      <div class="text-[11px] font-mono uppercase tracking-wider text-brand-text mb-1">gsap injection</div>
-      <p class="text-sm text-foreground/80">With symlinked workspaces (vite with a linked package, pnpm, esbuild chains) the library's <code>gsap</code> import and yours can resolve to different module instances, each with its own root timeline; the engine's tweens then sit on a timeline nobody drives and stall at progress 0. <code>ReelSetBuilder.gsap(myGsap)</code> hands the engine your instance. It is held per reel set (carried down through <code>ReelConfig.gsap</code>), so composed stages can use different instances. <code>DEFAULT_GSAP</code> is the instance resolved when the library loaded.</p>
+      <div class="text-[11px] font-mono uppercase tracking-wider text-brand-text mb-1">The clock's tweens</div>
+      <p class="text-sm text-foreground/80">Every engine tween (spin ramps, bounces, anticipation, cascades, nudges, pin flights, win pulses) is made on the set's <code>ReelClock</code> through <code>clock.tweens</code>, which <code>reel.tweens</code>, a step's <code>ctx.tweens</code> and a symbol's <code>this.tweens</code> all are. The clock holds them itself; there is no global timeline and no second copy to resolve.</p>
     </div>
     <div class="rounded-lg border border-border bg-card p-4">
-      <div class="text-[11px] font-mono uppercase tracking-wider text-brand-text mb-1">driveGsapWithTicker</div>
-      <p class="text-sm text-foreground/80"><code>driveGsapWithTicker(ticker, instance = DEFAULT_GSAP) → dispose</code> removes <code>gsap.updateRoot</code> from gsap's own ticker and calls it from a Pixi ticker callback with <code>ticker.lastTime / 1000</code>. Why: gsap's requestAnimationFrame loop is throttled or frozen in hidden tabs and iframes (casino lobbies) while the Pixi ticker keeps going, so easing and bounces would freeze mid-flight. Call it once per app, with the same instance you gave the builder; driving from two sources runs animations at double speed. The disposer is idempotent and re-adds <code>updateRoot</code>.</p>
+      <div class="text-[11px] font-mono uppercase tracking-wider text-brand-text mb-1">Who drives them</div>
+      <p class="text-sm text-foreground/80">The set's ticker. The clock subscribes to it through a <code>TickerRef</code> and advances its tweens each frame, before the spin controller moves the strips, so a tween and the strip it sits on never drift apart. Paused, nothing advances; the time scale multiplies every step. A tween that seems stuck in a headless test is one whose <code>FakeTicker</code> is not ticking: await it with <code>h.run(promise)</code>.</p>
     </div>
   </div>
 
@@ -644,7 +644,7 @@ const PLAQUE_OPTS: [string, string][] = [
       <div class="text-[11px] font-mono uppercase tracking-wider text-brand-text mb-1">packages/pixi-reels/src/utils/</div>
       <ul class="text-sm space-y-1 text-foreground/80">
         <li><code>notify.ts</code> log levels, onNotice, noticeError/Warn/WarnOnce/Info</li>
-        <li><code>Disposable.ts</code>, <code>TickerRef.ts</code>, <code>gsap.ts</code>, <code>gsapTicker.ts</code></li>
+        <li><code>Disposable.ts</code>, <code>TickerRef.ts</code>, <code>ReelClock.ts</code>, <code>tween.ts</code>, <code>ease.ts</code></li>
         <li><code>docs/adr/004-disposable-tickerref.md</code>, <code>006-debug-mode.md</code>, <code>022-debug-subpath-on-pixi-silk.md</code></li>
       </ul>
     </div>

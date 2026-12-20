@@ -40,7 +40,7 @@ Full reference: https://pixi-reels.schmooky.dev/reference/api-reelset/
 ## Clock
 
 `pause()`, `resume()`, `isPaused`, `timeScale` (get/set) freeze or scale the whole set: ticker delta, tweens
-made through `reelSet.clock.gsap`, engine waits, Spine and animated sprites. `clock.wait(ms, signal?)`
+made through `reelSet.clock.tweens`, engine waits, Spine and animated sprites. `clock.wait(ms, signal?)`
 is a pause-aware delay. Fires `clock:changed`.
 
 ## Layout and saved boards

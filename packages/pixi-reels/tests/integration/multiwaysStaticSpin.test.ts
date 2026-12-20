@@ -121,7 +121,7 @@ describe('MultiWays on StaticSpinSymbol with one shared cache', () => {
     ticker.tickFor(200);
     reelSet.setShape([7, 7, 7, 7, 7]);
     reelSet.setResult(Array.from({ length: 5 }, () => column(7, 'b')));
-    // GSAP runs on the wall clock in node: pump the ticker alongside it.
+    // The clock's waits run on real time: pump the ticker alongside them.
     const deadline = Date.now() + 5000;
     while (!live && Date.now() < deadline) {
       ticker.tick(16);

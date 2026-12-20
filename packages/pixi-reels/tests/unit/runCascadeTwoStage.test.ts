@@ -43,7 +43,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
     // gives both a slide (cells 0,1 fall to fill cell 1,2) and a new symbol
     // (top cell, cell 0). Two-stage will animate the gravity slide first,
     // then drop the new top-cell symbol.
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -56,7 +56,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
     reelSet.events.on('cascade:dropIn:end',    (info) => order.push(`dropIn:end:${info.reelIndex}`));
 
     let calls = 0;
-    await reelSet.runCascade({
+    await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         calls += 1;
         if (calls > 1) return [];
@@ -66,7 +66,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
       pauseAfterDestroyMs: 0,
       refillMode: 'gravity-then-drop',
       gravityHoldMs: 0,
-    });
+    }));
 
     // Every gravity event must come BEFORE every dropIn event in two-stage mode.
     const firstDropIn = order.findIndex((e) => e.startsWith('dropIn:'));
@@ -84,7 +84,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
   });
 
   it('fires onGravityComplete exactly once per cascade, between gravity and drop-in', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -96,7 +96,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
 
     let hookCalls = 0;
     let calls = 0;
-    await reelSet.runCascade({
+    await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         calls += 1;
         if (calls > 2) return [];
@@ -110,7 +110,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
         hookCalls += 1;
         order.push(`hook:${chain}`);
       },
-    });
+    }));
 
     // Two cascades fired, two hook calls.
     expect(hookCalls).toBe(2);
@@ -127,7 +127,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
   });
 
   it('combined mode (default) emits NO cascade:gravity:* events', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -138,7 +138,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
     reelSet.events.on('cascade:gravity:end',   () => { gravityEvents += 1; });
 
     let calls = 0;
-    await reelSet.runCascade({
+    await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         calls += 1;
         if (calls > 1) return [];
@@ -147,7 +147,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
       nextGrid: (grid) => grid.map((reel) => ({ visible: ['d', reel[0], reel[1]] })),
       pauseAfterDestroyMs: 0,
       // refillMode omitted -> defaults to 'combined'
-    });
+    }));
 
     expect(gravityEvents).toBe(0);
     destroy();
@@ -163,7 +163,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
 
     const a = buildTumbleHarness(initial.map((c) => [...c]));
     let calls = 0;
-    await a.reelSet.runCascade({
+    await a.ticker.runUntil(a.reelSet.runCascade({
       detectWinners: () => {
         calls += 1;
         if (calls > 1) return [];
@@ -172,13 +172,13 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
       nextGrid: (grid) => grid.map((reel) => ({ visible: ['d', reel[0], reel[1]] })),
       pauseAfterDestroyMs: 0,
       refillMode: 'combined',
-    });
+    }));
     const combinedGrid = a.reelSet.getVisibleGrid();
     a.destroy();
 
     const b = buildTumbleHarness(initial.map((c) => [...c]));
     calls = 0;
-    await b.reelSet.runCascade({
+    await b.ticker.runUntil(b.reelSet.runCascade({
       detectWinners: () => {
         calls += 1;
         if (calls > 1) return [];
@@ -188,7 +188,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
       pauseAfterDestroyMs: 0,
       refillMode: 'gravity-then-drop',
       gravityHoldMs: 0,
-    });
+    }));
     const twoStageGrid = b.reelSet.getVisibleGrid();
     b.destroy();
 
@@ -196,7 +196,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
   });
 
   it('refill() with mode: gravity-then-drop emits gravity events (composing without runCascade)', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -208,8 +208,8 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
     reelSet.events.on('cascade:dropIn:start',  () => { dropInStarts += 1; });
 
     const winners = [{ reel: 0, cell: 2 }, { reel: 1, cell: 2 }, { reel: 2, cell: 2 }];
-    await reelSet.destroySymbols(winners, { zIndex: null });
-    await reelSet.refill({
+    await ticker.runUntil(reelSet.destroySymbols(winners, { zIndex: null }));
+    await ticker.runUntil(reelSet.refill({
       winners,
       grid: [
         { visible: ['d', 'a', 'a'] },
@@ -218,7 +218,7 @@ describe('ReelSet.runCascade. two-stage (gravity-then-drop)', () => {
       ],
       mode: 'gravity-then-drop',
       gravityHoldMs: 0,
-    });
+    }));
 
     // 3 reels each emit gravity:start and dropIn:start.
     expect(gravityStarts).toBe(3);

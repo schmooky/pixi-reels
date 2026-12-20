@@ -1,5 +1,4 @@
 import * as PIXI from 'pixi.js';
-import { gsap } from 'gsap';
 import {
   insertAfter,
   PhaseCardSymbol,
@@ -11,6 +10,7 @@ import {
   step,
   StopPhase,
 } from 'pixi-reels';
+import type { Tweener } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
 import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
 import { reelSounds } from '@pixi-reels/kit/sound';
@@ -31,7 +31,7 @@ export const meta = {
 // insides beyond the names.
 //
 // A step is `step(name, (ctx) => result)`. `ctx` has the reel, the profile,
-// the config, gsap, `container`, `main` (the travel-axis property), the phase,
+// the config, `tweens` (the set's clock), `container`, `main` (the travel-axis property), the phase,
 // a `signal`, and `wait(ms)` / `until(pred)`. The result is a tween or
 // timeline (killed on a slam), a promise, a cancellable such as what
 // `ctx.phase.bounce()` returns, or nothing.
@@ -47,12 +47,12 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   function rv() { return IDS[Math.floor(Math.random() * IDS.length)]; }
 
   const plates: PIXI.Graphics[] = [];
-  const flash = (reelIndex: number) => {
+  const flash = (tweens: Tweener, reelIndex: number) => {
     const g = plates[reelIndex];
     if (!g) return;
-    gsap.killTweensOf(g);
+    tweens.killTweensOf(g);
     g.alpha = 0.55;
-    return gsap.to(g, { alpha: 0, duration: 0.35, ease: 'power2.out' });
+    return tweens.to(g, { alpha: 0, duration: 0.35, ease: 'power2.out' });
   };
 
   const reelSet = new ReelSetBuilder()
@@ -64,10 +64,10 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     .phases((f) => {
       f.register('stop', StopPhase, {
         steps: (steps) => replaceStep(
-          insertAfter(steps, 'land', step('flash', (ctx) => flash(ctx.reel.reelIndex))),
+          insertAfter(steps, 'land', step('flash', (ctx) => flash(ctx.tweens, ctx.reel.reelIndex))),
           'bounce',
           step('bounce', (ctx) => ctx.phase.bounce({
-            animation: (b) => b.gsap.fromTo(
+            animation: (b) => b.tweens.fromTo(
               b.container,
               { [b.main]: b.base + b.distance },
               { [b.main]: b.base, duration: b.seconds, ease: 'elastic.out(1, 0.35)' },
@@ -121,7 +121,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     reelSet,
     cleanup: () => {
       unwatch();
-      for (const g of plates) gsap.killTweensOf(g);
+      for (const g of plates) reelSet.clock.tweens.killTweensOf(g);
       try { plateLayer.destroy({ children: true }); } catch {}
       try { hud.destroy({ children: true }); } catch {}
     },

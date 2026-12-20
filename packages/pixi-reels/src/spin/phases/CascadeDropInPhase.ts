@@ -1,4 +1,4 @@
-import type { gsap } from 'gsap';
+import type { Timeline } from '../../utils/tween.js';
 import type { Container } from 'pixi.js';
 import { ReelPhase, respeedRate } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
@@ -81,7 +81,7 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
    *  the duration of a single run so a `setSpeed` between phases is
    *  honoured on the next entry. */
   protected _drop: Required<TumbleDropInConfig>;
-  protected _timeline: gsap.core.Timeline | null = null;
+  protected _timeline: Timeline | null = null;
   protected _jobs: DropJob[] = [];
   /** Captured on enter so `onSkip` can emit the paired `:end` event
    *  without needing the config closure. */
@@ -184,7 +184,7 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
     // Big symbols: every occupied cell of a block resolves (via getAnchorCell /
     // getSymbolAt) to the SAME anchor view. Animate that view ONCE, driven by
     // the first visible cell of the block (top-to-bottom). Without this the
-    // anchor gets one job per occupied cell, so: multiple GSAP tweens fight
+    // anchor gets one job per occupied cell, so: multiple tweens fight
     // over its main position (the jitter), `finalMain` is re-read after a
     // sibling job already moved the view to its startMain (wrong landing pos), and
     // per-symbol listeners (landing squish/bounce) fire N times on one view.
@@ -311,7 +311,7 @@ export class CascadeDropInPhase<TProfile extends SpeedProfile = SpeedProfile> ex
       return;
     }
 
-    const tl = this._reel.gsap.timeline({ onComplete: finish });
+    const tl = this._reel.tweens.timeline({ onComplete: finish });
     this._timeline = tl;
 
     // For 'endFirst' order: walk jobs in reverse so the bottom-cell job

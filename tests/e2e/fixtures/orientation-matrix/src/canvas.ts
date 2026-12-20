@@ -25,7 +25,6 @@ import {
   SpinTextureCache,
   SpriteSymbol,
   StaticSpinSymbol,
-  driveGsapWithTicker,
   enableDebug,
   type ReelSet,
 } from 'pixi-reels';
@@ -272,7 +271,10 @@ async function main(): Promise<void> {
     autoDensity: true,
   });
   document.body.appendChild(app.canvas);
-  driveGsapWithTicker(app.ticker, gsap);
+  // The engine's tweens run on each set's ticker; this drives the kit symbols'
+  // own gsap tweens off the same ticker.
+  gsap.ticker.remove(gsap.updateRoot);
+  app.ticker.add((t) => gsap.updateRoot(t.lastTime / 1000));
 
   const boardScene = board(app);
   const all: Scene[] = [

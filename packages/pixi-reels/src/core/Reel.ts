@@ -23,7 +23,7 @@ import { columnTargetToStrip, type ColumnTarget } from '../frame/ColumnTarget.js
 import type { ReelViewport } from './ReelViewport.js';
 import type { SpinningMode } from '../spin/modes/SpinningMode.js';
 import { StandardMode } from '../spin/modes/StandardMode.js';
-import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
+import type { Animation, Tween, Tweener } from '../utils/tween.js';
 import { ReelClock } from '../utils/ReelClock.js';
 import { noticeError } from '../utils/notify.js';
 import { missingFeature, requireMethod } from './features.js';
@@ -89,7 +89,7 @@ export interface NudgeOptions {
   /** Total animation duration in ms. Defaults to `200 * distance`. */
   duration?: number;
   /**
-   * GSAP easing function name. Defaults to `'power2.out'`. a smooth
+   * Ease name. Defaults to `'power2.out'`. a smooth
    * deceleration with NO overshoot. If you pass an overshooting ease
    * (`back.out(N)`, `elastic.out(...)`), the engine clamps the displacement
    * so wraps never fire past the landing position; the eased value is
@@ -181,12 +181,6 @@ export interface ReelConfig {
    * cell, the same spinning and landed. Defaults to `symbolHeight`.
    */
   spinCellSize?: number;
-  /**
-   * The gsap instance this reel's tweens live on. Defaults to the one
-   * resolved at lib-load time; `ReelSetBuilder.gsap(...)` overrides it PER
-   * SET, so two sets on one stage can use different instances.
-   */
-  gsap?: Gsap;
   /**
    * The owning set's clock, which the reel's own waits run on. A reel built
    * without one gets a clock of its own.
@@ -341,7 +335,6 @@ export class Reel implements Disposable {
   /** @internal */ _visibleCells: number;
   /** @internal */ _bufferStart: number;
   private _mainOffset: number;
-  /** @internal */ readonly _gsap: Gsap;
   /** @internal */ readonly _clock: ReelClock;
   /** The installed features' methods, which `nudge()` calls. */
   private readonly _methods: Partial<FeatureMethods>;
@@ -381,7 +374,7 @@ export class Reel implements Disposable {
    * tumble fall that handed the reel on early (`fall.overlap`). Each group
    * goes back to the pool when its animation ends, or on `destroy()`.
    */
-  private readonly _flights = new Set<{ symbols: ReelSymbol[]; animation: gsap.core.Animation }>();
+  private readonly _flights = new Set<{ symbols: ReelSymbol[]; animation: Animation }>();
   /** @internal */ _isNudging = false;
   /**
    * Symbol-id queue consulted by `_onSymbolWrapped` during a nudge. Each
@@ -409,11 +402,11 @@ export class Reel implements Disposable {
   private _landingData: ReadonlyArray<unknown> | null = null;
   private _feedEdge: 'start' | 'end' = 'start';
   /**
-   * GSAP tween handle for the active nudge animation. Stored so `destroy()`
+   * Tween handle for the active nudge animation. Stored so `destroy()`
    * and `skipNudge()` can `kill()` it cleanly; cleared in `onComplete` and
    * on cancellation. `null` between nudges.
    */
-  /** @internal */ _nudgeTween: ReturnType<Gsap['to']> | null = null;
+  /** @internal */ _nudgeTween: Tween | null = null;
   /**
    * Rejection function for the in-flight nudge's promise. Called by
    * `destroy()` and `signal.abort()` so consumers `await`-ing the nudge
@@ -462,8 +455,7 @@ export class Reel implements Disposable {
     this._visibleCells = config.visibleCells;
     this._bufferStart = config.bufferStart;
     this._mainOffset = config.mainOffset ?? 0;
-    this._gsap = config.gsap ?? DEFAULT_GSAP;
-    this._clock = config.clock ?? new ReelClock(this._gsap);
+    this._clock = config.clock ?? new ReelClock();
     this._methods = config.methods ?? {};
     this._cellStacking = config.cellStacking ?? 'ascending';
     this._reelStacking = config.reelStacking ?? 'ascending';
@@ -749,9 +741,9 @@ export class Reel implements Disposable {
     return this._spinCellSize;
   }
 
-  /** The gsap instance this reel's tweens live on. Read by every phase. */
-  get gsap(): Gsap {
-    return this._gsap;
+  /** Makes tweens on the set's clock: they pause and scale with it. Read by every phase. */
+  get tweens(): Tweener {
+    return this._clock.tweens;
   }
 
   /** The clock this reel's time runs on: the owning set's. See {@link ReelClock}. */
@@ -1431,7 +1423,7 @@ export class Reel implements Disposable {
 
   /**
    * Shift the reel by `distance` symbol positions, animating the strip with
-   * a GSAP tween and revealing caller-supplied `incoming` symbols. The reel
+   * a tween and revealing caller-supplied `incoming` symbols. The reel
    * must be at rest (post-stop). throws otherwise.
    *
    * The wrap pipeline drives identity changes during the tween: any incoming
@@ -1489,7 +1481,7 @@ export class Reel implements Disposable {
    */
   skipNudge(): void {
     if (!this._isNudging || !this._nudgeTween) return;
-    // GSAP's progress(1) fires onComplete which invokes our finalize +
+    // progress(1) fires onComplete which invokes our finalize +
     // resolves the awaiting promise. Drop the tween reference first so
     // `destroy()` doesn't try to kill an already-completed tween.
     const tween = this._nudgeTween;
@@ -1924,7 +1916,7 @@ export class Reel implements Disposable {
    * back to the pool when `animation` completes, or when the reel is
    * destroyed, whichever comes first.
    */
-  detachFlight(animation: gsap.core.Animation): void {
+  detachFlight(animation: Animation): void {
     const symbols: ReelSymbol[] = [];
     for (let i = this._bufferStart; i < this._bufferStart + this._visibleCells; i++) {
       const symbol = this.symbols[i];
@@ -1945,7 +1937,7 @@ export class Reel implements Disposable {
     animation.eventCallback('onComplete', () => this._endFlight(flight));
   }
 
-  private _endFlight(flight: { symbols: ReelSymbol[]; animation: gsap.core.Animation }): void {
+  private _endFlight(flight: { symbols: ReelSymbol[]; animation: Animation }): void {
     if (!this._flights.delete(flight)) return;
     for (const symbol of flight.symbols) {
       symbol.view.alpha = 0;

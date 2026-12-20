@@ -1,6 +1,4 @@
 import type { Renderer, Ticker } from 'pixi.js';
-import type { gsap } from 'gsap';
-import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
 import { ReelClock } from '../utils/ReelClock.js';
 import type {
   SpeedProfile,
@@ -135,7 +133,7 @@ export class ReelSetBuilder<Id extends string = string> {
   private _multiways?: MultiWaysConfig;
   /** Per-reel AdjustPhase tween duration in ms (MultiWays only). */
   private _pinMigrationDuration: number | ((reelIndex: number) => number) = 200;
-  /** GSAP easing string used by AdjustPhase. Default: 'power2.out'. */
+  /** Ease name used by AdjustPhase. Default: 'power2.out'. */
   private _pinMigrationEase = 'power2.out';
   /** Mask strategy. Default: `RectMaskStrategy`, the reels as one window. */
   private _maskStrategy: MaskStrategy = new RectMaskStrategy();
@@ -143,8 +141,6 @@ export class ReelSetBuilder<Id extends string = string> {
   private _maskStrategyExplicit = false;
   /** Acceleration bounds for the `'drive'` motion model, or `undefined` for `'tween'`. */
   private _drive?: ReelDriveConfig;
-
-  private _gsap: Gsap = DEFAULT_GSAP;
 
   private _rng: () => number = Math.random;
 
@@ -517,7 +513,7 @@ export class ReelSetBuilder<Id extends string = string> {
   /**
    * Choose how `reel.speed` gets from one value to the next.
    *
-   * - `'tween'` (default) - phases tween the speed with a GSAP ease. Every
+   * - `'tween'` (default) - phases tween the speed with an ease. Every
    *   existing game uses this and nothing about it changes.
    * - `'drive'` - the reel integrates toward a target speed under an
    *   acceleration bound, and phases set that target instead of tweening.
@@ -613,10 +609,10 @@ export class ReelSetBuilder<Id extends string = string> {
   }
 
   /**
-   * GSAP easing string used by AdjustPhase tweens (MultiWays only).
+   * Ease name used by AdjustPhase tweens (MultiWays only).
    * Applied to both the cell-resize tween and any pin-overlay migration
-   * tween. Defaults to `'power2.out'`. See gsap.com/docs/v3/Eases for
-   * the full vocabulary.
+   * tween. Defaults to `'power2.out'`. See `Ease` for the names it
+   * reads (the GSAP ones).
    *
    * @example
    * builder.pinMigrationEase('back.out(1.4)')          // pop-in feel
@@ -855,48 +851,6 @@ export class ReelSetBuilder<Id extends string = string> {
    */
   poolCapacity(maxPerSymbol: number): this {
     this._poolCapacity = maxPerSymbol;
-    return this;
-  }
-
-  /**
-   * Inject the GSAP instance the engine should use for tweens.
-   *
-   * **When you need this:** if your app already imports `gsap` and your
-   * bundler resolves `gsap` to a different module instance than the one
-   * `pixi-reels` resolved (common with symlinked workspaces, npm-link, or
-   * misconfigured `dedupe`), every tween you start on a target the engine
-   * also tweens will fight a separate timeline. Symptoms: spotlights that
-   * render but never finish, animations that double-fire, tweens that
-   * silently drop on hidden tabs in only one of the two instances.
-   *
-   * Calling `.gsap(myGsap)` binds every phase, motion tween, symbol
-   * pin-flight tween, and SpriteSymbol win pulse to the GSAP you pass.
-   * guaranteed to be the same instance that drives your own animations.
-   *
-   * Default: the `gsap` import resolved at the engine's own
-   * `node_modules/gsap` path. If your app and the engine resolve to the
-   * same instance (the common case in production bundles with proper
-   * `dedupe`), you do NOT need to call this.
-   *
-   * **Per reel set, not process-wide.** v1 stored one instance in a module
-   * global, so the last `.gsap()` call before any `build()` silently won for
-   * every set. Each set now captures the instance at `build()` time, so a
-   * composed stage can drive two sets from different instances. Pass the
-   * same instance to `driveGsapWithTicker(ticker, instance)`.
-   *
-   * Read at `build()`. calling it afterwards does not move an existing set.
-   *
-   * @example
-   * import { gsap } from 'gsap';
-   * const reelSet = new ReelSetBuilder()
-   *   .reels(5).visibleCells(3).symbolSize(200, 200)
-   *   .symbols(...)
-   *   .ticker(app.ticker)
-   *   .gsap(gsap)              // ensure engine and app share one instance
-   *   .build();
-   */
-  gsap(instance: typeof gsap): this {
-    this._gsap = instance;
     return this;
   }
 
@@ -1241,11 +1195,12 @@ export class ReelSetBuilder<Id extends string = string> {
       throw missingFeature('curve()', 'curve');
     }
 
-    const clock = new ReelClock(this._gsap);
+    // The set's ticker drives the clock's tweens: one frame source for strip
+    // motion and every engine tween, so neither runs ahead of the other.
+    const clock = new ReelClock(this._ticker!);
     const symbolFactory = new SymbolFactory(
       this._symbolRegistry,
       poolCapacity,
-      clock.gsap,
       setAxis.mainProp,
       clock,
       // No perspective mesh on the Canvas renderer, which cannot draw one.
@@ -1406,7 +1361,6 @@ export class ReelSetBuilder<Id extends string = string> {
       return geo.crossCell / 2 + curveFocusWeight * (centre - reelIndex * pitch - geo.crossCell / 2);
     };
     const reelAnchorMode = this._reelAnchor;
-    const gsapInstance = clock.gsap;
     const drive = this._drive;
     const explicitPoolCapacity = this._poolCapacity;
     // `reelExtents()` boxes, which an added reel follows like any per-reel
@@ -1474,7 +1428,6 @@ export class ReelSetBuilder<Id extends string = string> {
         curveFocus: curveFocusFor(reelIndex),
         cellStacking,
         reelStacking,
-        gsap: gsapInstance,
         clock,
         methods,
       };

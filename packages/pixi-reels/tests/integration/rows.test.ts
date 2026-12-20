@@ -2,8 +2,8 @@
  * Growing the board taller: `addRows()`, `removeRows()`, and rows that grow
  * between the steps of an `expand()` chain.
  *
- * Steps land through the natural stop on a fast profile; GSAP runs on the
- * wall clock in node, so a `setInterval` pumps the FakeTicker alongside it
+ * Steps land through the natural stop on a fast profile; the clock's waits
+ * run on real time, so a `setInterval` pumps the FakeTicker alongside them
  * (the same arrangement as `expand.test.ts`).
  */
 import { describe, it, expect, afterEach } from 'vitest';

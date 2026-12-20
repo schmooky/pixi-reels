@@ -8,9 +8,9 @@
  * mask, pool, events, MultiWays shapes, big symbols that need a wider step,
  * pins across steps, skip and abort, the guards, and shrinking back.
  *
- * Steps land through the NATURAL stop on a fast profile: GSAP runs on wall
- * clock in Node, so a `setInterval` pumps the FakeTicker alongside it (the
- * same arrangement as `reelGroups.test.ts`).
+ * Steps land through the NATURAL stop on a fast profile: the clock's waits
+ * run on real time, so a `setInterval` pumps the FakeTicker alongside them
+ * (the same arrangement as `reelGroups.test.ts`).
  */
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { Container, type Ticker } from 'pixi.js';

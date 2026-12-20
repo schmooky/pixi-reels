@@ -1,0 +1,122 @@
+/** An easing curve: `0..1` time in, eased progress out. */
+export type EaseFunction = (t: number) => number;
+
+/**
+ * An ease: a function, or a name in the GSAP style the engine has always
+ * accepted, so configs written for gsap keep working unchanged.
+ *
+ * Names: `none` / `linear`, `power0`-`power4` (aliases `quad`, `cubic`,
+ * `quart`, `quint`, `strong`), `sine`, `expo`, `circ`, `back`, `elastic`,
+ * `bounce`, each with `.in`, `.out` or `.inOut` (a bare name is `.out`),
+ * plus `steps(n)`. `back` takes an overshoot (`back.out(1.7)`), `elastic` an
+ * amplitude and period (`elastic.out(1, 0.3)`).
+ */
+export type Ease = string | EaseFunction;
+
+/** The ease a tween runs on when it names none. GSAP's default, kept for the same feel. */
+export const DEFAULT_EASE = 'power1.out';
+
+type Family = (params: number[]) => { in?: EaseFunction; out?: EaseFunction; inOut?: EaseFunction };
+
+const linear: EaseFunction = (t) => t;
+
+function power(exponent: number): Family {
+  return () => ({ in: (t) => t ** exponent });
+}
+
+/** From an in-curve, the matching out and in-out curves. */
+function outOf(easeIn: EaseFunction): EaseFunction {
+  return (t) => 1 - easeIn(1 - t);
+}
+function inOutOf(easeIn: EaseFunction): EaseFunction {
+  return (t) => (t < 0.5 ? easeIn(t * 2) / 2 : 1 - easeIn((1 - t) * 2) / 2);
+}
+function inOutFromOut(easeOut: EaseFunction): EaseFunction {
+  return (t) => (t < 0.5 ? (1 - easeOut(1 - t * 2)) / 2 : 0.5 + easeOut((t - 0.5) * 2) / 2);
+}
+
+const bounceOut: EaseFunction = (t) => {
+  const n = 7.5625;
+  const d = 2.75;
+  if (t < 1 / d) return n * t * t;
+  if (t < 2 / d) return n * (t -= 1.5 / d) * t + 0.75;
+  if (t < 2.5 / d) return n * (t -= 2.25 / d) * t + 0.9375;
+  return n * (t -= 2.625 / d) * t + 0.984375;
+};
+
+function elasticOut(amplitude: number, period: number): EaseFunction {
+  const a = amplitude >= 1 ? amplitude : 1;
+  const p = period / (amplitude < 1 ? amplitude : 1);
+  const shift = (p / (2 * Math.PI)) * (Math.asin(1 / a) || 0);
+  const w = (2 * Math.PI) / p;
+  return (t) => (t === 1 ? 1 : a * 2 ** (-10 * t) * Math.sin((t - shift) * w) + 1);
+}
+
+const FAMILIES: Record<string, Family> = {
+  power0: () => ({ in: linear, out: linear, inOut: linear }),
+  power1: power(2),
+  power2: power(3),
+  power3: power(4),
+  power4: power(5),
+  quad: power(2),
+  cubic: power(3),
+  quart: power(4),
+  quint: power(5),
+  strong: power(5),
+  sine: () => ({ in: (t) => 1 - Math.cos((t * Math.PI) / 2) }),
+  expo: () => ({ in: (t) => (t ? 2 ** (10 * (t - 1)) : 0) }),
+  circ: () => ({ in: (t) => -(Math.sqrt(1 - t * t) - 1) }),
+  back: ([overshoot = 1.70158]) => ({ in: (t) => t * t * ((overshoot + 1) * t - overshoot) }),
+  bounce: () => ({ out: bounceOut }),
+  elastic: ([amplitude = 1, period]) => {
+    const out = elasticOut(amplitude, period ?? 0.3);
+    return { out, in: (t) => 1 - out(1 - t), inOut: inOutFromOut(elasticOut(amplitude, period ?? 0.45)) };
+  },
+};
+
+const NAME = /^([a-z]+[0-9]?)(?:\.(in|out|inOut))?(?:\(([^)]*)\))?$/;
+
+const cache = new Map<string, EaseFunction>();
+
+function unknownEase(name: string, why: string): Error {
+  return new Error(
+    `unknown ease '${name}': ${why}. Use a function, 'none', 'steps(n)', or one of ` +
+      `${Object.keys(FAMILIES).join(', ')} with .in, .out or .inOut (e.g. 'power2.out').`,
+  );
+}
+
+function parse(name: string): EaseFunction {
+  const trimmed = name.trim();
+  if (trimmed === 'none' || trimmed === 'linear') return linear;
+  const steps = /^steps\(\s*(\d+)\s*\)$/.exec(trimmed);
+  if (steps) {
+    const n = Number(steps[1]);
+    if (!(n > 0)) throw unknownEase(name, 'steps(n) needs n of 1 or more');
+    return (t) => (t >= 1 ? 1 : Math.floor(t * n) / n);
+  }
+  const match = NAME.exec(trimmed);
+  if (!match) throw unknownEase(name, 'not a name the engine can read');
+  const [, family, type = 'out', rawParams] = match;
+  const build = FAMILIES[family!];
+  if (!build) throw unknownEase(name, `no ease family '${family}'`);
+  const params = rawParams ? rawParams.split(',').map((p) => Number(p.trim())) : [];
+  if (params.some((p) => !Number.isFinite(p))) throw unknownEase(name, 'its parameters must be numbers');
+  const curves = build(params);
+  const easeIn = curves.in ?? (curves.out ? (t: number) => 1 - curves.out!(1 - t) : undefined);
+  if (!easeIn) throw unknownEase(name, 'no curve');
+  if (type === 'in') return easeIn;
+  if (type === 'out') return curves.out ?? outOf(easeIn);
+  return curves.inOut ?? inOutOf(easeIn);
+}
+
+/** The function behind an {@link Ease}. Throws on a name it cannot read, naming what it can. */
+export function resolveEase(ease: Ease | undefined): EaseFunction {
+  if (typeof ease === 'function') return ease;
+  const name = ease ?? DEFAULT_EASE;
+  let fn = cache.get(name);
+  if (!fn) {
+    fn = parse(name);
+    cache.set(name, fn);
+  }
+  return fn;
+}

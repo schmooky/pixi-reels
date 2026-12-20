@@ -87,7 +87,7 @@ export class StartPhase<TProfile extends SpeedProfile = SpeedProfile> extends Re
             reel.targetSpeed = PULL_SPEED;
             return ctx.wait(duration);
           }
-          return ctx.gsap.to(reel, {
+          return ctx.tweens.to(reel, {
             speed: PULL_SPEED,
             duration: duration / 1000,
             ease: timing?.ease ?? 'power1.out',
@@ -109,7 +109,7 @@ export class StartPhase<TProfile extends SpeedProfile = SpeedProfile> extends Re
           reel.targetSpeed = live.spinSpeed;
           return ctx.wait(duration);
         }
-        return ctx.gsap.to(reel, {
+        return ctx.tweens.to(reel, {
           speed: live.spinSpeed,
           duration: duration / 1000,
           ease: timing?.ease ?? live.accelerationEase ?? 'power2.in',

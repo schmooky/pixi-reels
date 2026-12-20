@@ -59,12 +59,6 @@ export interface TestReelSetOptions {
   skipMode?: import('../config/types.js').SkipMode;
   /** Initial symbol grid. Same `ColumnTarget[]` form as `ReelSetBuilder.initialFrame`. */
   initialFrame?: ColumnTarget[];
-  /**
-   * gsap instance for this set. Pass a synchronous shim to drive tweens
-   * inline instead of waiting on a real clock. Per set, so two harnesses in
-   * one file cannot clobber each other.
-   */
-  gsap?: import('../utils/gsap.js').Gsap;
 }
 
 export interface TestReelSetHandle {
@@ -72,6 +66,8 @@ export interface TestReelSetHandle {
   ticker: FakeTicker;
   /** Advance the ticker by `ms` milliseconds. */
   advance(ms: number, stepMs?: number): void;
+  /** Tick until `promise` settles. See {@link FakeTicker.runUntil}. */
+  run<T>(promise: Promise<T>, options?: { stepMs?: number; maxMs?: number }): Promise<T>;
   /**
    * Run one full spin that lands on `grid`. Uses `slamStop()` for deterministic
    * synchronous completion. Takes `ColumnTarget[]`, the same shape as
@@ -152,9 +148,6 @@ export function createTestReelSet(opts: TestReelSetOptions = {}): TestReelSetHan
     builder.initialFrame(opts.initialFrame);
   }
 
-  if (opts.gsap) {
-    builder.gsap(opts.gsap);
-  }
   if (opts.orientation) {
     builder.orientation(opts.orientation);
   }
@@ -188,6 +181,9 @@ export function createTestReelSet(opts: TestReelSetOptions = {}): TestReelSetHan
     ticker,
     advance(ms: number, stepMs = 16) {
       ticker.tickFor(ms, stepMs);
+    },
+    run(promise, options) {
+      return ticker.runUntil(promise, options);
     },
     async spinAndLand(grid: ColumnTarget[]) {
       return spinAndLand(reelSet, grid);

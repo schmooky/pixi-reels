@@ -6,14 +6,12 @@
  * reel had landed. Now a still cell keeps its lift through the refill, and a
  * mover comes out from under the mask on its own landing.
  */
-import gsap from 'gsap';
 import { describe, expect, it } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
-import { driveGsapWithTicker } from '../../src/utils/gsapTicker.js';
 import type { ReelSet } from '../../src/index.js';
 
 function make(visible: string[]) {
-  const h = createTestReelSet({
+  return createTestReelSet({
     reels: 1,
     visibleCells: 3,
     symbolIds: ['a', 'b', 'c', 'big'],
@@ -25,16 +23,7 @@ function make(visible: string[]) {
       dropIn: { duration: 100, ease: 'none', cellStagger: 200, distance: 'perHole', cellOrder: 'endFirst' },
     },
     initialFrame: [{ visible }],
-    gsap,
   });
-  const stopDriving = driveGsapWithTicker(h.ticker, gsap);
-  return {
-    ...h,
-    destroy: () => {
-      stopDriving();
-      h.destroy();
-    },
-  };
 }
 
 const lifted = (reelSet: ReelSet, cell: number): boolean =>

@@ -15,25 +15,15 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
-import { driveGsapWithTicker } from '../../src/utils/gsapTicker.js';
-import { DEFAULT_GSAP } from '../../src/utils/gsap.js';
 import { SpeedPresets } from '../../src/config/SpeedPresets.js';
 import type { Ticker } from 'pixi.js';
 
-let stopGsap: (() => void) | null = null;
 let ticker: FakeTicker;
 
 beforeEach(() => {
   ticker = new FakeTicker();
-  stopGsap = driveGsapWithTicker(ticker as unknown as Ticker);
 });
 afterEach(() => {
-  // These tests bail mid-fall and destroy the reel set, leaving in-flight phase
-  // timelines that reference now-destroyed views. Kill them BEFORE restoring
-  // gsap's own ticker, or a lazy tween init reads a null view's `.y`.
-  DEFAULT_GSAP.globalTimeline.clear();
-  stopGsap?.();
-  stopGsap = null;
   ticker.destroy();
 });
 

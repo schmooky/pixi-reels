@@ -335,7 +335,7 @@ export interface ReelSetEvents extends Record<string, unknown[]> {
   'cascade:fall:start': [info: { reelIndex: number }];
   /**
    * Tumble cascade: about to animate one symbol's fall-out. Fires once per
-   * visible symbol per `cascade:fall:start`, right BEFORE the GSAP tween
+   * visible symbol per `cascade:fall:start`, right BEFORE the tween
    * begins. listeners can start parallel tweens on any other view property
    * (scale, alpha, badge text, spine track) and they'll run in sync with
    * the library's `view.y` animation.
@@ -345,7 +345,7 @@ export interface ReelSetEvents extends Record<string, unknown[]> {
    *   - `duration`, `ease`, `distance`. what the library will animate
    *   - `signal`. aborts when the fall is skipped / slammed. Register a
    *     one-shot `signal.addEventListener('abort', cleanup, { once: true })`
-   *     to kill any parallel tweens or `gsap.delayedCall` handles your
+   *     to kill any parallel tweens or `delayedCall` handles your
    *     listener started, so a slam-stop doesn't leave squish / bounce
    *     timers firing after the library has snapped the view to its
    *     final position.
@@ -395,7 +395,7 @@ export interface ReelSetEvents extends Record<string, unknown[]> {
    * larger holes).
    *
    * `signal` aborts when the drop-in is skipped / slammed. Use it to kill
-   * parallel tweens or `gsap.delayedCall` handles (landing squish, bounce,
+   * parallel tweens or `delayedCall` handles (landing squish, bounce,
    * badge animations) so a slam-stop doesn't leave timers firing after
    * the library has snapped the view to its grid position.
    */

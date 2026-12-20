@@ -273,7 +273,7 @@ describe('big symbols', () => {
   });
 
   it('partial-visibility block + nudge = fully reveals the block', async () => {
-    const { reelSet, spinAndLand, destroy } = createTestReelSet({
+    const { reelSet, spinAndLand, run, destroy } = createTestReelSet({
       reels: 1,
       visibleCells: 3,
       bufferSymbols: 1,
@@ -289,11 +289,11 @@ describe('big symbols', () => {
       expect(reelSet.getVisibleGrid()[0]).toEqual(['tall', 'a', 'a']);
       // Nudge down by 1. the anchor slides into visible cell 0, stub
       // moves to cell 1. Block fully visible.
-      const result = await reelSet.nudge(0, {
+      const result = await run(reelSet.nudge(0, {
         distance: 1,
         direction: 'forward',
         incoming: ['b'],
-      });
+      }));
       expect(result.symbols[0]).toBe('tall');
       expect(result.symbols[1]).toBe('tall');
       expect(result.symbols[2]).toBe('a');
@@ -338,7 +338,7 @@ describe('big symbols', () => {
   // regression. Asserting strip-by-index catches that even if a future bug
   // happens to also produce the right `visibleSymbols` accidentally.
   it('nudge DOWN preserves block position when bufferEnd >= 2 (pre-fix: off-by-one)', async () => {
-    const { reelSet, spinAndLand, destroy } = createTestReelSet({
+    const { reelSet, spinAndLand, run, destroy } = createTestReelSet({
       reels: 1,
       visibleCells: 3,
       bufferSymbols: 2, // bufferStart=2 AND bufferEnd=2. total strip = 7.
@@ -366,11 +366,11 @@ describe('big symbols', () => {
       // Block fills all three visible cells. Pre-fix this landed at strip[3]
       // because the wrap fired one tick too early. the tail slipped into
       // bufferEnd and only the top 2/3 of the block stayed visible.
-      const result = await reelSet.nudge(0, {
+      const result = await run(reelSet.nudge(0, {
         distance: 2,
         direction: 'forward',
         incoming: ['a', 'a'],
-      });
+      }));
       expect(result.symbols).toEqual(['tall', 'tall', 'tall']);
 
       const postStrip = reel.symbols.map((s) => s.symbolId);
@@ -383,11 +383,11 @@ describe('big symbols', () => {
       expect(postStrip[5]).not.toBe('tall');
 
       // UP by 2 returns to tail-visible.
-      const result2 = await reelSet.nudge(0, {
+      const result2 = await run(reelSet.nudge(0, {
         distance: 2,
         direction: 'reverse',
         incoming: ['a', 'a'],
-      });
+      }));
       expect(result2.symbols).toEqual(['tall', 'a', 'a']);
 
       const finalStrip = reel.symbols.map((s) => s.symbolId);
@@ -404,7 +404,7 @@ describe('big symbols', () => {
   // bufferEnd. Post-fix the block ends in fully-visible state (anchor at
   // cell 0). This test mirrors that exact scenario verbatim.
   it('DOWN-only nudge from tail-visible lands the block fully visible, not head-visible', async () => {
-    const { reelSet, spinAndLand, destroy } = createTestReelSet({
+    const { reelSet, spinAndLand, run, destroy } = createTestReelSet({
       reels: 1,
       visibleCells: 3,
       bufferSymbols: 2,
@@ -416,11 +416,11 @@ describe('big symbols', () => {
         { visible: ['a', 'a', 'a'], bufferStart: [undefined, 'tall'] },
       ]);
 
-      const result = await reelSet.nudge(0, {
+      const result = await run(reelSet.nudge(0, {
         distance: 2,
         direction: 'forward',
         incoming: ['a', 'a'],
-      });
+      }));
 
       // All three visible cells show the block.
       expect(result.symbols).toEqual(['tall', 'tall', 'tall']);

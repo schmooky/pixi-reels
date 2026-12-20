@@ -1,130 +1,116 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { gsap as defaultGsap } from 'gsap';
-
-/**
- * The gsap instance the sets in this file are built with. v2 binds gsap PER
- * SET at build() time, so a shim has to be installed here and handed to the
- * harness rather than swapped into a module global.
- */
-let syncGsap: typeof defaultGsap = defaultGsap;
 import { createTestReelSet, expectGrid } from '../../src/testing/index.js';
+import type { TestReelSetOptions } from '../../src/testing/index.js';
+import type { Tween, TweenVars } from '../../src/utils/tween.js';
 
 /**
- * Replace gsap.to with a synchronous shim that drives the tween straight to
- * progress=1 and fires onUpdate + onComplete inline. The nudge algorithm
- * itself chunks displacements to under half a slot per call (so a single
- * full-progress onUpdate still wraps each step correctly), so this shim is
- * a faithful test of the placement algorithm without depending on raf.
+ * How the nudge tween runs in this file. Nudge tweens are real tweens on the
+ * set's clock; the mode decides what happens to one the moment it is made.
+ * The harness never ticks on its own, so without a mode a nudge would wait
+ * for frames nobody sends.
  */
-function installSyncGsap(): void {
-  const sync = {
-    ...defaultGsap,
-    to: (target: { p: number }, vars: { onUpdate?: () => void; onComplete?: () => void }) => {
-      target.p = 1;
-      vars.onUpdate?.();
-      vars.onComplete?.();
-      return { kill: vi.fn(), progress: vi.fn() } as unknown as gsap.core.Tween;
-    },
-  } as unknown as typeof defaultGsap;
-  syncGsap = sync;
-}
+type NudgeMode =
+  | { kind: 'sync' }
+  | { kind: 'sequence'; progress: number[] }
+  | { kind: 'deferred'; tweens: Tween[]; kills: { count: number } };
+
+let mode: NudgeMode = { kind: 'sync' };
+
+/** A nudge tween: the one tween that moves a `{ p }` progress holder. */
+const isNudgeTween = (target: object, vars: TweenVars): boolean => 'p' in target && 'p' in vars;
 
 /**
- * Drive the tween through a sequence of intermediate progress values
- * (e.g. simulate an overshooting ease that peaks at p>1 then settles back
- * to 1). Each entry fires `onUpdate`; `onComplete` fires at the end.
- * Used to verify that the overshoot clamp prevents spurious wraps.
+ * Build a harness set and route its nudge tweens through the current mode.
+ * Every other tween runs on the clock untouched.
  */
-function installSequenceGsap(progressSequence: number[]): void {
-  const sync = {
-    ...defaultGsap,
-    to: (target: { p: number }, vars: { onUpdate?: () => void; onComplete?: () => void }) => {
-      for (const p of progressSequence) {
-        target.p = p;
+function make(opts: TestReelSetOptions): ReturnType<typeof createTestReelSet> {
+  const h = createTestReelSet(opts);
+  const tweens = h.reelSet.clock.tweens;
+  const to = tweens.to;
+  vi.spyOn(tweens, 'to').mockImplementation((target: object, vars: TweenVars) => {
+    const tween = to(target, vars);
+    if (!isNudgeTween(target, vars)) return tween;
+    const current = mode;
+    if (current.kind === 'sync') {
+      tween.progress(1);
+    } else if (current.kind === 'sequence') {
+      const holder = target as { p: number };
+      for (const p of current.progress) {
+        holder.p = p;
         vars.onUpdate?.();
       }
-      target.p = 1;
-      vars.onComplete?.();
-      return { kill: vi.fn(), progress: vi.fn() } as unknown as gsap.core.Tween;
-    },
-  } as unknown as typeof defaultGsap;
-  syncGsap = sync;
+      tween.progress(1);
+    } else {
+      tween.pause();
+      const kill = tween.kill.bind(tween);
+      vi.spyOn(tween, 'kill').mockImplementation(() => {
+        if (!tween.isKilled()) current.kills.count++;
+        return kill();
+      });
+      current.tweens.push(tween);
+    }
+    return tween;
+  });
+  return h;
 }
 
 /**
- * gsap.to shim that captures every tween's callbacks but does NOT fire
- * them. Each `to(...)` call is tracked in an array so a multi-reel
- * parallel nudge produces N independent in-flight tweens. The returned
- * controller lets a test fire them all (`fireAll`) or just the live
- * ones (`fireLive`), and exposes a kill counter.
+ * Finish every nudge tween inline: progress straight to 1, firing onUpdate
+ * and onComplete. The nudge algorithm itself chunks displacements to under
+ * half a slot per call (so a single full-progress onUpdate still wraps each
+ * step correctly), so this is a faithful test of the placement algorithm
+ * without driving frames.
  */
-function installDeferredGsap(): {
+function installSync(): void {
+  mode = { kind: 'sync' };
+}
+
+/**
+ * Drive the nudge tween through a sequence of intermediate progress values
+ * (e.g. simulate an overshooting ease that peaks at p>1 then settles back
+ * to 1). Each entry fires `onUpdate`; the tween then completes.
+ * Used to verify that the overshoot clamp prevents spurious wraps.
+ */
+function installSequence(progressSequence: number[]): void {
+  mode = { kind: 'sequence', progress: progressSequence };
+}
+
+/**
+ * Hold every nudge tween paused where it was made. A multi-reel parallel
+ * nudge produces N independent in-flight tweens. The returned controller
+ * lets a test finish the live ones (`fireAll`) and exposes a kill counter.
+ */
+function installDeferred(): {
   fireAll(): void;
   fire(): void; // alias for fireAll. kept for older tests
   killCount: () => number;
 } {
-  type Slot = {
-    onUpdate?: () => void;
-    onComplete?: () => void;
-    target: { p: number };
-    killed: boolean;
-    completed: boolean;
-  };
-  const slots: Slot[] = [];
-  let kills = 0;
-  const sync = {
-    ...defaultGsap,
-    to: (target: { p: number }, vars: { onUpdate?: () => void; onComplete?: () => void }) => {
-      const slot: Slot = {
-        onUpdate: vars.onUpdate,
-        onComplete: vars.onComplete,
-        target,
-        killed: false,
-        completed: false,
-      };
-      slots.push(slot);
-      return {
-        kill: () => { kills++; slot.killed = true; },
-        progress: (p: number) => {
-          if (slot.killed || slot.completed) return;
-          slot.target.p = p;
-          slot.onUpdate?.();
-          if (p === 1) {
-            slot.completed = true;
-            slot.onComplete?.();
-          }
-        },
-      } as unknown as gsap.core.Tween;
-    },
-  } as unknown as typeof defaultGsap;
-  syncGsap = sync;
+  const deferred: NudgeMode = { kind: 'deferred', tweens: [], kills: { count: 0 } };
+  mode = deferred;
   const fireAll = () => {
-    for (const slot of slots) {
-      if (slot.killed || slot.completed) continue;
-      slot.target.p = 1;
-      slot.onUpdate?.();
-      slot.completed = true;
-      slot.onComplete?.();
+    for (const tween of deferred.tweens) {
+      if (tween.isKilled() || tween.isComplete()) continue;
+      tween.progress(1);
     }
   };
   return {
     fireAll,
     fire: fireAll,
-    killCount: () => kills,
+    killCount: () => deferred.kills.count,
   };
 }
 
 describe('nudge', () => {
   beforeEach(() => {
-    installSyncGsap();
+    installSync();
   });
   afterEach(() => {
-    syncGsap = defaultGsap;
+    vi.restoreAllMocks();
   });
 
   describe('down nudge', () => {
     it('shifts the visible window down by 1. incoming becomes the new top', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 3,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -149,7 +135,7 @@ describe('nudge', () => {
     });
 
     it('shifts down by 2 with default buffer=1. exercises the wrap queue', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'x', 'y'],
@@ -168,7 +154,7 @@ describe('nudge', () => {
     });
 
     it('shifts down by 3. every visible cell is incoming', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'x', 'y', 'z'],
@@ -190,7 +176,7 @@ describe('nudge', () => {
 
   describe('up nudge', () => {
     it('shifts the visible window up by 1. incoming becomes the new bottom', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -209,7 +195,7 @@ describe('nudge', () => {
     });
 
     it('shifts up by 2 with default buffer=1', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'x', 'y'],
@@ -230,7 +216,7 @@ describe('nudge', () => {
 
   describe('events', () => {
     it('emits nudge:start and nudge:complete on the reel-set bus', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -257,7 +243,7 @@ describe('nudge', () => {
     });
 
     it('emits phase:enter / phase:exit("nudge") on the per-reel bus', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -281,7 +267,7 @@ describe('nudge', () => {
 
   describe('parallel nudges', () => {
     it('Promise.all across two reels lands independently', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 3,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild', 'star'],
@@ -305,7 +291,7 @@ describe('nudge', () => {
 
   describe('validation', () => {
     it('throws when reel set is currently spinning', async () => {
-      const { reelSet, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'wild'],
@@ -324,7 +310,7 @@ describe('nudge', () => {
     });
 
     it('throws on out-of-range reel', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 2,
         visibleCells: 3,
         symbolIds: ['a', 'wild'],
@@ -343,7 +329,7 @@ describe('nudge', () => {
     });
 
     it('throws on bad distance', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'wild'],
@@ -362,7 +348,7 @@ describe('nudge', () => {
     });
 
     it('throws when incoming length mismatches distance', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'wild'],
@@ -378,7 +364,7 @@ describe('nudge', () => {
     });
 
     it('throws when incoming contains an unregistered symbol', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'wild'],
@@ -394,7 +380,7 @@ describe('nudge', () => {
     });
 
     it('throws when the target reel has an active pin', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'wild'],
@@ -413,7 +399,7 @@ describe('nudge', () => {
 
   describe('post-nudge state', () => {
     it('leaves the reel ready for a normal spin afterward', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -433,7 +419,7 @@ describe('nudge', () => {
     });
 
     it('does NOT re-emit `landed` after a nudge (nudge:complete is the right surface)', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -455,7 +441,7 @@ describe('nudge', () => {
 
   describe('distance bounds', () => {
     it('throws when distance equals the total strip capacity', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -479,7 +465,7 @@ describe('nudge', () => {
     });
 
     it('accepts distance = total - 1 (the largest preserving rotation)', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -506,8 +492,8 @@ describe('nudge', () => {
       // Simulate a back.out-style overshoot: progress climbs to 1.15
       // then settles back to 1. Pre-clamp this would have fired a
       // spurious wrap and corrupted the final frame.
-      installSequenceGsap([0.5, 0.95, 1.15, 1.05, 1.0]);
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSequence([0.5, 0.95, 1.15, 1.05, 1.0]);
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -527,8 +513,8 @@ describe('nudge', () => {
     });
 
     it('overshooting ease on an up-nudge clamps the upward travel', async () => {
-      installSequenceGsap([0.5, 1.15, 1.0]);
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSequence([0.5, 1.15, 1.0]);
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -550,8 +536,8 @@ describe('nudge', () => {
 
   describe('skipNudge', () => {
     it('fast-forwards an in-flight nudge to its landed state', async () => {
-      const deferred = installDeferredGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const deferred = installDeferred();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -577,15 +563,15 @@ describe('nudge', () => {
     });
 
     it('skipNudge() with no reel skips every in-flight nudge', async () => {
-      installSyncGsap(); // resolve immediately so the multi-reel setup works
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync(); // resolve immediately so the multi-reel setup works
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 3,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
       });
       try {
         await spinAndLand([ { visible: ['a', 'b', 'c'] }, { visible: ['a', 'b', 'c'] }, { visible: ['a', 'b', 'c'] } ]);
-        // Use sync gsap so all nudges complete instantly; the skipAll
+        // Sync mode, so all nudges complete instantly; the skipAll
         // call just confirms no error when nothing is in flight.
         await Promise.all([
           reelSet.nudge(0, { distance: 1, direction: 'forward', incoming: ['wild'] }),
@@ -599,7 +585,7 @@ describe('nudge', () => {
     });
 
     it('throws on out-of-range reel', async () => {
-      const { reelSet, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, destroy } = make({
         reels: 2,
         visibleCells: 3,
         symbolIds: ['a'],
@@ -614,7 +600,7 @@ describe('nudge', () => {
 
   describe('AbortSignal', () => {
     it('rejects with AbortError if signal is already aborted on entry', async () => {
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'wild'],
@@ -637,8 +623,8 @@ describe('nudge', () => {
     });
 
     it('rejects with AbortError if signal aborts mid-tween, fires nudge:cancelled, lands deterministically', async () => {
-      const deferred = installDeferredGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const deferred = installDeferred();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -670,8 +656,8 @@ describe('nudge', () => {
 
   describe('startDelay (stagger sugar)', () => {
     it('honors startDelay before mutating the strip', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -694,8 +680,8 @@ describe('nudge', () => {
     });
 
     it('aborting during startDelay rejects with AbortError', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'wild'],
@@ -719,8 +705,8 @@ describe('nudge', () => {
     });
 
     it('removes its abort listener when the delay elapses normally', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -762,8 +748,8 @@ describe('nudge', () => {
 
   describe('destroy mid-nudge', () => {
     it('destroying mid-tween rejects the nudge promise with AbortError, no crash', async () => {
-      const deferred = installDeferredGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const deferred = installDeferred();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -790,8 +776,8 @@ describe('nudge', () => {
 
   describe('nudge:start fires after pre-placement', () => {
     it('the strip already reflects pre-placement when nudge:start fires', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -820,8 +806,8 @@ describe('nudge', () => {
 
   describe('big symbols on the strip', () => {
     it('nudges a 1x2 wild down through fully. anchor at visible cell 0, stub at cell 1', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -852,8 +838,8 @@ describe('nudge', () => {
     });
 
     it('1x2 up-nudge lands anchor in bufferStart with tail visible. block renders correctly', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -889,8 +875,8 @@ describe('nudge', () => {
     });
 
     it('regression: pre-placement does NOT overwrite an OCCUPIED stub of a surviving block', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -932,8 +918,8 @@ describe('nudge', () => {
     });
 
     it('throws when up-nudge would push anchor off the top of the strip', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -959,8 +945,8 @@ describe('nudge', () => {
     });
 
     it('throws when a 1xH block would split. anchor too close to the wrap boundary', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -987,8 +973,8 @@ describe('nudge', () => {
     });
 
     it('throws when incoming includes a big symbol', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         symbolIds: ['a', 'bigW'],
@@ -1011,8 +997,8 @@ describe('nudge', () => {
     });
 
     it('throws on cross-reel (w > 1) blocks involving this reel', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 2,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -1039,8 +1025,8 @@ describe('nudge', () => {
     });
 
     it('cross-reel: nudging the reel that holds only OCCUPIED stubs also throws', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 2,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -1067,8 +1053,8 @@ describe('nudge', () => {
     });
 
     it('1x2 nudges down to half-visible, then up to fully visible again', async () => {
-      installSyncGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      installSync();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 1,
         visibleCells: 3,
         bufferSymbols: 1,
@@ -1106,8 +1092,8 @@ describe('nudge', () => {
 
   describe('multi-reel parallel + cancellation', () => {
     it('Promise.all with one aborted call: others land normally', async () => {
-      const deferred = installDeferredGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const deferred = installDeferred();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 3,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild', 'star'],
@@ -1149,8 +1135,8 @@ describe('nudge', () => {
     });
 
     it('skipNudge() with no arg skips multiple in-flight nudges', async () => {
-      const deferred = installDeferredGsap();
-      const { reelSet, spinAndLand, destroy } = createTestReelSet({ gsap: syncGsap,
+      const deferred = installDeferred();
+      const { reelSet, spinAndLand, destroy } = make({
         reels: 3,
         visibleCells: 3,
         symbolIds: ['a', 'b', 'c', 'wild'],
@@ -1162,7 +1148,7 @@ describe('nudge', () => {
           reelSet.nudge(1, { distance: 1, direction: 'forward', incoming: ['wild'] }),
           reelSet.nudge(2, { distance: 1, direction: 'forward', incoming: ['wild'] }),
         ];
-        // All three are mid-tween (deferred shim doesn't auto-complete).
+        // All three are mid-tween (deferred mode holds them).
         expect(reelSet.reels.every((r) => r.isNudging)).toBe(true);
         // No-arg skipNudge skips every in-flight nudge.
         reelSet.skipNudge();

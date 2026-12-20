@@ -220,7 +220,7 @@ reelSet.resize({ symbolSize: { width: 96, height: 96 }, gap: { x: 4, y: 4 } });
 
 ## Clock
 
-Every reel set runs on its own clock: the ticker delta, its GSAP tweens, its waits (stop delays, gravity holds, win cycles) and its Spine and animated-sprite symbols. Pausing it freezes the whole set mid-spin; resuming continues where it stopped.
+Every reel set runs on its own clock: the ticker delta, its tweens, its waits (stop delays, gravity holds, win cycles) and its Spine and animated-sprite symbols. Pausing it freezes the whole set mid-spin; resuming continues where it stopped.
 
 | Accessor / Method | Signature | Notes |
 |---|---|---|
@@ -228,7 +228,7 @@ Every reel set runs on its own clock: the ticker delta, its GSAP tweens, its wai
 | `resume` | `() => void` | Start it again. |
 | `isPaused` | `readonly boolean` | |
 | `timeScale` | `number` (get/set) | `0.5` is half speed, `2` double. Finite and above `0`; pause for a stop. |
-| `clock` | `readonly ReelClock` | `clock.gsap` is the GSAP the set animates with (tweens made through it pause and scale with the set), `clock.wait(ms, signal?)` a pause- and scale-aware delay. |
+| `clock` | `readonly ReelClock` | `clock.tweens` makes tweens, timelines and delayed calls on the set's clock (the set's ticker advances them; they pause and scale with the set), `clock.wait(ms, signal?)` a pause- and scale-aware delay. |
 
 ```ts
 document.addEventListener('visibilitychange', () => {

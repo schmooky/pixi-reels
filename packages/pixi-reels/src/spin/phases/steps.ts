@@ -1,8 +1,7 @@
-import type { gsap } from 'gsap';
+import type { Animation, Tweener } from '../../utils/tween.js';
 import type { Container } from 'pixi.js';
 import type { Reel } from '../../core/Reel.js';
 import type { SpeedProfile, StepTiming } from '../../config/types.js';
-import type { Gsap } from '../../utils/gsap.js';
 import { noticeError } from '../../utils/notify.js';
 import type { ReelPhase } from './ReelPhase.js';
 
@@ -34,7 +33,8 @@ export interface StepContext<
   readonly anticipated: boolean;
   /** What the controller handed the phase in `run(config)`. */
   config: TConfig;
-  gsap: Gsap;
+  /** Makes tweens on the set's clock; a returned tween is killed when the step is cut. */
+  tweens: Tweener;
   /** `reel.container`, the thing a landing bounce moves. */
   container: Container;
   /** The container property that is the reel's travel axis: `'y'` on a vertical set, `'x'` on a horizontal one. */
@@ -49,7 +49,7 @@ export interface StepContext<
   signal: AbortSignal;
   /** `true` once a quicken has reached this phase, so a step can shorten itself. */
   readonly quickened: boolean;
-  /** Wait `ms` on the gsap clock. Resolves early, aborted, when the step is cut. */
+  /** Wait `ms` on the set's clock. Resolves early, aborted, when the step is cut. */
   wait(ms: number): Promise<void>;
   /**
    * Resolve on the first frame `predicate()` is true, checked from the
@@ -74,11 +74,11 @@ export interface RunningStep extends Cancellable {
 }
 
 /**
- * What a step returns: a gsap tween or timeline (killed on cancel), a
+ * What a step returns: a tween or timeline (killed on cancel), a
  * promise (told to stop through `ctx.signal`), a {@link Cancellable} such as
  * the object `phase.bounce()` returns, or nothing for a step that is instant.
  */
-export type StepResult = gsap.core.Animation | Promise<void> | Cancellable | void;
+export type StepResult = Animation | Promise<void> | Cancellable | void;
 
 /** One step of a phase: a name to address it by, and what it does. */
 export interface PhaseStep<TCtx extends StepContext<any, any> = StepContext<any, any>> {
@@ -154,11 +154,11 @@ export function removeStep<TCtx extends StepContext<any, any>>(
   return [...steps.slice(0, i), ...steps.slice(i + 1)];
 }
 
-const isAnimation = (value: unknown): value is gsap.core.Animation =>
+const isAnimation = (value: unknown): value is Animation =>
   typeof value === 'object' &&
   value !== null &&
-  typeof (value as gsap.core.Animation).kill === 'function' &&
-  typeof (value as gsap.core.Animation).then === 'function';
+  typeof (value as Animation).kill === 'function' &&
+  typeof (value as Animation).then === 'function';
 
 const isCancellable = (value: unknown): value is Cancellable =>
   typeof value === 'object' &&

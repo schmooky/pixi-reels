@@ -462,12 +462,12 @@ export class SpineReelSymbol extends ReelSymbol {
   /**
    * Cascade-destruction override. If the skeleton has the configured
    * `out` (disintegration) animation, play it. Otherwise fall back to the
-   * base class's GSAP scale-and-fade so a partial skeleton still cascades
-   * cleanly. `opts.delay` is honored (seconds, mirrors the GSAP version)
+   * base class's tweened scale-and-fade so a partial skeleton still cascades
+   * cleanly. `opts.delay` is honored (seconds, mirrors the tweened version)
    * so callers can stagger a winning cluster. `opts.signal` aborts
    * the (pre-delay or in-flight) animation early. the resolve fires
    * immediately;
-   * the view is left at `alpha: 0` for parity with the GSAP fallback so
+   * the view is left at `alpha: 0` for parity with the tweened fallback so
    * the destroyed pose is consistent across symbol kinds.
    */
   override async playDestroy(opts?: { delay?: number; signal?: AbortSignal }): Promise<void> {
