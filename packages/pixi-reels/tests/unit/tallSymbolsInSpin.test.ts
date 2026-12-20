@@ -360,6 +360,11 @@ describe.each(['forward', 'reverse'] as const)('Reel.stopFeedRemaining on a %s r
 
       // Ask for the stop while the block is still half-way onto the strip.
       h.reelSet.setResult([{ visible: ['a', 'b', 'a'] }, { visible: ['b', 'a', 'b'] }]);
+      // The stop starts a few promise hops after setResult. Let them all run
+      // now, before the next tick: one microtask turn per tick spreads them
+      // over ticks, and on some random strips the block's last stub wraps in
+      // first, so the stop would start with the block already whole.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
       for (let i = 0; i < 2000 && !resolved; i++) {
         h.ticker.tick(16);
         await Promise.resolve();
@@ -370,11 +375,9 @@ describe.each(['forward', 'reverse'] as const)('Reel.stopFeedRemaining on a %s r
       // While it stops, the count is the frame still to come plus the tail of
       // a block still feeding in, which goes first.
       for (const r of readings) expect(r.count).toBe(r.frame + r.tail);
-      // A forward reel starts its stop in the next tick, with the block still
-      // half-way on: the sequencer alone would have said `frame`, short by
-      // `tail` wraps. (A reverse reel here starts its stop a few ticks later,
-      // after the block is in.)
-      if (direction === 'forward') expect(readings[0].tail).toBeGreaterThan(0);
+      // The stop starts before the next tick, with the block still half-way
+      // on: the sequencer alone would have said `frame`, short by `tail` wraps.
+      expect(readings[0].tail).toBeGreaterThan(0);
       // One per wrap, all the way down: the last wrap feeds the last symbol.
       expect(readings.map((r) => r.count)).toEqual(
         Array.from({ length: readings.length }, (_, i) => readings.length - i),
