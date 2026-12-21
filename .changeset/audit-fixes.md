@@ -1,0 +1,5 @@
+---
+'pixi-reels': major
+---
+
+Fixes from an independent review of the 7.0 clock work. An animation the engine reuses (a step wait, a speed ramp, a landing bounce, a destroy animation, a blur ramp, a cascade track) could be put back on the clock before the clock had swept its old entry, and then moved twice or three times a frame: a spin, slam, spin, slam, spin run with no frame in between started its reels up to a third early. It is now listed once. Destroying a reel set or clock from a tween's own callback no longer throws out of the ticker (which stopped it for good). A tween with a setting it does not take (gsap's `overwrite`), a misspelt property or a bad value now throws when it is made, not on its first frame. Ease tables are measured when baked and dropped for curves they cannot follow within 1e-4 (`expo`, sharp `elastic`); gsap 2 ease names such as `Power2.easeOut` work again. `pause()` and `timeScale()` on a timeline child, and a zero-length tween with `repeat: -1`, now throw instead of being ignored or writing NaN.

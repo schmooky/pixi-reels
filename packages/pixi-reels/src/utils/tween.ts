@@ -91,6 +91,14 @@ export abstract class Animation {
   _time = 0;
   /** @internal Where it starts on the timeline that owns it, in seconds. */
   _slot = 0;
+  /**
+   * @internal The clock whose list still holds this animation. It outlives
+   * `_owner`: a finished or killed entry stays listed until that clock sweeps
+   * it, so a reused animation must not be listed a second time.
+   */
+  _listedOn: object | null = null;
+  /** @internal The clock frame it was put on a clock in; it moves from the next one. */
+  _bornFrame = -1;
   protected _delay: number;
   protected _scale = 1;
   protected _paused: boolean;
@@ -158,7 +166,11 @@ export abstract class Animation {
     return this.progress();
   }
 
-  /** How fast it plays: `2` is double speed. Set it to change speed mid-play. */
+  /**
+   * How fast it plays: `2` is double speed. Set it to change speed mid-play.
+   * Throws on a child of a timeline, which plays on its timeline's time: set
+   * the timeline's instead.
+   */
   timeScale(): number;
   timeScale(value: number): this;
   timeScale(value?: number): number | this {
@@ -166,11 +178,14 @@ export abstract class Animation {
     if (!(value > 0) || !Number.isFinite(value)) {
       throw new RangeError(`Animation.timeScale must be a finite number above 0, got ${String(value)}.`);
     }
+    if (value !== 1 && this._owner instanceof Timeline) throw onTimeline('timeScale()');
     this._scale = value;
     return this;
   }
 
+  /** Stops it where it is. Throws on a child of a timeline: pause the timeline instead. */
   pause(): this {
+    if (this._owner instanceof Timeline) throw onTimeline('pause()');
     this._paused = true;
     return this;
   }
@@ -351,12 +366,25 @@ export class Tween extends Animation {
     if (repeat !== 0 && !(repeat === -1 || (Number.isInteger(repeat) && repeat > 0))) {
       throw new RangeError(`tween repeat must be -1 or a whole number of 0 or more, got ${String(vars.repeat)}.`);
     }
+    if (repeat === -1 && this._dur === 0) {
+      throw new RangeError('tween repeat -1 needs a duration above 0: a zero-length tween cannot loop.');
+    }
     this._repeat = repeat;
     this._total = repeat === -1 ? Number.POSITIVE_INFINITY : this._dur * (repeat + 1);
     this._yoyo = vars.yoyo === true;
     const ease = bakeEase(vars.ease);
     this._table = ease.table;
     this._ease = ease.fn;
+    // Check every end value now, not on the first frame: a throw there would
+    // come out of the ticker and stop it.
+    // The targets are checked too, so a misspelt key fails where it is written.
+    for (const key in vars) {
+      if (isSetting(key)) continue;
+      checkEnd(key, vars[key]);
+      if (from !== null && key in from) continue;
+      if (this._target !== null) number((this._target as Record<string, unknown>)[key], key, this._target);
+      else if (this._targets !== null) for (const t of this._targets) number((t as Record<string, unknown>)[key], key, t);
+    }
     if (from) {
       // fromTo shows its start values at once, as GSAP's does.
       if (this._target !== null) applyFrom(this._target, from);
@@ -461,6 +489,19 @@ export class Tween extends Animation {
       }
     }
   }
+}
+
+/** Throws for an end value a tween cannot reach, with the settings it does take when the key looks like one. */
+function checkEnd(key: string, end: unknown): void {
+  if (typeof end === 'number' && !Number.isNaN(end)) return;
+  if (typeof end === 'string' && (end.startsWith('+=') || end.startsWith('-='))) {
+    if (Number.isFinite(Number(end.slice(2)))) return;
+    throw new TypeError(`tween value for '${key}' is not a number: '${end}'.`);
+  }
+  throw new TypeError(
+    `cannot tween '${key}' to ${JSON.stringify(end)}: tween values are numbers or '+=n' / '-=n'. ` +
+      'The only settings a tween takes are duration, delay, ease, repeat, yoyo, paused, onStart, onUpdate and onComplete.',
+  );
 }
 
 function applyFrom(target: object, from: Record<string, unknown>): void {
@@ -597,6 +638,9 @@ export class Timeline extends Animation implements AnimationOwner {
   /** Add an animation, or a callback, at `position`. */
   add(child: Animation | (() => void), position?: TimelinePosition): this {
     if (typeof child === 'function') return this.call(child, undefined, position);
+    // A child plays on the timeline's time, so its own pause and speed would be ignored.
+    if (child.paused()) throw onTimeline('paused');
+    if (child.timeScale() !== 1) throw onTimeline('timeScale()');
     if (child._owner) child._owner._remove(child);
     const start = this._position(position);
     child._slot = start;
@@ -751,6 +795,13 @@ export class Timeline extends Animation implements AnimationOwner {
     const offset = sign ? Number(amount) * (sign === '-' ? -1 : 1) : 0;
     return base + finite(offset, 'position');
   }
+}
+
+function onTimeline(what: string): Error {
+  return new Error(
+    `a tween on a timeline plays on the timeline's time, so its own ${what} would be ignored: ` +
+      'pause or time-scale the timeline, or run the tween on the clock.',
+  );
 }
 
 function finite(value: number, name: string): number {

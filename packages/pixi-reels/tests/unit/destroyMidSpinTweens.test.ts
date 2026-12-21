@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
+import type { Animation } from '../../src/utils/tween.js';
 
 /**
  * `reelSet.destroy()` must leave nothing of its own running on the set's
@@ -35,8 +36,20 @@ describe('destroy() mid-spin', () => {
     expect(clock.activeAnimations, 'no spin tweens were running, so the test proves nothing')
       .toBeGreaterThan(0);
 
+    // What was running, read before destroy: the clock's own count is 0 after
+    // destroy by construction, so it alone would prove nothing.
+    const running = (clock as unknown as { _anims: Animation[] })._anims.filter((a) => !a.isComplete() && !a.isKilled());
+    expect(running.length).toBeGreaterThan(0);
+
     reelSet.destroy();
 
+    for (const anim of running) expect(anim.isKilled(), 'a spin tween survived destroy()').toBe(true);
+    // Killed tweens write nothing more, even if something still moves them.
+    const reel = reelSet.reels[0]!;
+    const speed = reel.speed;
+    for (const anim of running) anim._advance(1);
+    advance(500);
+    expect(reel.speed).toBe(speed);
     expect(clock.activeAnimations, "destroy() left tweens on the set's clock").toBe(0);
   });
 });

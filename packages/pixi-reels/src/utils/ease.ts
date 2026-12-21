@@ -75,6 +75,8 @@ const FAMILIES: Record<string, Family> = {
 };
 
 const NAME = /^([a-z]+[0-9]?)(?:\.(in|out|inOut))?(?:\(([^)]*)\))?$/;
+/** gsap 2's names, which gsap 3 still reads: `Power2.easeOut`, `Linear.easeNone`. */
+const LEGACY = /^([A-Z][a-z]+[0-9]?)\.ease(In|Out|InOut|None)$/;
 
 const cache = new Map<string, EaseFunction>();
 
@@ -93,6 +95,13 @@ function parse(name: string): EaseFunction {
     const n = Number(steps[1]);
     if (!(n > 0)) throw unknownEase(name, 'steps(n) needs n of 1 or more');
     return (t) => (t >= 1 ? 1 : Math.floor(t * n) / n);
+  }
+  const legacy = LEGACY.exec(trimmed);
+  if (legacy) {
+    const [, family, type] = legacy;
+    const lower = family!.toLowerCase();
+    if (type === 'None' || lower === 'linear') return linear;
+    return parse(`${lower}.${type === 'InOut' ? 'inOut' : type!.toLowerCase()}`);
   }
   const match = NAME.exec(trimmed);
   if (!match) throw unknownEase(name, 'not a name the engine can read');
@@ -124,6 +133,9 @@ export function resolveEase(ease: Ease | undefined): EaseFunction {
 /** Samples in a baked ease table: the curve is read by linear interpolation between them. */
 export const EASE_TABLE_SIZE = 1024;
 
+/** How far a baked table may be off its curve; a curve the table cannot follow this closely is called directly. */
+export const EASE_TABLE_TOLERANCE = 1e-4;
+
 /**
  * @internal An ease ready for a tween's hot loop: a baked table of
  * {@link EASE_TABLE_SIZE} + 1 samples where the curve is smooth enough to
@@ -138,12 +150,15 @@ export interface BakedEase {
 const baked = new Map<string, BakedEase>();
 
 /**
- * @internal Bake `ease` once per name. Interpolating the table is off the
- * true curve by under 1e-4 for every baked ease, well below a pixel; `0` and
- * `1` are exact. Not baked, and called as they are: `steps(n)` (a jump a
- * straight line would smear), `bounce` (kinks where it hits the floor) and
- * `circ` (vertical at its ends): a table is furthest off at exactly those
- * points, and all three are cheap to compute.
+ * @internal Bake `ease` once per name. When it bakes a table it measures it:
+ * at the middle of every gap between samples, where a straight line strays
+ * furthest from a smooth curve, the table must be within
+ * {@link EASE_TABLE_TOLERANCE} of the curve, or it is thrown away and the
+ * curve is called directly. `0` and `1` are exact either way. So `expo`,
+ * sharp `elastic` settings and the like stay exact, and the common curves
+ * (`power`, `sine`, `back`) read from a table. Never baked: `steps(n)` (a
+ * jump a straight line would smear), `bounce` (kinks where it hits the floor)
+ * and `circ` (vertical at its ends).
  */
 export function bakeEase(ease: Ease | undefined): BakedEase {
   if (typeof ease === 'function') return { table: null, fn: ease };
@@ -159,6 +174,13 @@ export function bakeEase(ease: Ease | undefined): BakedEase {
       table[EASE_TABLE_SIZE] = fn(1);
       // One spare sample so a read at exactly 1 needs no bounds check.
       table[EASE_TABLE_SIZE + 1] = table[EASE_TABLE_SIZE]!;
+      for (let i = 0; i < EASE_TABLE_SIZE; i++) {
+        const mid = fn((i + 0.5) / EASE_TABLE_SIZE);
+        if (Math.abs((table[i]! + table[i + 1]!) / 2 - mid) > EASE_TABLE_TOLERANCE) {
+          table = null;
+          break;
+        }
+      }
     }
     entry = { table, fn };
     baked.set(name, entry);

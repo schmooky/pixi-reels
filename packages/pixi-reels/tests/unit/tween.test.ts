@@ -115,8 +115,19 @@ describe('tweens', () => {
   it('fails loudly on a value it cannot tween and on an unknown ease', () => {
     const clock = new ReelClock();
     expect(() => clock.tweens.to({ x: 0 }, { x: 1, ease: 'wobbly.out' })).toThrow(/unknown ease 'wobbly.out'/);
-    clock.tweens.to({ x: 'a' }, { x: 1, duration: 0.1 });
-    expect(() => clock.advance(16)).toThrow(/cannot tween 'x'/);
+    expect(() => clock.tweens.to({ x: 'a' }, { x: 1, duration: 0.1 })).toThrow(/cannot tween 'x'/);
+  });
+
+  it('rejects a setting it does not take, or a misspelt key, when the tween is made', () => {
+    const clock = new ReelClock();
+    const target = { alpha: 0 };
+    expect(() => clock.tweens.to(target, { alpha: 1, overwrite: 'auto' } as never)).toThrow(/cannot tween 'overwrite'/);
+    expect(() => clock.tweens.to(target, { alhpa: 1 } as never)).toThrow(/cannot tween 'alhpa'/);
+    expect(() => clock.tweens.to(target, { alpha: '+=x' } as never)).toThrow(/not a number/);
+    // fromTo takes the start value from its from object.
+    expect(() => clock.tweens.fromTo({} as { x?: number }, { x: 0 }, { x: 1 })).not.toThrow();
+    // Nothing reached the clock, so the frame cannot throw.
+    expect(() => clock.advance(16)).not.toThrow();
   });
 
   it('refuses a tween on a destroyed clock', () => {
@@ -287,20 +298,47 @@ describe('killTweensOf with a list', () => {
 });
 
 describe('the hot path', () => {
-  it('reads a named ease from its baked table within 1e-4 of the curve, exact at 0 and 1', () => {
-    for (const name of ['power1.out', 'power3.in', 'power4.inOut', 'sine.inOut', 'expo.out', 'expo.inOut', 'back.out(1.7)', 'back.inOut', 'elastic.out(1, 0.3)', 'elastic.inOut']) {
+  it('reads every named ease within 1e-4 of its curve, from a table only where the table is that close', () => {
+    const baked = ['power1.out', 'power3.in', 'power4.inOut', 'sine.inOut', 'back.out(1.7)', 'back.inOut', 'back.inOut(3)', 'elastic.inOut'];
+    // Too sharp for a table at this tolerance: these are called directly.
+    const direct = ['expo.out', 'expo.inOut', 'elastic.out(1, 0.3)', 'elastic.out(1, 0.1)', 'elastic.in(2, 0.05)'];
+    for (const name of [...baked, ...direct]) {
       const { table, fn } = bakeEase(name);
-      expect(table, name).not.toBeNull();
-      for (let i = 0; i <= 997; i++) {
-        const p = i / 997;
-        const x = p * EASE_TABLE_SIZE;
-        const k = x | 0;
-        const read = table![k]! + (table![k + 1]! - table![k]!) * (x - k);
-        expect(Math.abs(read - fn(p)), `${name} at ${p}`).toBeLessThan(1e-4);
+      if (baked.includes(name)) expect(table, name).not.toBeNull();
+      else expect(table, name).toBeNull();
+      let worst = 0;
+      // Dense, so a peak between two samples cannot hide.
+      for (let i = 0; i <= 100_000; i++) {
+        const p = i / 100_000;
+        let read = fn(p);
+        if (table) {
+          const x = p * EASE_TABLE_SIZE;
+          const k = x | 0;
+          read = table[k]! + (table[k + 1]! - table[k]!) * (x - k);
+        }
+        worst = Math.max(worst, Math.abs(read - fn(p)));
       }
-      expect(table![0]).toBe(fn(0));
-      expect(table![EASE_TABLE_SIZE]).toBe(fn(1));
+      expect(worst, name).toBeLessThan(1e-4);
+      if (table) {
+        expect(table[0]).toBe(fn(0));
+        expect(table[EASE_TABLE_SIZE]).toBe(fn(1));
+      }
     }
+  });
+
+  it("reads gsap 2's ease names as gsap 3 does", () => {
+    for (const [legacy, name] of [
+      ['Power2.easeOut', 'power2.out'],
+      ['Power3.easeIn', 'power3.in'],
+      ['Sine.easeInOut', 'sine.inOut'],
+      ['Back.easeOut', 'back.out'],
+      ['Expo.easeIn', 'expo.in'],
+    ] as const) {
+      for (const p of [0, 0.1, 0.37, 0.5, 0.81, 1]) expect(resolveEase(legacy)(p), legacy).toBe(resolveEase(name)(p));
+    }
+    expect(resolveEase('Linear.easeNone')(0.3)).toBe(0.3);
+    expect(resolveEase('Power0.easeNone')(0.3)).toBe(0.3);
+    expect(() => resolveEase('Wobble.easeOut')).toThrow(/unknown ease/);
   });
 
   it('calls steps(n), bounce, circ and function eases as they are, unbaked', () => {

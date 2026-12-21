@@ -78,6 +78,9 @@ export class ReelClock implements Disposable, AnimationOwner {
   private _waitsDirty = false;
   private _framesDirty = false;
   private _iterating = false;
+  // Counts frames, so an animation put on the clock during a frame waits for
+  // the next one even when its old entry sits later in the list.
+  private _frame = 0;
   private readonly _listeners = new Set<(state: ClockState) => void>();
   private readonly _tickerRef: TickerRef | null;
   private _parentOff: (() => void) | null = null;
@@ -207,23 +210,26 @@ export class ReelClock implements Disposable, AnimationOwner {
     if (this._paused || this._destroyed || !(ms > 0)) return;
     const clockMs = ms * this._scale;
     const seconds = clockMs / 1000;
+    const frameId = ++this._frame;
     this._iterating = true;
     try {
-      // Bounded by the length at the start: what a callback adds starts next frame.
+      // Bounded by the length at the start: what a callback adds starts next
+      // frame. A callback can destroy the clock, which empties the arrays, so
+      // every loop also stops once that happens.
       const anims = this._anims;
-      for (let i = 0, n = anims.length; i < n; i++) {
+      for (let i = 0, n = anims.length; i < n && !this._destroyed; i++) {
         const anim = anims[i]!;
-        if (anim._owner === this) anim._advance(seconds);
+        if (anim._owner === this && anim._bornFrame !== frameId) anim._advance(seconds);
       }
       const waits = this._waits;
-      for (let i = 0, n = waits.length; i < n; i++) {
+      for (let i = 0, n = waits.length; i < n && !this._destroyed; i++) {
         const wait = waits[i]!;
         if (wait.done) continue;
         wait.remaining -= clockMs;
         if (wait.remaining <= 0) this._finish(wait);
       }
       const frames = this._frameListeners;
-      for (let i = 0, n = frames.length; i < n; i++) {
+      for (let i = 0, n = frames.length; i < n && !this._destroyed; i++) {
         const frame = frames[i]!;
         if (frame.live) frame.fn(clockMs);
       }
@@ -282,7 +288,10 @@ export class ReelClock implements Disposable, AnimationOwner {
     this._parentOff?.();
     this._parentOff = null;
     for (const wait of this._waits.slice()) this._finish(wait);
-    for (const anim of this._anims.slice()) if (anim._owner === this) anim.kill();
+    for (const anim of this._anims.slice()) {
+      if (anim._owner === this) anim.kill();
+      if (anim._listedOn === this) anim._listedOn = null;
+    }
     this._anims.length = 0;
     this._waits.length = 0;
     this._frameListeners.length = 0;
@@ -326,7 +335,13 @@ export class ReelClock implements Disposable, AnimationOwner {
       throw new Error('ReelClock: cannot make a tween on a destroyed clock (its reel set was destroyed).');
     }
     animation._owner = this;
-    this._anims.push(animation);
+    animation._bornFrame = this._frame;
+    // A reused animation can still be listed here, finished or killed and not
+    // swept yet: listing it twice would move it twice a frame.
+    if (animation._listedOn !== this) {
+      animation._listedOn = this;
+      this._anims.push(animation);
+    }
     return animation;
   }
 
@@ -351,6 +366,7 @@ export class ReelClock implements Disposable, AnimationOwner {
       for (let i = 0; i < list.length; i++) {
         const item = list[i]!;
         if (item._owner === this) list[j++] = item;
+        else if (item._listedOn === this) item._listedOn = null;
       }
       list.length = j;
     }

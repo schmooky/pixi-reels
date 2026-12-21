@@ -235,3 +235,116 @@ describe('a hold-and-win board\'s clock', () => {
     ticker.destroy();
   });
 });
+
+describe('an animation reused before the clock sweeps its old entry', () => {
+  const listed = (clock: ReelClock): unknown[] => (clock as unknown as { _anims: unknown[] })._anims;
+
+  it('is listed once, so it moves once a frame, when reused inside its own callback', () => {
+    const clock = new ReelClock();
+    let firedAt = -1;
+    let ms = 0;
+    clock._call(0.1, () => {
+      // Same frame: the call that just fired is free, and still listed.
+      clock._call(0.5, () => {
+        firedAt = ms;
+      });
+    });
+    for (let i = 0; i < 60; i++) {
+      ms += 16;
+      clock.advance(16);
+      expect(new Set(listed(clock)).size).toBe(listed(clock).length);
+    }
+    // Fired at 112 ms; the new call moves from the next frame, so 0.5 s takes
+    // 32 frames more: 112 + 512. Listed twice it fired near 272 ms.
+    expect(firedAt).toBe(624);
+  });
+
+  it('is listed once when killed and reused between frames', () => {
+    const clock = new ReelClock();
+    let firedAt = -1;
+    let ms = 0;
+    clock._call(0.2, () => {}).kill();
+    clock._call(0.5, () => {
+      firedAt = ms;
+    });
+    expect(listed(clock)).toHaveLength(1);
+    for (let i = 0; i < 40; i++) {
+      ms += 16;
+      clock.advance(16);
+    }
+    expect(firedAt).toBe(512);
+  });
+
+  it('keeps a reel set on time through spin, slam, spin, slam, spin with no frame between', async () => {
+    const opts = { reels: 5, visibleCells: 3, symbolIds: ['a', 'b', 'c'] };
+    const a = createTestReelSet(opts);
+    const b = createTestReelSet(opts);
+    for (let round = 0; round < 2; round++) {
+      void a.reelSet.spin().catch(() => {});
+      a.reelSet.setResult(grid(5));
+      a.reelSet.slamStop();
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    // `a` reused its ramps and waits twice without a frame; `b` is fresh.
+    const spinA = a.reelSet.spin();
+    const spinB = b.reelSet.spin();
+    const all = listed(a.reelSet.clock);
+    expect(new Set(all).size, 'an animation is listed twice').toBe(all.length);
+    for (let ms = 0; ms < 800; ms += 16) {
+      a.advance(16);
+      b.advance(16);
+      expect(a.reelSet.reels.map((r) => r.speed), `at ${ms} ms`).toEqual(b.reelSet.reels.map((r) => r.speed));
+    }
+    a.reelSet.setResult(grid(5));
+    b.reelSet.setResult(grid(5));
+    await Promise.all([a.run(spinA), b.run(spinB)]);
+  });
+});
+
+describe('a clock destroyed in the middle of its own frame', () => {
+  it('stops the frame instead of throwing, from a tween callback, a call or a frame listener', () => {
+    for (const how of ['tween', 'call', 'frame'] as const) {
+      const clock = new ReelClock();
+      const other = { x: 0 };
+      if (how === 'tween') clock.tweens.to({ y: 0 }, { y: 1, duration: 0.01, onComplete: () => clock.destroy() });
+      if (how === 'call') clock.tweens.delayedCall(0.01, () => clock.destroy());
+      if (how === 'frame') clock._onFrame(() => clock.destroy());
+      clock.tweens.to(other, { x: 1, duration: 1 });
+      void clock.wait(5);
+      clock._onFrame(() => {});
+      expect(() => clock.advance(16), how).not.toThrow();
+      expect(clock.activeAnimations, how).toBe(0);
+      const x = other.x;
+      clock.advance(16);
+      expect(other.x, how).toBe(x);
+    }
+  });
+
+  it('lets a ticker keep running when a reel set is destroyed from a tween it started', () => {
+    const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: ['a', 'b', 'c'] });
+    h.reelSet.clock.tweens.to({ y: 0 }, { y: 1, duration: 0.01, onComplete: () => h.reelSet.destroy() });
+    h.reelSet.clock.tweens.to({ x: 0 }, { x: 1, duration: 1 });
+    expect(() => h.advance(100)).not.toThrow();
+  });
+});
+
+describe('settings a tween ignores on a timeline', () => {
+  it('refuses pause() or timeScale() on a timeline child, and a child added paused or sped up', () => {
+    const clock = new ReelClock();
+    const tl = clock.tweens.timeline();
+    tl.to({ x: 0 }, { x: 1, duration: 1 });
+    const child = tl.getChildren()[0]!;
+    expect(() => child.pause()).toThrow(/timeline's time/);
+    expect(() => child.timeScale(2)).toThrow(/timeline's time/);
+    expect(() => tl.add(clock.tweens.to({ x: 0 }, { x: 1, paused: true }))).toThrow(/timeline's time/);
+    expect(() => tl.add(clock.tweens.to({ x: 0 }, { x: 1 }).timeScale(2))).toThrow(/timeline's time/);
+    // A plain tween moved onto a timeline is fine.
+    expect(() => tl.add(clock.tweens.to({ x: 0 }, { x: 1 }))).not.toThrow();
+  });
+
+  it('refuses a zero-length tween that loops forever', () => {
+    const clock = new ReelClock();
+    expect(() => clock.tweens.to({ x: 0 }, { x: 1, duration: 0, repeat: -1 })).toThrow(/cannot loop/);
+  });
+});

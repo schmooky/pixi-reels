@@ -8732,8 +8732,9 @@ existed to work around is gone.
 
 Ease names are unchanged: `'power2.out'`, `'back.out(1.7)'`,
 `'elastic.out(1, 0.3)'`, `'steps(4)'` and the rest of the GSAP names work as
-before, in every config that takes an ease. An ease can now also be a
-function `(t) => number`.
+before, in every config that takes an ease, and so do gsap 2's names
+(`'Power2.easeOut'`, `'Sine.easeInOut'`, `'Linear.easeNone'`). An ease can
+now also be a function `(t) => number`.
 
 #### gsap is no longer a peer dependency
 
@@ -8816,13 +8817,18 @@ and numeric property values or `'+=n'` / `'-=n'`. An animation has `kill()`,
 a `Tween`: it moves nothing, so it has no `targets()`.
 
 Named eases are baked into a lookup table the first time they are used and
-read by interpolation, within 1e-4 of the curve. `steps(n)`, `bounce`,
-`circ` and functions you pass run as they are.
+read by interpolation. The table is measured when it is baked: a curve it
+cannot follow within 1e-4 (`expo`, sharp `elastic` settings) runs as it is,
+and so do `steps(n)`, `bounce`, `circ` and functions you pass.
 
 What GSAP has and the tweener does not: labels, `from()`, staggers,
 plugins, reverse and backward seeks, and tweening strings or colours. A
-setting it does not know, or a value that is not a number, throws when the
-tween is made or starts, rather than doing nothing. For those, use gsap in
+setting it does not know (gsap's `overwrite`, say), a misspelt property, or
+a value that is not a number throws when the tween is made, not on a later
+frame, where a throw would stop the ticker. A child of a timeline plays on
+the timeline's time: its own `pause()` and `timeScale()` throw rather than
+being ignored, so pause or time-scale the timeline. A zero-length tween with
+`repeat: -1` throws instead of writing NaN. For any of those, use gsap in
 your own code.
 
 The `Tween`, `Timeline` and `Animation` types replace `gsap.core.Tween`,
