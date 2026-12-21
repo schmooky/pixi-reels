@@ -339,7 +339,7 @@ export type {
 export type { Disposable } from './utils/Disposable.js';
 export { TickerRef } from './utils/TickerRef.js';
 export { ReelClock } from './utils/ReelClock.js';
-export type { ClockState } from './utils/ReelClock.js';
+export type { ClockState, VisibilitySource } from './utils/ReelClock.js';
 export type { TickerCallback } from './utils/TickerRef.js';
 // Tweens on a reel set's clock: `reel.tweens`, a step's `ctx.tweens`, a symbol's `this.tweens`.
 export { Animation, Tween, Timeline } from './utils/tween.js';

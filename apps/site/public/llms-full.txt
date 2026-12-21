@@ -6872,6 +6872,13 @@ menu.on('open', () => reelSet.pause());
 menu.on('close', () => reelSet.resume());
 ```
 
+To pause time whenever the page is hidden, and say so, call `clock.pauseWhenHidden()`. It pauses the clock on `visibilitychange` and resumes it when the page shows again, unless the game paused it itself. `clock.paused` and `clock.subscribe()` then report it, so the game can mute sound or show a paused state. It also stops time where a hidden page still gets frames, such as a frame a lobby hides. On a board, call it on `board.clock`. It returns the function that stops watching; destroying the clock stops it too.
+
+```ts
+const unwatch = reelSet.clock.pauseWhenHidden();
+reelSet.clock.subscribe(({ paused }) => sound.mute(paused));
+```
+
 A symbol class reacts to the clock in `onClockChange(state)`; the built-in Spine and animated-sprite symbols already do.
 
 #### Speed
@@ -8872,6 +8879,12 @@ follows:
 - A hidden tab stops the ticker, so it now stops waits too, along with the
   strips and tweens. A `visibilitychange` handler that pauses the set is no
   longer needed for that. The watchdog also stops while the tab is hidden.
+  When the tab shows again, the round carries on where it was: Pixi caps the
+  first frame back, so nothing jumps to its end. A game that needs a wait or
+  the watchdog to fire in the background (a server timeout, an auto-collect)
+  has to run that on a timer of its own. To make the pause explicit, so the
+  game can react to it, call `reelSet.clock.pauseWhenHidden()` (or
+  `board.clock.pauseWhenHidden()`).
 - A wait resolves on the first frame at or past its time, so it can run up
   to one frame long. At 60 fps that is under 17 ms. The overrun is not
   carried: a loop of back-to-back waits (a win cycle) drifts by up to a
@@ -9038,7 +9051,7 @@ One vertical column of a slot board.
 
 ### ReelClock
 URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelClock/
-One time source for a reel set: pause, resume and time scale apply to everything the set animates.
+Contract for objects that allocate resources and need cleanup. Every class that subscribes to tickers, creates display objects, or holds references must…
 
 ### ReelCurve
 URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelCurve/
@@ -10012,6 +10025,10 @@ The tween factory a reel set''s clock hands out as reel.tweens, ctx.tweens and a
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.TweenVars/
 A tween''s settings and the properties it moves. Every key that is not a setting is a property of the target: a number to tween to, or a ''+=n'' / ''-=n'' string…
 
+### VisibilitySource
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.VisibilitySource/
+What ReelClock.pauseWhenHidden watches: document, or a stand-in with the same shape.
+
 ### Win
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.Win/
 One "win" as the presenter sees it: an ordered set of cells to highlight.
@@ -10673,7 +10690,7 @@ A: Pass `spin({ timeoutMs })` (or a `signal`), if `setResult` never arrives, the
 
 #### Q: How do I keep the reels animating correctly on a hidden/background tab?
 URL: https://pixi-reels.schmooky.dev/faq/spin-015/
-A: Drive the engine from `app.ticker`. Its strips, tweens and waits (stop delays, tumble holds, win cycles, the spin watchdog) all run on that one ticker, so a hidden tab stops all of them together and they carry on where they were when it shows again. No `visibilitychange` handler is needed for the reels.
+A: Drive the engine from `app.ticker`. Its strips, tweens and waits (stop delays, tumble holds, win cycles, the spin watchdog) all run on that one ticker, so a hidden tab stops all of them together and they carry on where they were when it shows again. No `visibilitychange` handler is needed for the reels. To pause time explicitly while the page is hidden, and hear about it (to mute sound, say), call `reelSet.clock.pauseWhenHidden()`; it resumes only a pause it made.
 
 ### Results & forcing outcomes
 URL: https://pixi-reels.schmooky.dev/faq/#result

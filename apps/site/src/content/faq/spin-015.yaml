@@ -6,5 +6,7 @@ answer: Drive the engine from `app.ticker`. Its strips, tweens and waits
   (stop delays, tumble holds, win cycles, the spin watchdog) all run on that
   one ticker, so a hidden tab stops all of them together and they carry on
   where they were when it shows again. No `visibilitychange` handler is
-  needed for the reels.
+  needed for the reels. To pause time explicitly while the page is hidden,
+  and hear about it (to mute sound, say), call
+  `reelSet.clock.pauseWhenHidden()`; it resumes only a pause it made.
 links: []

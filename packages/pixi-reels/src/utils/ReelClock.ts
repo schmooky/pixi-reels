@@ -62,6 +62,20 @@ interface FrameListener {
  * reelSet.timeScale = 0.25; // slow motion, for a review of the feel
  * ```
  */
+function currentDocument(): VisibilitySource {
+  if (typeof document === 'undefined') {
+    throw new Error('ReelClock.pauseWhenHidden(): there is no document here; pass the page to watch.');
+  }
+  return document;
+}
+
+/** What {@link ReelClock.pauseWhenHidden} watches: `document`, or a stand-in with the same shape. */
+export interface VisibilitySource {
+  readonly hidden: boolean;
+  addEventListener(type: 'visibilitychange', listener: () => void): void;
+  removeEventListener(type: 'visibilitychange', listener: () => void): void;
+}
+
 export class ReelClock implements Disposable, AnimationOwner {
   /** Makes tweens, timelines and delayed calls that run on this clock. */
   readonly tweens: Tweener;
@@ -83,6 +97,7 @@ export class ReelClock implements Disposable, AnimationOwner {
   // the next one even when its old entry sits later in the list.
   private _frame = 0;
   private readonly _listeners = new Set<(state: ClockState) => void>();
+  private readonly _visibilityOffs = new Set<() => void>();
   private readonly _tickerRef: TickerRef | null;
   private _parentOff: (() => void) | null = null;
 
@@ -177,6 +192,41 @@ export class ReelClock implements Disposable, AnimationOwner {
     this._paused = false;
     this._notify();
     return true;
+  }
+
+  /**
+   * Pause this clock while the page is hidden (a background tab, a minimised
+   * window, a lobby hiding the game's frame) and resume it when the page is
+   * visible again. Returns the function that stops watching.
+   *
+   * A hidden tab usually stops the ticker anyway, and with it every tween
+   * and wait. This makes it explicit: `paused` and `subscribe()` report it,
+   * so a game can mute sound or show a "paused" state, symbols that follow
+   * the clock (Spine) pause with it, and time also stops where a hidden page
+   * still gets frames. It only resumes a pause it made itself: a clock the
+   * game paused stays paused when the page comes back.
+   *
+   * `page` defaults to `document`; pass anything with `hidden` and the
+   * `visibilitychange` event, such as a test double.
+   */
+  pauseWhenHidden(page: VisibilitySource = currentDocument()): () => void {
+    let pausedHere = false;
+    const sync = (): void => {
+      if (page.hidden) {
+        if (this.pause()) pausedHere = true;
+      } else if (pausedHere) {
+        pausedHere = false;
+        this.resume();
+      }
+    };
+    page.addEventListener('visibilitychange', sync);
+    sync();
+    const stop = (): void => {
+      page.removeEventListener('visibilitychange', sync);
+      this._visibilityOffs.delete(stop);
+    };
+    this._visibilityOffs.add(stop);
+    return stop;
   }
 
   /** A ticker delta in clock time: `0` while paused, scaled otherwise. */
@@ -303,6 +353,7 @@ export class ReelClock implements Disposable, AnimationOwner {
     this._tickerRef?.destroy();
     this._parentOff?.();
     this._parentOff = null;
+    for (const off of [...this._visibilityOffs]) off();
     for (const wait of this._waits.slice()) this._finish(wait);
     for (const anim of this._anims.slice()) {
       if (anim._owner === this) {

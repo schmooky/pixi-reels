@@ -274,6 +274,7 @@
 - [TumbleFallConfig](https://pixi-reels.schmooky.dev/api/interfaces/index.TumbleFallConfig/)
 - [Tweener](https://pixi-reels.schmooky.dev/api/interfaces/index.Tweener/)
 - [TweenVars](https://pixi-reels.schmooky.dev/api/interfaces/index.TweenVars/)
+- [VisibilitySource](https://pixi-reels.schmooky.dev/api/interfaces/index.VisibilitySource/)
 - [Win](https://pixi-reels.schmooky.dev/api/interfaces/index.Win/)
 - [WinLine](https://pixi-reels.schmooky.dev/api/interfaces/index.WinLine/)
 - [WinPresenterOptions](https://pixi-reels.schmooky.dev/api/interfaces/index.WinPresenterOptions/)

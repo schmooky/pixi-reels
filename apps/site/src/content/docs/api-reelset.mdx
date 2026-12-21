@@ -237,6 +237,13 @@ menu.on('open', () => reelSet.pause());
 menu.on('close', () => reelSet.resume());
 ```
 
+To pause time whenever the page is hidden, and say so, call `clock.pauseWhenHidden()`. It pauses the clock on `visibilitychange` and resumes it when the page shows again, unless the game paused it itself. `clock.paused` and `clock.subscribe()` then report it, so the game can mute sound or show a paused state. It also stops time where a hidden page still gets frames, such as a frame a lobby hides. On a board, call it on `board.clock`. It returns the function that stops watching; destroying the clock stops it too.
+
+```ts
+const unwatch = reelSet.clock.pauseWhenHidden();
+reelSet.clock.subscribe(({ paused }) => sound.mute(paused));
+```
+
 A symbol class reacts to the clock in `onClockChange(state)`; the built-in Spine and animated-sprite symbols already do.
 
 ## Speed

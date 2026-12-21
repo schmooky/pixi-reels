@@ -156,6 +156,12 @@ follows:
 - A hidden tab stops the ticker, so it now stops waits too, along with the
   strips and tweens. A `visibilitychange` handler that pauses the set is no
   longer needed for that. The watchdog also stops while the tab is hidden.
+  When the tab shows again, the round carries on where it was: Pixi caps the
+  first frame back, so nothing jumps to its end. A game that needs a wait or
+  the watchdog to fire in the background (a server timeout, an auto-collect)
+  has to run that on a timer of its own. To make the pause explicit, so the
+  game can react to it, call `reelSet.clock.pauseWhenHidden()` (or
+  `board.clock.pauseWhenHidden()`).
 - A wait resolves on the first frame at or past its time, so it can run up
   to one frame long. At 60 fps that is under 17 ms. The overrun is not
   carried: a loop of back-to-back waits (a win cycle) drifts by up to a

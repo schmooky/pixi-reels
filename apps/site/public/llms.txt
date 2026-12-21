@@ -81,5 +81,5 @@ Every page under /mechanics/, /learn/, /reference/ and /faq/ is also served as m
 ## Optional
 
 - [FAQ index](https://pixi-reels.schmooky.dev/llms-faq.txt): 331 answered questions, one link each, grouped by subject.
-- [Generated API index](https://pixi-reels.schmooky.dev/llms-api.txt): 372 exported symbols, one link each.
+- [Generated API index](https://pixi-reels.schmooky.dev/llms-api.txt): 373 exported symbols, one link each.
 - [Full docs](https://pixi-reels.schmooky.dev/llms-full.txt): every page above, each recipe's source and every FAQ answer inlined in one file.
