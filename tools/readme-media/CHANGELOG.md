@@ -1,5 +1,13 @@
 # @pixi-reels/readme-media
 
+## 0.0.3
+
+### Patch Changes
+
+- Updated dependencies [[`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad)]:
+  - pixi-reels@7.0.0
+  - @pixi-reels/kit@0.3.0
+
 ## 0.0.2
 
 ### Patch Changes
