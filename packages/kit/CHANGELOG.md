@@ -1,5 +1,16 @@
 # @pixi-reels/kit
 
+## 0.3.0
+
+### Minor Changes
+
+- [#331](https://github.com/schmooky/pixi-reels/pull/331) [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad) Thanks [@igaming-bulochka](https://github.com/igaming-bulochka)! - The kit no longer depends on gsap. Its symbols animate on the reel set's clock (`this.tweens`), so pausing a set, its `timeScale` and a hidden tab reach `BlurSpriteSymbol`, `CoinSymbol`, `CloverSymbol` and `StickerSymbol` too. `playMotion(rig, name, tweens, on?)` now takes the `Tweener` to run on as its third argument: pass a symbol's `this.tweens` or a clock's `tweens`. `bezierFly(obj, from, to, opts)` takes it as a required `opts.tweens` (`board.clock.tweens` or `reelSet.clock.tweens`); cut a flight short with `tweens.killTweensOf(obj)` on that clock, which still settles the flight's promise.
+
+### Patch Changes
+
+- Updated dependencies [[`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad), [`062b5d3`](https://github.com/schmooky/pixi-reels/commit/062b5d34f27adc960e3418279da0b9d538be16ad)]:
+  - pixi-reels@7.0.0
+
 ## 0.2.3
 
 ### Patch Changes
