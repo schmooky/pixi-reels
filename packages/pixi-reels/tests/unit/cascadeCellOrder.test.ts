@@ -8,65 +8,64 @@
  * backwards, which is why nothing caught it.
  *
  * These assert the stagger OFFSET per cell, not just the tween endpoints.
- * The offset is `tl.to`'s third argument, so the recorder below keeps it --
- * the gravity-axis recorder drops it, and an ordering bug is invisible
- * without it.
+ * The offset is the second argument of `CellTrack.cell`, so the recorder
+ * below keeps it -- the gravity-axis recorder drops it, and an ordering bug
+ * is invisible without it.
  */
-import { describe, expect, it, vi } from 'vitest';
-import { gsap as defaultGsap } from 'gsap';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
+import { CellTrack } from '../../src/cascade/CellTrack.js';
+import type { Container } from 'pixi.js';
 import { resolveCellOrder } from '../../src/cascade/TumbleConfig.js';
 import type { Direction } from '../../src/core/ReelAxis.js';
 
 const CELL = 100;
 const STAGGER = 60;
-/** One stagger step in seconds. what the phases hand gsap as a position. */
+/** One stagger step in seconds. what the phases hand a track as a cell's start. */
 const STEP = STAGGER / 1000;
 
 /**
- * gsap stand-in that records each tween's position on the timeline. Tweens
- * are registered in cell order (0..n-1), so the recorded array indexes by
- * cell and the VALUES say who goes first.
+ * Where the track spy records each cell's start, by view. A track takes its
+ * cells in the order they start, so the recorder keys them by view and the
+ * test reads them back in cell order: the VALUES say who goes first. The
+ * tracks themselves run on the clock as usual.
  */
-function offsetRecordingGsap(offsets: number[]): typeof defaultGsap {
-  const makeTimeline = (vars?: { onComplete?: () => void }) => {
-    const tl: Record<string, unknown> = {};
-    tl.to = (target: Record<string, number>, v: Record<string, unknown>, position?: number) => {
-      const prop = 'y' in v ? 'y' : 'x' in v ? 'x' : null;
-      if (prop) {
-        offsets.push(position ?? 0);
-        target[prop] = v[prop] as number;
-      }
-      return tl;
-    };
-    tl.call = (fn: () => void) => { fn(); return tl; };
-    tl.kill = vi.fn();
-    tl.progress = vi.fn();
-    tl.eventCallback = () => tl;
-    if (vars?.onComplete) queueMicrotask(vars.onComplete);
-    return tl;
-  };
-  return {
-    ...defaultGsap,
-    timeline: makeTimeline,
-    to: (t: Record<string, number>, v: Record<string, unknown>) =>
-      (makeTimeline() as { to: (a: unknown, b: unknown) => unknown }).to(t, v),
-    delayedCall: (_d: number, fn: () => void) => { fn(); return { kill: vi.fn() }; },
-  } as unknown as typeof defaultGsap;
+let startSink = new Map<Container, number>();
+const trackCell = CellTrack.prototype.cell;
+
+beforeEach(() => {
+  vi.spyOn(CellTrack.prototype, 'cell').mockImplementation(function (
+    this: CellTrack,
+    view: Container,
+    at: number,
+    to: number,
+  ) {
+    startSink.set(view, at);
+    return trackCell.call(this, view, at, to);
+  });
+});
+
+/** The recorded starts of reel 0's visible cells, top to bottom. */
+function byCell(h: { reelSet: { reels: Array<{ getSymbolAt(cell: number): { view: Container } }> } }, views?: Container[]): number[] {
+  const list = views ?? [0, 1, 2].map((cell) => h.reelSet.reels[0]!.getSymbolAt(cell).view);
+  return list.map((view) => startSink.get(view) ?? Number.NaN);
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 function makeSet(
   direction: Direction,
-  offsets: number[],
   opts: { gravity?: 'auto' | Direction; cellOrder?: 'auto' | 'endFirst' | 'startFirst' } = {},
 ) {
+  startSink = new Map();
   return createTestReelSet({
     reels: 1,
     visibleCells: 3,
     symbolIds: ['a', 'b'],
     symbolSize: { width: CELL, height: CELL },
     direction,
-    gsap: offsetRecordingGsap(offsets),
     tumble: {
       gravity: opts.gravity,
       fall: { duration: 100, cellStagger: STAGGER, cellOrder: opts.cellOrder },
@@ -81,13 +80,15 @@ async function fallOffsets(
   direction: Direction,
   opts?: { gravity?: 'auto' | Direction; cellOrder?: 'auto' | 'endFirst' | 'startFirst' },
 ): Promise<number[]> {
-  const offsets: number[] = [];
-  const h = makeSet(direction, offsets, opts);
-  offsets.length = 0;
+  const h = makeSet(direction, opts);
+  // The symbols that fall: the visible ones before the spin.
+  const views = [0, 1, 2].map((cell) => h.reelSet.reels[0]!.getSymbolAt(cell).view);
 
   const spin = h.reelSet.spin();
+  // One frame: the fall track is built when its start delay runs out.
+  h.advance(16);
   await Promise.resolve();
-  const recorded = [...offsets];
+  const recorded = byCell(h, views);
 
   h.reelSet.setResult([{ visible: ['b', 'b', 'b'] }]);
   h.reelSet.slamStop();
@@ -104,15 +105,16 @@ async function dropOffsets(
   direction: Direction,
   opts?: { gravity?: 'auto' | Direction; cellOrder?: 'auto' | 'endFirst' | 'startFirst' },
 ): Promise<number[]> {
-  const offsets: number[] = [];
-  const h = makeSet(direction, offsets, opts);
-  offsets.length = 0;
+  const h = makeSet(direction, opts);
 
-  await h.reelSet.refill({
-    winners: [{ reel: 0, cell: 0 }, { reel: 0, cell: 1 }, { reel: 0, cell: 2 }],
-    grid: [{ visible: ['b', 'b', 'b'] }],
-  });
-  const recorded = [...offsets];
+  await h.run(
+    h.reelSet.refill({
+      winners: [{ reel: 0, cell: 0 }, { reel: 0, cell: 1 }, { reel: 0, cell: 2 }],
+      grid: [{ visible: ['b', 'b', 'b'] }],
+    }),
+  );
+  // The symbols that dropped: the visible ones after the refill.
+  const recorded = byCell(h);
   h.destroy();
   return recorded;
 }

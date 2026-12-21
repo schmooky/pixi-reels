@@ -180,7 +180,7 @@ describe('the two buffer ends can be controlled separately', () => {
       // the buffer-start end (`travelSign * polarity > 0`), so the padding
       // the queue draws for the off-window slots is a bufferStart draw.
       h.reelSet.randomSymbols.set({ exclude: ['coin'] }, { slots: 'bufferStart' });
-      await h.reelSet.nudge(0, { distance: 2, direction: 'forward', incoming: ['a', 'a'] });
+      await h.run(h.reelSet.nudge(0, { distance: 2, direction: 'forward', incoming: ['a', 'a'] }));
       expect(startIds(h.reelSet.reels[0])).not.toContain('coin');
     } finally {
       h.destroy();
@@ -191,7 +191,7 @@ describe('the two buffer ends can be controlled separately', () => {
     const h = makeHarness();
     try {
       h.reelSet.randomSymbols.set({ exclude: ['coin'] }, { slots: 'bufferEnd' });
-      await h.reelSet.nudge(0, { distance: 2, direction: 'reverse', incoming: ['a', 'a'] });
+      await h.run(h.reelSet.nudge(0, { distance: 2, direction: 'reverse', incoming: ['a', 'a'] }));
       expect(endIds(h.reelSet.reels[0])).not.toContain('coin');
     } finally {
       h.destroy();
@@ -249,10 +249,10 @@ describe('per-reel pools narrow one reel without touching the others', () => {
       h.reelSet.randomSymbols.set({ weights: { coin: 0, b: 0 } }, { reel: 0 });
 
       // The mid-spin refill happens on wrap, and the phase ramp that gets a
-      // reel there runs on gsap's own clock - which the FakeTicker does not
-      // drive. Drive the motion layer directly instead: the wrap callback is
-      // the code path under test, and this is the only way to see it before
-      // the stop sequencer takes over the feed.
+      // reel there takes many frames of the set's clock. Drive the motion
+      // layer directly instead: the wrap callback is the code path under
+      // test, and this is the only way to see it before the stop sequencer
+      // takes over the feed.
       for (const reel of h.reelSet.reels) {
         reel.beginMotion();
         const step = reel.motion.slotPitch * 0.45;

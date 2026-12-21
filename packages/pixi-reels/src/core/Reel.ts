@@ -1,5 +1,6 @@
 import { Container, type Renderer, type Ticker } from 'pixi.js';
 import type { Disposable } from '../utils/Disposable.js';
+import type { SpeedRamp } from '../spin/phases/SpeedRamp.js';
 import { ReelSymbol } from '../symbols/ReelSymbol.js';
 import type { SymbolFactory } from '../symbols/SymbolFactory.js';
 import type {
@@ -23,7 +24,8 @@ import { columnTargetToStrip, type ColumnTarget } from '../frame/ColumnTarget.js
 import type { ReelViewport } from './ReelViewport.js';
 import type { SpinningMode } from '../spin/modes/SpinningMode.js';
 import { StandardMode } from '../spin/modes/StandardMode.js';
-import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
+import type { Animation, Tween, Tweener } from '../utils/tween.js';
+import type { CellTrack } from '../cascade/CellTrack.js';
 import { ReelClock } from '../utils/ReelClock.js';
 import { noticeError } from '../utils/notify.js';
 import { missingFeature, requireMethod } from './features.js';
@@ -89,7 +91,7 @@ export interface NudgeOptions {
   /** Total animation duration in ms. Defaults to `200 * distance`. */
   duration?: number;
   /**
-   * GSAP easing function name. Defaults to `'power2.out'`. a smooth
+   * Ease name. Defaults to `'power2.out'`. a smooth
    * deceleration with NO overshoot. If you pass an overshooting ease
    * (`back.out(N)`, `elastic.out(...)`), the engine clamps the displacement
    * so wraps never fire past the landing position; the eased value is
@@ -181,12 +183,6 @@ export interface ReelConfig {
    * cell, the same spinning and landed. Defaults to `symbolHeight`.
    */
   spinCellSize?: number;
-  /**
-   * The gsap instance this reel's tweens live on. Defaults to the one
-   * resolved at lib-load time; `ReelSetBuilder.gsap(...)` overrides it PER
-   * SET, so two sets on one stage can use different instances.
-   */
-  gsap?: Gsap;
   /**
    * The owning set's clock, which the reel's own waits run on. A reel built
    * without one gets a clock of its own.
@@ -341,8 +337,11 @@ export class Reel implements Disposable {
   /** @internal */ _visibleCells: number;
   /** @internal */ _bufferStart: number;
   private _mainOffset: number;
-  /** @internal */ readonly _gsap: Gsap;
   /** @internal */ readonly _clock: ReelClock;
+  /** @internal The start phase's speed ramp, reused spin after spin. */
+  _speedRamp: SpeedRamp | null = null;
+  /** @internal The default landing bounce, reused landing after landing. */
+  _bounce: Animation | null = null;
   /** The installed features' methods, which `nudge()` calls. */
   private readonly _methods: Partial<FeatureMethods>;
   private _cellStacking: Stacking;
@@ -381,7 +380,9 @@ export class Reel implements Disposable {
    * tumble fall that handed the reel on early (`fall.overlap`). Each group
    * goes back to the pool when its animation ends, or on `destroy()`.
    */
-  private readonly _flights = new Set<{ symbols: ReelSymbol[]; animation: gsap.core.Animation }>();
+  private readonly _flights = new Set<{ symbols: ReelSymbol[]; animation: Animation }>();
+  /** @internal Cascade tracks this reel's fall and drop-in phases share, run after run. */
+  readonly _cellTracks: CellTrack[] = [];
   /** @internal */ _isNudging = false;
   /**
    * Symbol-id queue consulted by `_onSymbolWrapped` during a nudge. Each
@@ -409,11 +410,11 @@ export class Reel implements Disposable {
   private _landingData: ReadonlyArray<unknown> | null = null;
   private _feedEdge: 'start' | 'end' = 'start';
   /**
-   * GSAP tween handle for the active nudge animation. Stored so `destroy()`
+   * Tween handle for the active nudge animation. Stored so `destroy()`
    * and `skipNudge()` can `kill()` it cleanly; cleared in `onComplete` and
    * on cancellation. `null` between nudges.
    */
-  /** @internal */ _nudgeTween: ReturnType<Gsap['to']> | null = null;
+  /** @internal */ _nudgeTween: Tween | null = null;
   /**
    * Rejection function for the in-flight nudge's promise. Called by
    * `destroy()` and `signal.abort()` so consumers `await`-ing the nudge
@@ -462,8 +463,7 @@ export class Reel implements Disposable {
     this._visibleCells = config.visibleCells;
     this._bufferStart = config.bufferStart;
     this._mainOffset = config.mainOffset ?? 0;
-    this._gsap = config.gsap ?? DEFAULT_GSAP;
-    this._clock = config.clock ?? new ReelClock(this._gsap);
+    this._clock = config.clock ?? new ReelClock();
     this._methods = config.methods ?? {};
     this._cellStacking = config.cellStacking ?? 'ascending';
     this._reelStacking = config.reelStacking ?? 'ascending';
@@ -650,7 +650,7 @@ export class Reel implements Disposable {
    * MultiWays reshape moves it.
    */
   get symbolWidth(): number {
-    return this._axis.toScreen(this._cellCross, this._cellMain).x;
+    return this._axis.orientation === 'vertical' ? this._cellCross : this._cellMain;
   }
 
   /**
@@ -664,7 +664,7 @@ export class Reel implements Disposable {
    * reshape.
    */
   get symbolHeight(): number {
-    return this._axis.toScreen(this._cellCross, this._cellMain).y;
+    return this._axis.orientation === 'vertical' ? this._cellMain : this._cellCross;
   }
 
   /**
@@ -749,9 +749,9 @@ export class Reel implements Disposable {
     return this._spinCellSize;
   }
 
-  /** The gsap instance this reel's tweens live on. Read by every phase. */
-  get gsap(): Gsap {
-    return this._gsap;
+  /** Makes tweens on the set's clock: they pause and scale with it. Read by every phase. */
+  get tweens(): Tweener {
+    return this._clock.tweens;
   }
 
   /** The clock this reel's time runs on: the owning set's. See {@link ReelClock}. */
@@ -1173,7 +1173,8 @@ export class Reel implements Disposable {
     if (!this._atRest && keep === undefined) return;
     const leavingRest = this._atRest;
     this._atRest = false;
-    this._heldLift = new Set((keep ?? []).map((cell) => cell + this._bufferStart));
+    this._heldLift.clear();
+    if (keep) for (let i = 0; i < keep.length; i++) this._heldLift.add(keep[i]! + this._bufferStart);
     for (let i = 0; i < this.symbols.length; i++) {
       const symbol = this.symbols[i];
       // Leaving rest ends the landing: whatever beat the symbol reported on
@@ -1431,7 +1432,7 @@ export class Reel implements Disposable {
 
   /**
    * Shift the reel by `distance` symbol positions, animating the strip with
-   * a GSAP tween and revealing caller-supplied `incoming` symbols. The reel
+   * a tween and revealing caller-supplied `incoming` symbols. The reel
    * must be at rest (post-stop). throws otherwise.
    *
    * The wrap pipeline drives identity changes during the tween: any incoming
@@ -1489,7 +1490,7 @@ export class Reel implements Disposable {
    */
   skipNudge(): void {
     if (!this._isNudging || !this._nudgeTween) return;
-    // GSAP's progress(1) fires onComplete which invokes our finalize +
+    // progress(1) fires onComplete which invokes our finalize +
     // resolves the awaiting promise. Drop the tween reference first so
     // `destroy()` doesn't try to kill an already-completed tween.
     const tween = this._nudgeTween;
@@ -1623,7 +1624,7 @@ export class Reel implements Disposable {
     while (this.symbols.length < newTotal) {
       // The appended slot is always the new tail, i.e. the buffer-end side.
       const id = this._randomProvider.next('bufferEnd', this.reelIndex);
-      const sym = this._symbolFactory.acquire(id);
+      const sym = this._symbolFactory.acquire(id, this._spinPresentationActive);
       const slot = this.symbols.length;
       sym.resize(newSize.width, newSize.height);
       this._placeSymbolView(sym, this._axis.getMain(sym.view), this._effectiveUnmask(id, slot));
@@ -1809,7 +1810,9 @@ export class Reel implements Disposable {
   syncSymbolLayer(): void {
     const layer = this._viewport.symbolLayer;
     if (!layer) return;
-    for (const child of this.container.children) {
+    const children = this.container.children;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i]!;
       if (!child.parentRenderLayer) layer.attach(child);
     }
   }
@@ -1924,7 +1927,7 @@ export class Reel implements Disposable {
    * back to the pool when `animation` completes, or when the reel is
    * destroyed, whichever comes first.
    */
-  detachFlight(animation: gsap.core.Animation): void {
+  detachFlight(animation: Animation): void {
     const symbols: ReelSymbol[] = [];
     for (let i = this._bufferStart; i < this._bufferStart + this._visibleCells; i++) {
       const symbol = this.symbols[i];
@@ -1945,7 +1948,7 @@ export class Reel implements Disposable {
     animation.eventCallback('onComplete', () => this._endFlight(flight));
   }
 
-  private _endFlight(flight: { symbols: ReelSymbol[]; animation: gsap.core.Animation }): void {
+  private _endFlight(flight: { symbols: ReelSymbol[]; animation: Animation }): void {
     if (!this._flights.delete(flight)) return;
     for (const symbol of flight.symbols) {
       symbol.view.alpha = 0;
@@ -2230,10 +2233,14 @@ export class Reel implements Disposable {
    * its neighbours are still spinning their own strips while this reel
    * feeds its anchor. `_finalizeFrame` sizes every anchor again at rest.
    */
-  private _placedSize(symbolId: string): { width: number; height: number } {
+  private _resizePlaced(symbol: ReelSymbol, symbolId: string): void {
+    // The numbers `_blockSize(1, cells)` and `symbolWidth` / `symbolHeight`
+    // give, without the objects: this runs on every wrap and placed cell.
     const size = this._symbolsData[symbolId]?.size;
-    if (size && size.reels === 1 && size.cells > 1) return this._blockSize(1, size.cells);
-    return { width: this.symbolWidth, height: this.symbolHeight };
+    const cells = size && size.reels === 1 && size.cells > 1 ? size.cells : 1;
+    const main = cells === 1 ? this._cellMain : cells * this._cellMain + (cells - 1) * this._mainGap;
+    if (this._axis.orientation === 'vertical') symbol.resize(this._cellCross, main);
+    else symbol.resize(main, this._cellCross);
   }
 
   /** @internal */ _replaceSymbol(index: number, newSymbolId: string): void {
@@ -2277,10 +2284,9 @@ export class Reel implements Disposable {
     // cache. The new symbol may be unmasked → choose parent + offset by id.
     if (isOldStub) {
       this._releaseOccupiedStub(oldSymbol);
-      const newSymbol = this._symbolFactory.acquire(newSymbolId);
+      const newSymbol = this._symbolFactory.acquire(newSymbolId, this._spinPresentationActive);
       const newIsUnmasked = this._effectiveUnmask(newSymbolId, index);
-      const placed = this._placedSize(newSymbolId);
-      newSymbol.resize(placed.width, placed.height);
+      this._resizePlaced(newSymbol, newSymbolId);
       newSymbol.view.alpha = 1;
       // Reset BEFORE placing: on a curved reel the placement is what writes
       // the cell's scale, and a reset after it would flatten the symbol back
@@ -2305,8 +2311,7 @@ export class Reel implements Disposable {
       // placed at one cell by a frame whose block never reached the window.
       const size = this._symbolsData[newSymbolId]?.size;
       if (size && size.reels === 1 && size.cells > 1) {
-        const placed = this._placedSize(newSymbolId);
-        oldSymbol.resize(placed.width, placed.height);
+        this._resizePlaced(oldSymbol, newSymbolId);
       }
       // The instance is reused WITHOUT deactivate/activate, so nothing else
       // resets its animation pose. A symbol that just played a one-shot win
@@ -2342,10 +2347,9 @@ export class Reel implements Disposable {
     }
 
     this._symbolFactory.release(oldSymbol);
-    const newSymbol = this._symbolFactory.acquire(newSymbolId);
+    const newSymbol = this._symbolFactory.acquire(newSymbolId, this._spinPresentationActive);
     const newIsUnmasked = this._effectiveUnmask(newSymbolId, index);
-    const placed = this._placedSize(newSymbolId);
-    newSymbol.resize(placed.width, placed.height);
+    this._resizePlaced(newSymbol, newSymbolId);
     newSymbol.view.alpha = 1;
     // Reset before placing. see the stub-replacement path above.
     newSymbol.view.scale.set(1, 1);

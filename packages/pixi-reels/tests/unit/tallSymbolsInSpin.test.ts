@@ -8,7 +8,6 @@
  * and a block half-way onto the strip finishes before the stop frame starts.
  */
 import { describe, it, expect, vi } from 'vitest';
-import { gsap as defaultGsap } from 'gsap';
 import { RandomSymbolProvider } from '../../src/frame/RandomSymbolProvider.js';
 import { OCCUPIED_SENTINEL } from '../../src/core/Reel.js';
 import type { Reel } from '../../src/core/Reel.js';
@@ -161,25 +160,6 @@ async function tickUntilMidFeed(h: ReturnType<typeof makeHarness>, reel: Reel): 
   throw new Error('no block started within 2000 frames');
 }
 
-const GSAP_KEYS = new Set(['duration', 'ease', 'delay', 'onUpdate', 'onComplete', 'onStart', 'overwrite']);
-
-/**
- * A gsap whose tweens finish inline: every numeric target property jumps to
- * its end value and the callbacks fire at once. The start phase accelerates
- * through a tween, and nothing drives real gsap under the FakeTicker.
- */
-const syncGsap = {
-  ...defaultGsap,
-  to: (target: Record<string, unknown>, vars: Record<string, unknown>) => {
-    for (const [key, value] of Object.entries(vars)) {
-      if (!GSAP_KEYS.has(key)) target[key] = value;
-    }
-    (vars.onUpdate as (() => void) | undefined)?.();
-    (vars.onComplete as (() => void) | undefined)?.();
-    return { kill: vi.fn(), progress: vi.fn() } as unknown as gsap.core.Tween;
-  },
-} as unknown as typeof defaultGsap;
-
 function makeHarness(direction: 'forward' | 'reverse') {
   const h = createTestReelSet({
     reels: 2,
@@ -189,7 +169,6 @@ function makeHarness(direction: 'forward' | 'reverse') {
     symbolData: { tall: { weight: 40, size: { reels: 1, cells: TALL } } },
     bufferSymbols: { start: TALL, end: 1 },
     direction,
-    gsap: syncGsap,
   });
   h.reelSet.speed.addProfile(FAST.name, FAST);
   h.reelSet.setSpeed(FAST.name);
@@ -360,9 +339,20 @@ describe.each(['forward', 'reverse'] as const)('Reel.stopFeedRemaining on a %s r
       );
 
       let resolved = false;
+      let spinning = false;
+      reel.events.on('phase:enter', (name) => {
+        if (name === 'spin') spinning = true;
+      });
       const spin = h.reelSet.spin().then(() => {
         resolved = true;
       });
+      // Past the start ramp first: a result set while the reel still
+      // accelerates waits for the ramp, and the block is in by then.
+      for (let i = 0; i < 200 && !spinning; i++) {
+        h.ticker.tick(16);
+        await Promise.resolve();
+      }
+      expect(spinning).toBe(true);
       await tickUntilMidFeed(h, reel);
       // Spinning, not stopping: nothing to count, even with a block feeding in.
       expect(pendingFeed(reel).length).toBeGreaterThan(0);
@@ -370,6 +360,11 @@ describe.each(['forward', 'reverse'] as const)('Reel.stopFeedRemaining on a %s r
 
       // Ask for the stop while the block is still half-way onto the strip.
       h.reelSet.setResult([{ visible: ['a', 'b', 'a'] }, { visible: ['b', 'a', 'b'] }]);
+      // The stop starts a few promise hops after setResult. Let them all run
+      // now, before the next tick: one microtask turn per tick spreads them
+      // over ticks, and on some random strips the block's last stub wraps in
+      // first, so the stop would start with the block already whole.
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
       for (let i = 0; i < 2000 && !resolved; i++) {
         h.ticker.tick(16);
         await Promise.resolve();
@@ -380,11 +375,9 @@ describe.each(['forward', 'reverse'] as const)('Reel.stopFeedRemaining on a %s r
       // While it stops, the count is the frame still to come plus the tail of
       // a block still feeding in, which goes first.
       for (const r of readings) expect(r.count).toBe(r.frame + r.tail);
-      // A forward reel starts its stop in the next tick, with the block still
-      // half-way on: the sequencer alone would have said `frame`, short by
-      // `tail` wraps. (A reverse reel here starts its stop a few ticks later,
-      // after the block is in.)
-      if (direction === 'forward') expect(readings[0].tail).toBeGreaterThan(0);
+      // The stop starts before the next tick, with the block still half-way
+      // on: the sequencer alone would have said `frame`, short by `tail` wraps.
+      expect(readings[0].tail).toBeGreaterThan(0);
       // One per wrap, all the way down: the last wrap feeds the last symbol.
       expect(readings.map((r) => r.count)).toEqual(
         Array.from({ length: readings.length }, (_, i) => readings.length - i),

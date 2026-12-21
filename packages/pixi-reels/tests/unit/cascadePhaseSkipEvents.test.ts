@@ -79,7 +79,7 @@ describe('CascadeFallPhase. skip event pairing', () => {
     });
     expect(events).toEqual(['start:0']);
 
-    // Force-complete in the middle of the tween (gsap timeline still
+    // Force-complete in the middle of the tween (its timeline still
     // running). this is the slam path the engine takes.
     phase.forceComplete();
     await done;
@@ -187,7 +187,7 @@ describe('CascadeDropInPhase. skip event pairing', () => {
 
     // winnerCells=[1] on a 3-cell reel gives the survivor at cell 0 an
     // `offsetCells=1` slide. i.e. a real gravity-stage job that produces
-    // a non-trivial gsap timeline. Without this, every winner config we
+    // a non-trivial timeline. Without this, every winner config we
     // could choose either leaves no work (the phase finishes
     // synchronously in onEnter before forceComplete runs) or animates
     // new symbols (skipped under role='gravity'). The mid-flight skip

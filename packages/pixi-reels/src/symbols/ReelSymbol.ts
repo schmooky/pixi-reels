@@ -2,10 +2,95 @@ import { Container } from 'pixi.js';
 import type { PerspectiveFactory } from './PerspectiveCell.js';
 import type { Disposable } from '../utils/Disposable.js';
 import type { ReelCellInset, ReelCellQuad, ReelLandingContext } from '../config/types.js';
-import { DEFAULT_GSAP, type Gsap } from '../utils/gsap.js';
+import { Animation, type Tweener } from '../utils/tween.js';
 import type { ClockState, ReelClock } from '../utils/ReelClock.js';
+import { bakeEase, EASE_TABLE_SIZE } from '../utils/ease.js';
 
 const RUNNING: ClockState = { paused: false, timeScale: 1 };
+
+/** The tweener of a symbol with no clock: it cannot make a tween, and has none to kill. */
+function unboundTweener(name: string): Tweener {
+  const refuse = (): never => {
+    throw new Error(
+      `${name}.tweens: this symbol is not bound to a clock. ` +
+        'Symbols built by a reel set are; a symbol built by hand needs bindClock(clock) first.',
+    );
+  };
+  return { to: refuse, fromTo: refuse, timeline: refuse, delayedCall: refuse, killTweensOf: () => {} };
+}
+
+const POP_OUT = bakeEase('back.out(2.5)').table!;
+const IMPLODE_IN = bakeEase('power3.in').table!;
+
+function sample(table: Float64Array, p: number): number {
+  const x = (p >= 1 ? 1 : p) * EASE_TABLE_SIZE;
+  const i = x | 0;
+  const a = table[i]!;
+  return a + (table[i + 1]! - a) * (x - i);
+}
+
+/**
+ * The default `playDestroy` as one animation: a 60 ms pop to 1.1x scale
+ * (`back.out(2.5)`), and from 40 ms on a 140 ms implode of scale and alpha
+ * to 0 (`power3.in`) from wherever the pop had them. Baked into one object
+ * because a cascade destroys every winner on every level: as a timeline it
+ * was four objects a symbol.
+ */
+class Implode extends Animation {
+  private readonly _view: Container;
+  private _scale0 = 1;
+  private _alpha0 = 1;
+  private _imploding = false;
+
+  constructor(view: Container, delay: number) {
+    super(null, delay);
+    this._view = view;
+  }
+
+  /** Play again after `delay` seconds, once the last play finished or was killed. */
+  reuse(delay: number): void {
+    this._rearm();
+    if (delay !== 0) {
+      if (!Number.isFinite(delay) || delay < 0) throw new RangeError(`tween delay must be 0 or more seconds, got ${delay}.`);
+    }
+    this._delay = delay;
+    this._scale0 = 1;
+    this._alpha0 = 1;
+    this._imploding = false;
+  }
+
+  duration(): number {
+    return 0.18;
+  }
+
+  _render(time: number): void {
+    if (this._done || this._killed) return;
+    this._time = time;
+    const t = time - this._delay;
+    if (t < 0) return;
+    this._start();
+    const view = this._view;
+    if (t < 0.04) {
+      const s = 1 + 0.1 * sample(POP_OUT, t / 0.06);
+      view.scale.set(s, s);
+    } else {
+      if (!this._imploding) {
+        this._imploding = true;
+        this._scale0 = 1 + 0.1 * sample(POP_OUT, 0.04 / 0.06);
+        this._alpha0 = view.alpha;
+      }
+      const k = 1 - sample(IMPLODE_IN, (t - 0.04) / 0.14);
+      const s = t >= 0.18 ? 0 : this._scale0 * k;
+      view.scale.set(s, s);
+      view.alpha = t >= 0.18 ? 0 : this._alpha0 * k;
+    }
+    if (t >= 0.18) this._complete();
+  }
+
+  _killTweensOf(target: object): void {
+    if (target === this._view || target === this._view.scale) this.kill();
+  }
+}
 
 /**
  * One visible cell on a reel. the thing that actually draws.
@@ -44,9 +129,9 @@ export abstract class ReelSymbol implements Disposable {
   private _symbolId: string = '';
   private _isDestroyed = false;
 
-  private _gsap: Gsap = DEFAULT_GSAP;
   private _mainAxis: 'x' | 'y' = 'y';
   private _clock: ReelClock | null = null;
+  private _implode: Implode | null = null;
   private _clockOff: (() => void) | null = null;
 
   constructor() {
@@ -54,25 +139,21 @@ export abstract class ReelSymbol implements Disposable {
   }
 
   /**
-   * The gsap instance this symbol should animate on. Use it instead of
-   * importing `gsap` in a subclass: under a symlinked-workspace module
-   * resolution your import and the engine's can be different instances, and
-   * only this one is on the timeline the reel set actually drives.
+   * Makes tweens on the owning set's clock: they advance with the set's
+   * ticker, and pause and scale with the set. Animate a subclass with it.
    *
-   * Bound to the owning set by `SymbolFactory`; falls back to the instance
-   * resolved at lib-load time for a symbol built outside a set.
+   * Bound by `SymbolFactory` when the symbol is created. On a symbol built
+   * outside a set and never bound with {@link bindClock}, making a tween
+   * throws (it would have no clock to run on); `killTweensOf` has nothing
+   * to kill and does nothing, so cleanup paths stay safe.
    */
-  protected get gsap(): Gsap {
-    return this._gsap;
+  protected get tweens(): Tweener {
+    return this._clock?.tweens ?? unboundTweener(this.constructor.name);
   }
 
-  /**
-   * @internal. Called by `SymbolFactory` when the symbol is created, so a
-   * pooled symbol animates on its own set's gsap rather than whichever set
-   * happened to build last.
-   */
-  bindGsap(instance: Gsap): void {
-    this._gsap = instance;
+  /** @internal The clock this symbol is bound to, or `null` before {@link bindClock}. */
+  get _boundClock(): ReelClock | null {
+    return this._clock;
   }
 
   /**
@@ -94,7 +175,7 @@ export abstract class ReelSymbol implements Disposable {
 
   /**
    * The owning set's clock state: paused or not, and its time scale. Tweens
-   * on {@link gsap} follow the clock by themselves; read this (and override
+   * on {@link tweens} follow the clock by themselves; read this (and override
    * {@link onClockChange}) for an animation that runs on its own time, like
    * a Spine skeleton or an `AnimatedSprite`.
    */
@@ -131,7 +212,7 @@ export abstract class ReelSymbol implements Disposable {
   /**
    * Subclass hook: the set was paused, resumed or given a new time scale.
    * Apply it to anything that animates on its own time. The default does
-   * nothing; gsap tweens on {@link gsap} need nothing.
+   * nothing; tweens on {@link tweens} need nothing.
    */
   protected onClockChange(_state: ClockState): void {}
 
@@ -211,6 +292,14 @@ export abstract class ReelSymbol implements Disposable {
    * the visible reel or is recycled from the pool. Resets container
    * transform / filter state for parity with deactivate().
    */
+  /**
+   * @internal `true` only during an `activate()` for a reel that is spinning
+   * and will call `onReelSpinStart(true)` straight after placing this symbol.
+   * A symbol whose spin presentation replaces its live art (a snapshot) can
+   * skip waking that art, which the spin start would put back to sleep.
+   */
+  _joiningSpin = false;
+
   activate(symbolId: string): void {
     this._symbolId = symbolId;
     this.view.visible = true;
@@ -353,25 +442,31 @@ export abstract class ReelSymbol implements Disposable {
       return;
     }
 
+    const clock = this._clock;
+    // Unbound: throw the same error `this.tweens` does.
+    if (!clock) this.tweens.to(view, {});
+    // A brief anticipation pop with overshoot, then a snappy implode of scale
+    // and alpha into the cell centre: see `Implode`.
+    // The symbol's own implode, reused cascade after cascade; a fresh one only
+    // while the last is still playing.
+    let implode = this._implode;
+    if (implode === null || implode._owner !== null) {
+      implode = new Implode(view, delay);
+      this._implode ??= implode;
+    } else {
+      implode.reuse(delay);
+    }
+    clock!._run(implode);
     await new Promise<void>((resolve) => {
-      const tl = this.gsap
-        .timeline({ onComplete: () => {
-          if (signal) signal.removeEventListener('abort', onAbort);
-          resolve();
-        }, delay })
-        // Brief anticipation pop. small upscale, ~60 ms, with overshoot
-        // so the implode reads as a release. No rotation.
-        .to(view.scale, { x: 1.1, y: 1.1, duration: 0.06, ease: 'back.out(2.5)' })
-        // Snap implode. scale -> 0 + alpha -> 0 together, snappy ease-in
-        // so the symbol collapses into the cell centre and is gone.
-        .to(view.scale, { x: 0, y: 0, duration: 0.14, ease: 'power3.in' }, '<+=0.04')
-        .to(view, { alpha: 0, duration: 0.14, ease: 'power3.in' }, '<');
-
       const onAbort = (): void => {
-        tl.kill();
+        implode.kill();
         snapDestroyed();
         resolve();
       };
+      implode.eventCallback('onComplete', () => {
+        if (signal) signal.removeEventListener('abort', onAbort);
+        resolve();
+      });
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
     });
 
@@ -472,31 +567,25 @@ export abstract class ReelSymbol implements Disposable {
       return;
     }
 
+    // Two tweens straight on the clock, no timeline: they start together and
+    // the longer one settles the call.
     await new Promise<void>((resolve) => {
-      const onAbort = (): void => {
-        tl.kill();
-        snapEnd();
+      const done = (): void => {
+        if (signal) signal.removeEventListener('abort', onAbort);
         resolve();
       };
-      const tl = this.gsap.timeline({
-        delay,
-        onComplete: () => {
-          if (signal) signal.removeEventListener('abort', onAbort);
-          resolve();
-        },
-      });
-      if (direction === 'out') {
-        tl.to(view.scale, { x: 0.72, y: 0.72, duration: 0.18, ease: 'power2.in' }).to(
-          view,
-          { alpha: 0, duration: 0.18, ease: 'power2.in' },
-          '<',
-        );
-      } else {
-        tl.to(view.scale, { x: 1, y: 1, duration: 0.2, ease: 'back.out(1.7)' }).to(
-          view,
-          { alpha: 1, duration: 0.16, ease: 'power2.out' },
-          '<',
-        );
+      const out = direction === 'out';
+      const scale = this.tweens.to(view.scale, out
+        ? { x: 0.72, y: 0.72, duration: 0.18, ease: 'power2.in', delay }
+        : { x: 1, y: 1, duration: 0.2, ease: 'back.out(1.7)', delay, onComplete: done });
+      const fade = this.tweens.to(view, out
+        ? { alpha: 0, duration: 0.18, ease: 'power2.in', delay, onComplete: done }
+        : { alpha: 1, duration: 0.16, ease: 'power2.out', delay });
+      function onAbort(): void {
+        scale.kill();
+        fade.kill();
+        snapEnd();
+        resolve();
       }
       if (signal) signal.addEventListener('abort', onAbort, { once: true });
     });

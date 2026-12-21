@@ -36,7 +36,7 @@ async function nudgeSet(set: ReelSet, reel: number, options: NudgeOptions): Prom
   try {
     const result = await set._reels[reel].nudge(options, () => {
       // Fires after Reel.nudge has validated, pre-placed, and snapped:
-      // right before the GSAP tween starts. Now the bus event matches
+      // right before the tween starts. Now the bus event matches
       // observable state.
       set._bus.emit('nudge:start', {
         reelIndex: reel,
@@ -335,7 +335,7 @@ async function nudgeReel(reel: Reel, options: NudgeOptions, onPrepared?: () => v
 
       const state = { p: 0 };
       let lastDisplaced = 0;
-      reel._nudgeTween = reel._gsap.to(state, {
+      reel._nudgeTween = reel.tweens.to(state, {
         p: 1,
         duration: duration / 1000,
         ease,
@@ -343,7 +343,7 @@ async function nudgeReel(reel: Reel, options: NudgeOptions, onPrepared?: () => v
           // Clamp `state.p * totalDelta` to the intended trajectory so
           // overshooting eases (back.out(N), elastic.out, ...) can't fire
           // a spurious wrap past the landing position. The eased curve
-          // is still computed by GSAP; we just don't ride the overshoot
+          // is still computed by the tween; we just don't ride the overshoot
           // into the wrap mechanism.
           const eased = state.p * totalDelta;
           const target = totalDelta > 0

@@ -353,9 +353,9 @@ async function refillTwoStage(
   // Global hold. the beat where the player reads "the wins are gone, the
   // surviving symbols have settled" and any user-code anticipation
   // visuals (multiplier bump, mascot react) play. Two sources race in
-  // PARALLEL via Promise.all: a fixed `gravityHoldMs` setTimeout and a
+  // PARALLEL via Promise.all: a fixed `gravityHoldMs` clock wait and a
   // caller-supplied `gravityHold` promise. Whichever finishes last gates
-  // the drop-in. pass both when you want a min-wall-clock floor under
+  // the drop-in. pass both when you want a minimum hold under
   // an animation that might be fast. Skip during this window bumps the
   // generation; the post-await guard bails before the drop-in stage.
   //

@@ -30,9 +30,10 @@ const FAST: SpeedProfile = {
 };
 
 /**
- * The anticipation phase runs on gsap's own clock (a timeline and a
- * delayedCall), so these tests pump the FakeTicker on real time instead of
- * stepping it, as the anticipation suites do.
+ * The anticipation phase mixes ticker time (its timeline and delayed call run
+ * on the set's clock) with the clock's waits, which run on real timers, so
+ * these tests pump the FakeTicker on real time instead of stepping it, as the
+ * anticipation suites do.
  */
 function makeHarness() {
   const h = createTestReelSet({

@@ -2,8 +2,8 @@
  * Symbol hooks: `onReelIdle()` when the round is over, `onReelAnticipationEnd()`
  * when a reel's tease ends, and `applyDim()` for the win presenter's dim.
  *
- * GSAP self-ticks in node, so phases complete on their own; the FakeTicker is
- * pumped in real time so `reel.update` runs (as in anticipationCurve.test.ts).
+ * The FakeTicker is pumped in real time, so `reel.update` and the phases'
+ * tweens run while the clock's waits pass (as in anticipationCurve.test.ts).
  */
 import { describe, it, expect } from 'vitest';
 import type { Ticker } from 'pixi.js';

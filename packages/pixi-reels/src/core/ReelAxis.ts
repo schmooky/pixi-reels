@@ -31,9 +31,9 @@ export interface ReelAxis {
   readonly direction: Direction;
   /** +1 for 'forward', -1 for 'reverse'. */
   readonly polarity: 1 | -1;
-  /** Pixi / GSAP property key for the travel axis. */
+  /** Pixi / tween property key for the travel axis. */
   readonly mainProp: 'x' | 'y';
-  /** Pixi / GSAP property key for the reel-marching axis. */
+  /** Pixi / tween property key for the reel-marching axis. */
   readonly crossProp: 'x' | 'y';
   /** Which strip edge new symbols enter from: 'start' when polarity > 0. */
   readonly feedEdge: 'start' | 'end';

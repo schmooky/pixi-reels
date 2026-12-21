@@ -1,5 +1,4 @@
 import * as PIXI from 'pixi.js';
-import { gsap } from 'gsap';
 import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
@@ -98,7 +97,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       app.stage.addChild(clone); flyers.add(clone);
       labelAt.get(ck(coin.cell))?.destroy(); labelAt.delete(ck(coin.cell));
       board.release([coin.cell]); // the neighbour clears; its value flies in
-      await bezierFly(clone, from, target, { lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.45 });
+      await bezierFly(clone, from, target, { tweens: board.clock.tweens, lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.45 });
       try { clone.destroy(); } catch {} flyers.delete(clone);
       sum += coin.data!.value!;
       sumText.text = String(sum);
@@ -126,6 +125,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
   return {
     board,
-    cleanup: () => { for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
+    cleanup: () => { for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
   };
 }

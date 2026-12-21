@@ -72,7 +72,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         step('hold', (ctx) => ctx.wait(HOLD_MS), { cut: true }),
         step('slide', (ctx) => {
           note(`reel ${ctx.reel.reelIndex + 1}: ${ctx.quickened ? 'hold CUT' : 'hold played'}, sliding in`);
-          return ctx.gsap.to(ctx.container, {
+          return ctx.tweens.to(ctx.container, {
             [ctx.main]: this._rest,
             duration: ctx.profile.slideMs / 1000,
             ease: 'power2.out',

@@ -1,4 +1,3 @@
-import { gsap } from 'gsap';
 import type { MarrowSpine } from 'pixi-marrow';
 import { RectMaskStrategy, ReelSetBuilder, SpeedPresets, inset } from 'pixi-reels';
 import { SpinePool, SpineReelSymbol } from 'pixi-reels/spine';
@@ -79,7 +78,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
           copy,
           { x: from.x + from.width / 2, y: from.y + from.height / 2 },
           { x: W / 2, y: H + 24 },
-          { duration: 0.7, arriveScale: 0.2 },
+          { tweens: reelSet.clock.tweens, duration: 0.7, arriveScale: 0.2 },
         ).then(() => {
           flying.delete(copy);
           pool.give(spineMap.wild, copy);
@@ -111,7 +110,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       // A flight that is cut short still gives its copy back, to a pool that
       // is gone by then and destroys it.
       pool.destroy();
-      for (const copy of flying) gsap.killTweensOf(copy);
+      for (const copy of flying) reelSet.clock.tweens.killTweensOf(copy);
     },
   };
 }

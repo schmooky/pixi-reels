@@ -24,7 +24,7 @@ describe('swapSymbols', () => {
 
   it('lands the new identities and leaves the cells visible', async () => {
     const h = (harness = makeHarness());
-    await h.reelSet.swapSymbols(CELLS);
+    await h.run(h.reelSet.swapSymbols(CELLS));
 
     const reel = h.reelSet.reels[1];
     for (const cell of [0, 1, 2]) {
@@ -42,13 +42,13 @@ describe('swapSymbols', () => {
     let idAtSwap = '';
     let alphaAtSwap = -1;
 
-    await h.reelSet.swapSymbols(CELLS, {
+    await h.run(h.reelSet.swapSymbols(CELLS, {
       onSwapped: () => {
         const sym = reel.getSymbolAt(0)!;
         idAtSwap = sym.symbolId;
         alphaAtSwap = sym.view.alpha;
       },
-    });
+    }));
 
     // The identity is already the new one at the midpoint...
     expect(idAtSwap).toBe('c');
@@ -62,13 +62,13 @@ describe('swapSymbols', () => {
     const reel = h.reelSet.reels[1];
     // The initial fill is random over the registered ids, so pin the cell first.
     h.reelSet.setSymbolAt(1, 0, 'a');
-    await h.reelSet.swapSymbols(CELLS, { skipOut: true });
+    await h.run(h.reelSet.swapSymbols(CELLS, { skipOut: true }));
     expect(reel.getSymbolAt(0)!.symbolId).toBe('c');
   });
 
   it('leaves the new symbols hidden under skipIn, for the caller to reveal', async () => {
     const h = (harness = makeHarness());
-    await h.reelSet.swapSymbols(CELLS, { skipIn: true });
+    await h.run(h.reelSet.swapSymbols(CELLS, { skipIn: true }));
     const sym = h.reelSet.reels[1].getSymbolAt(0)!;
     expect(sym.symbolId).toBe('c');
     expect(sym.view.alpha).toBe(0);
@@ -79,7 +79,7 @@ describe('swapSymbols', () => {
     const controller = new AbortController();
     controller.abort();
 
-    await h.reelSet.swapSymbols(CELLS, { signal: controller.signal, holdMs: 5000 });
+    await h.run(h.reelSet.swapSymbols(CELLS, { signal: controller.signal, holdMs: 5000 }));
 
     const reel = h.reelSet.reels[1];
     for (const cell of [0, 1, 2]) {
@@ -94,7 +94,7 @@ describe('swapSymbols', () => {
   it('does not leave the promoted zIndex behind', async () => {
     const h = (harness = makeHarness());
     const reel = h.reelSet.reels[1];
-    await h.reelSet.swapSymbols(CELLS);
+    await h.run(h.reelSet.swapSymbols(CELLS));
     // The bump exists so an overshooting entrance is not clipped; it must not
     // survive the call, or every revealed cell outranks the board forever.
     expect(reel.getSymbolAt(0)!.view.zIndex).not.toBe(1000);
@@ -104,7 +104,7 @@ describe('swapSymbols', () => {
     const h = (harness = makeHarness());
     const sym = h.reelSet.reels[0].getSymbolAt(0)!;
     sym.view.zIndex = 7;
-    await sym.playOut();
+    await h.run(sym.playOut());
     expect(sym.view.zIndex).toBe(7);
   });
 
@@ -137,7 +137,7 @@ describe('playIn / playOut', () => {
   it('playOut leaves the symbol hidden at a resting scale', async () => {
     const h = (harness = makeHarness());
     const sym = h.reelSet.reels[0].getSymbolAt(0)!;
-    await sym.playOut();
+    await h.run(sym.playOut());
     expect(sym.view.alpha).toBe(0);
     // Hidden is still a legal resting pose, or pool reuse inherits the shrink.
     expect(sym.view.scale.x).toBe(1);
@@ -147,7 +147,7 @@ describe('playIn / playOut', () => {
     const h = (harness = makeHarness());
     const sym = h.reelSet.reels[0].getSymbolAt(0)!;
     expect(sym.view.alpha).toBe(1);
-    await sym.playIn();
+    await h.run(sym.playIn());
     expect(sym.view.alpha).toBe(1);
     expect(sym.view.scale.x).toBe(1);
   });
@@ -157,7 +157,7 @@ describe('playIn / playOut', () => {
     const sym = h.reelSet.reels[0].getSymbolAt(0)!;
     const controller = new AbortController();
     controller.abort();
-    await sym.playIn({ signal: controller.signal });
+    await h.run(sym.playIn({ signal: controller.signal }));
     expect(sym.view.alpha).toBe(1);
     expect(sym.view.scale.x).toBe(1);
   });
@@ -166,7 +166,7 @@ describe('playIn / playOut', () => {
     const h = (harness = makeHarness());
     const sym = h.reelSet.reels[0].getSymbolAt(0)!;
     const { x, y } = sym.view.pivot;
-    await sym.playOut();
+    await h.run(sym.playOut());
     expect(sym.view.pivot.x).toBe(x);
     expect(sym.view.pivot.y).toBe(y);
   });

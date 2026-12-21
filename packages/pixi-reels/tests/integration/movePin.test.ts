@@ -1,10 +1,11 @@
 /**
  * movePin. state + visual + event integration tests.
  *
- * GSAP drives the flight animation in real time. Tests use `duration: 1`
- * (one millisecond) so the promise resolves fast enough for vitest's
- * default timeout. State changes (pin map update, vacated cell backfill)
- * are synchronous and happen before the tween starts.
+ * The flight is a tween on the set's clock, so each move runs under
+ * `h.run()`, which ticks the harness ticker until it settles. Tests use
+ * `duration: 1` (one millisecond) so one frame lands it. State changes (pin
+ * map update, vacated cell backfill) are synchronous and happen before the
+ * tween starts.
  */
 import { describe, it, expect } from 'vitest';
 import { createTestReelSet, captureEvents } from '../../src/testing/index.js';
@@ -27,10 +28,10 @@ describe('movePin. state', () => {
       expect(h.reelSet.getPin(2, 1)).toBeDefined();
       expect(h.reelSet.getPin(1, 1)).toBeUndefined();
 
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
         duration: 1,
         backfill: 'filler',
-      });
+      }));
 
       expect(h.reelSet.getPin(2, 1)).toBeUndefined();
       const moved = h.reelSet.getPin(1, 1);
@@ -51,10 +52,10 @@ describe('movePin. state', () => {
         turns: 'permanent',
         payload: { multiplier: 3, tier: 'gold' },
       });
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 3, cell: 2 }, {
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 3, cell: 2 }, {
         duration: 1,
         backfill: 'filler',
-      });
+      }));
       const pin = h.reelSet.getPin(3, 2);
       expect(pin?.payload).toEqual({ multiplier: 3, tier: 'gold' });
       expect(pin?.turns).toBe('permanent');
@@ -69,10 +70,10 @@ describe('movePin. state', () => {
       h.reelSet.pin(2, 1, 'wild');
       expect(h.reelSet.reels[2].getVisibleSymbols()[1]).toBe('wild');
 
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
         duration: 1,
         backfill: 'filler',
-      });
+      }));
 
       expect(h.reelSet.reels[2].getVisibleSymbols()[1]).toBe('filler');
     } finally {
@@ -84,10 +85,10 @@ describe('movePin. state', () => {
     const h = makeHarness();
     try {
       h.reelSet.pin(2, 1, 'wild');
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 0 }, {
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 0 }, {
         duration: 1,
         backfill: 'filler',
-      });
+      }));
       expect(h.reelSet.reels[1].getVisibleSymbols()[0]).toBe('wild');
     } finally {
       h.destroy();
@@ -176,7 +177,7 @@ describe('movePin. self-move', () => {
       h.reelSet.pin(2, 1, 'wild', { turns: 2 });
       const events = captureEvents(h.reelSet, ['pin:moved', 'pin:expired']);
 
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 2, cell: 1 }, { duration: 1 });
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 2, cell: 1 }, { duration: 1 }));
 
       // Pin is still there, turns unchanged
       expect(h.reelSet.getPin(2, 1)?.turns).toBe(2);
@@ -198,10 +199,10 @@ describe('movePin. events', () => {
       h.reelSet.pin(2, 1, 'wild', { turns: 3 });
       const events = captureEvents(h.reelSet, ['pin:moved']);
 
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
         duration: 1,
         backfill: 'filler',
-      });
+      }));
 
       expect(events.length).toBe(1);
       const [pin, from] = events[0].args as [unknown, unknown];
@@ -225,18 +226,18 @@ describe('movePin. chained moves', () => {
       h.reelSet.pin(4, 1, 'wild', { turns: 'permanent' });
 
       // Walk left
-      await h.reelSet.movePin({ reel: 4, cell: 1 }, { reel: 3, cell: 1 }, {
+      await h.run(h.reelSet.movePin({ reel: 4, cell: 1 }, { reel: 3, cell: 1 }, {
         duration: 1,
         backfill: 'filler',
-      });
-      await h.reelSet.movePin({ reel: 3, cell: 1 }, { reel: 2, cell: 1 }, {
+      }));
+      await h.run(h.reelSet.movePin({ reel: 3, cell: 1 }, { reel: 2, cell: 1 }, {
         duration: 1,
         backfill: 'filler',
-      });
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
+      }));
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
         duration: 1,
         backfill: 'filler',
-      });
+      }));
 
       expect(h.reelSet.pins.size).toBe(1);
       expect(h.reelSet.getPin(1, 1)).toBeDefined();
@@ -264,14 +265,14 @@ describe('movePin. flight callbacks', () => {
       // the outer assertion runs.
       let capturedSymbolId: string | null = null;
       let capturedHasView = false;
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
         duration: 1,
         backfill: 'filler',
         onFlightCreated: (flight) => {
           capturedSymbolId = (flight as { symbolId: string }).symbolId;
           capturedHasView = !!(flight as { view: unknown }).view;
         },
-      });
+      }));
 
       expect(capturedSymbolId).toBe('wild');
       expect(capturedHasView).toBe(true);
@@ -288,7 +289,7 @@ describe('movePin. flight callbacks', () => {
       const order: string[] = [];
       let flightRef: unknown = null;
 
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
         duration: 1,
         backfill: 'filler',
         onFlightCreated: (flight) => {
@@ -299,7 +300,7 @@ describe('movePin. flight callbacks', () => {
           order.push('completed');
           expect(flight).toBe(flightRef);
         },
-      });
+      }));
 
       expect(order).toEqual(['created', 'completed']);
     } finally {
@@ -312,7 +313,7 @@ describe('movePin. flight callbacks', () => {
     try {
       h.reelSet.pin(2, 1, 'wild');
 
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 1, cell: 1 }, {
         duration: 1,
         backfill: 'filler',
         onFlightCreated: () => {
@@ -321,7 +322,7 @@ describe('movePin. flight callbacks', () => {
         onFlightCompleted: () => {
           throw new Error('boom again');
         },
-      });
+      }));
 
       expect(h.reelSet.getPin(2, 1)).toBeUndefined();
       expect(h.reelSet.getPin(1, 1)).toBeDefined();
@@ -347,13 +348,13 @@ describe('movePin. flight placement (A1)', () => {
 
       h.reelSet.pin(2, 1, 'wild');
       let flightY: number | undefined;
-      await h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 3, cell: 1 }, {
+      await h.run(h.reelSet.movePin({ reel: 2, cell: 1 }, { reel: 3, cell: 1 }, {
         duration: 1,
         backfill: 'filler',
         onFlightCreated: (flight) => {
           flightY = (flight as { view: { y: number } }).view.y;
         },
-      });
+      }));
 
       expect(flightY).toBe(OFFSET + slot);
     } finally {

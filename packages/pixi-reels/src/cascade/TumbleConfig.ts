@@ -13,8 +13,8 @@ export interface TumbleFallConfig {
   duration?: number;
 
   /**
-   * GSAP easing string for the fall trajectory. Default `'sine.in'`
-   * (gravity feel). Anything from gsap.com/docs/v3/Eases works.
+   * Ease name for the fall trajectory. Default `'sine.in'` (gravity
+   * feel). Any name {@link resolveEase} reads works (the GSAP names).
    */
   ease?: string;
 
@@ -64,7 +64,7 @@ export interface TumbleDropInConfig {
   duration?: number;
 
   /**
-   * GSAP easing string for the drop-in trajectory. Default `'power2.out'`
+   * Ease name for the drop-in trajectory. Default `'power2.out'`
    *. symbols decelerate cleanly into their slot with NO overshoot, which
    * matches the canonical commercial-slot pattern: fall straight in, then
    * play a per-symbol landing spine animation. Use `'back.out(1.5)'` for a

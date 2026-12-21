@@ -36,9 +36,17 @@ function deferred(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 
+/** Tick `ms` of clock time, yielding between frames so awaits run. */
+async function pump(ticker: FakeTicker, ms: number): Promise<void> {
+  for (let t = 0; t < ms; t += 16) {
+    ticker.tick(16);
+    await new Promise((r) => setTimeout(r, 0));
+  }
+}
+
 describe('refill. gravityHold promise', () => {
   it('drop-in waits for the gravityHold promise (no gravityHoldMs)', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -61,8 +69,8 @@ describe('refill. gravityHold promise', () => {
       gravityHold: hold,
     });
 
-    // Yield so gravity stage runs to completion.
-    await new Promise((r) => setTimeout(r, 5));
+    // Tick so the gravity stage runs to completion.
+    await pump(ticker, 32);
 
     // Gravity should have ended on every reel; drop-in should NOT have
     // started yet because the promise hasn't resolved.
@@ -71,13 +79,13 @@ describe('refill. gravityHold promise', () => {
 
     // Release the promise. drop-in must start now.
     releaseHold();
-    await refilling;
+    await ticker.runUntil(refilling);
     expect(order.filter((e) => e.startsWith('dropIn:start')).length).toBe(3);
     destroy();
   });
 
   it('drop-in waits for the LATER of gravityHoldMs and gravityHold (Promise.all semantics)', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -100,35 +108,38 @@ describe('refill. gravityHold promise', () => {
       gravityHold: hold,       // long-running async (test holds it)
     });
 
-    // Wait long enough for gravityHoldMs to elapse on its own.
-    await new Promise((r) => setTimeout(r, 60));
+    // Tick long enough for gravityHoldMs to elapse on its own.
+    await pump(ticker, 64);
 
-    // Even though setTimeout has fired, the promise is still pending
+    // Even though the fixed hold ran out, the promise is still pending
     // -> drop-in must not have started.
     expect(order.filter((e) => e === 'gravity:end').length).toBe(3);
     expect(order.filter((e) => e === 'dropIn:start').length).toBe(0);
 
     releaseHold();
-    await refilling;
+    await ticker.runUntil(refilling);
     expect(order.filter((e) => e === 'dropIn:start').length).toBe(3);
     destroy();
   });
 
   it('a fast gravityHold still respects gravityHoldMs as a floor', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
     ]);
 
+    // The hold runs on the set's clock: time it in ticker time.
+    let now = 0;
+    ticker.add((t) => (now += t.deltaMS));
     let dropInTime = 0;
     let gravityEndTime = 0;
-    reelSet.events.on('cascade:gravity:end',  () => { gravityEndTime = performance.now(); });
+    reelSet.events.on('cascade:gravity:end',  () => { gravityEndTime = now; });
     reelSet.events.on('cascade:dropIn:start', () => {
-      if (dropInTime === 0) dropInTime = performance.now();
+      if (dropInTime === 0) dropInTime = now;
     });
 
-    await reelSet.refill({
+    await ticker.runUntil(reelSet.refill({
       winners: [{ reel: 0, cell: 2 }, { reel: 1, cell: 2 }, { reel: 2, cell: 2 }],
       grid: [
         { visible: ['d', 'a', 'a'] },
@@ -140,22 +151,24 @@ describe('refill. gravityHold promise', () => {
       // Already-resolved promise. finishes immediately. The MS floor
       // must still apply.
       gravityHold: Promise.resolve(),
-    });
+    }));
 
     // The hold should be >= 80ms (the floor), not ~0ms (the promise).
-    expect(dropInTime - gravityEndTime).toBeGreaterThanOrEqual(70);
+    expect(dropInTime - gravityEndTime).toBeGreaterThanOrEqual(80);
     destroy();
   });
 
   it('onGravityComplete fires AFTER both gravityHoldMs and gravityHold resolve', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const harness = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
     ]);
+    const { reelSet, destroy } = harness;
 
     const order: string[] = [];
     const { promise: hold, resolve: releaseHold } = deferred();
+    const { ticker } = harness;
     reelSet.events.on('cascade:gravity:end',  () => order.push('gravity:end'));
     reelSet.events.on('cascade:dropIn:start', () => order.push('dropIn:start'));
 
@@ -172,13 +185,13 @@ describe('refill. gravityHold promise', () => {
       onGravityComplete: () => { order.push('callback'); },
     });
 
-    await new Promise((r) => setTimeout(r, 50));
+    await pump(ticker, 48);
     // ms has fired but promise is pending -> callback hasn't run, drop-in not started.
     expect(order).not.toContain('callback');
     expect(order.filter((e) => e === 'dropIn:start').length).toBe(0);
 
     releaseHold();
-    await refilling;
+    await ticker.runUntil(refilling);
 
     // Order: every gravity:end -> callback -> every dropIn:start.
     const callbackIdx = order.indexOf('callback');
@@ -241,7 +254,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
     // Before the fix, the runCascade body called the builder while
     // assembling the refill args, which lined the side effects up with
     // refill-START, not refill gravity-END. This test pins the contract.
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -253,7 +266,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
     reelSet.events.on('cascade:dropIn:start', (info) => timeline.push(`dropIn:start:${info.reelIndex}`));
 
     let detects = 0;
-    await reelSet.runCascade({
+    await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         detects += 1;
         if (detects > 1) return [];
@@ -267,7 +280,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
         timeline.push('builder:invoked');
         return Promise.resolve();
       },
-    });
+    }));
 
     // Find the builder marker. It must appear AFTER every reel's
     // `cascade:gravity:end` and BEFORE every reel's `cascade:dropIn:start`.
@@ -287,7 +300,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
   });
 
   it('invokes gravityHold once per chain stage and awaits the result', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -296,7 +309,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
     const holdsBuilt: Array<{ chain: number; winnersCount: number }> = [];
     let callsDetect = 0;
 
-    await reelSet.runCascade({
+    await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         callsDetect += 1;
         if (callsDetect > 2) return [];
@@ -311,7 +324,7 @@ describe('runCascade. gravityHold per-cascade promise builder', () => {
         // Tiny delay so the await is observably non-trivial.
         return new Promise((r) => setTimeout(r, 5));
       },
-    });
+    }));
 
     // Two refill stages -> gravityHold called twice with chain 1 and 2.
     expect(holdsBuilt).toEqual([

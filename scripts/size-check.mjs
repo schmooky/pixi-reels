@@ -70,7 +70,7 @@ async function measure(contents) {
     minify: true,
     format: 'esm',
     write: false,
-    external: ['pixi.js', 'gsap', 'pixi-marrow', 'pixi-silk'],
+    external: ['pixi.js', 'pixi-marrow', 'pixi-silk'],
     logLevel: 'silent',
   });
   const buf = result.outputFiles[0].contents;
@@ -95,7 +95,7 @@ const baseline = loadBaseline();
 const next = {};
 let failed = false;
 
-console.log('\nBundle size report (production build, minified, gzipped; pixi.js, gsap, pixi-marrow, pixi-silk external)');
+console.log('\nBundle size report (production build, minified, gzipped; pixi.js, pixi-marrow, pixi-silk external)');
 console.log('------------------');
 for (const [name, contents] of Object.entries(CONSUMERS)) {
   const m = await measure(contents);

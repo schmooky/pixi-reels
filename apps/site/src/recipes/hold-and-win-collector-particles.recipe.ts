@@ -93,7 +93,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   // If the game cuts the collect short, kill the in-flight arcs/particles so they
   // don't outlive the moment (the same pattern hold-and-win-skip.recipe uses).
   board.events.on('feature:skip', () => {
-    for (const f of flyers) { try { gsap.killTweensOf(f); if (!f.destroyed) f.destroy(); } catch {} }
+    for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); if (!f.destroyed) f.destroy(); } catch {} }
     flyers.clear();
   });
   function emitStream(from: { x: number; y: number }, to: { x: number; y: number }, n: number) {
@@ -106,7 +106,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       app.stage.addChild(s);
       flyers.add(s);
       const jx = (Math.random() - 0.5) * 30, jy = (Math.random() - 0.5) * 30;
-      bezierFly(s, { x: from.x + jx, y: from.y + jy }, to, { lean: 'up', curvature: 0.3 + Math.random() * 0.2, duration: 0.45 + Math.random() * 0.2, delay: i * 0.04, arriveScale: 0.2 })
+      bezierFly(s, { x: from.x + jx, y: from.y + jy }, to, { tweens: board.clock.tweens, lean: 'up', curvature: 0.3 + Math.random() * 0.2, duration: 0.45 + Math.random() * 0.2, delay: i * 0.04, arriveScale: 0.2 })
         .then(() => { if (s.destroyed) { flyers.delete(s); return; } gsap.to(s, { alpha: 0, duration: 0.15, onComplete: () => { try { s.destroy(); } catch {} flyers.delete(s); } }); });
     }
   }
@@ -128,7 +128,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         labelAt.delete(`${c.cell.reel},${c.cell.cell}`);
         board.release([c.cell]);
         emitStream(from, target, 8);
-        return bezierFly(clone, from, target, { lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.55 }).then(() => {
+        return bezierFly(clone, from, target, { tweens: board.clock.tweens, lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.55 }).then(() => {
           try { clone.destroy(); } catch {} flyers.delete(clone);
           total += c.data!.value!;
           sumText!.text = fmt(total);
@@ -160,6 +160,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
   return {
     board,
-    cleanup: () => { for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); if (sumText) { try { gsap.killTweensOf(sumText.scale); gsap.killTweensOf(sumText); sumText.destroy(); } catch {} sumText = null; } try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
+    cleanup: () => { for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); if (sumText) { try { gsap.killTweensOf(sumText.scale); gsap.killTweensOf(sumText); sumText.destroy(); } catch {} sumText = null; } try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
   };
 }

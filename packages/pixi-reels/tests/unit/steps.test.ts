@@ -294,8 +294,8 @@ describe('a custom phase on runSteps()', () => {
     }
     const spin = reelSet.spin();
     reelSet.setResult(RESULT);
-    // Into the stop phases (the hold never ends on its own). GSAP runs the
-    // start ramp on the real clock, so wait for the phases rather than count.
+    // Into the stop phases (the hold never ends on its own). The clock's
+    // waits run on the real clock, so wait for the phases rather than count.
     for (let i = 0; i < 2000 && inStop < 2; i++) {
       ticker.tick(16);
       await new Promise((r) => setTimeout(r, 2));

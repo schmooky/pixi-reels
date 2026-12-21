@@ -51,7 +51,6 @@ export default defineConfig(({ mode }) => {
       rollupOptions: {
         external: [
           'pixi.js',
-          'gsap',
           'pixi-marrow',
           'pixi-silk',
         ],

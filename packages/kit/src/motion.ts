@@ -1,5 +1,5 @@
+import type { Timeline, Tweener } from 'pixi-reels';
 import type { Container } from 'pixi.js';
-import { gsap } from 'gsap';
 
 /**
  * Studio motion for static art: a piece of flat art on a two-container
@@ -54,7 +54,7 @@ function bezier(x1: number, y1: number, x2: number, y2: number): (x: number) => 
 const WOBBLE: ReadonlyArray<readonly [number, number]> = [[0, 0], [0.173, 1.275], [0.373, 0.931], [0.574, 1.017], [0.773, 0.996], [1, 1]];
 const glide = bezier(0.364, 0, 0.636, 1);
 
-/** The playbook's eases, as functions GSAP takes as `ease`. */
+/** The playbook's eases, as functions a tween takes as `ease`. */
 export const EASE = {
   out: bezier(0.333, 1, 0.667, 1),
   in: bezier(0.333, 0, 0.667, 0),
@@ -201,7 +201,7 @@ export interface MotionHandle {
 }
 
 const DEG = Math.PI / 180;
-const current = new WeakMap<Container, { state: MotionState; tl: gsap.core.Timeline | null }>();
+const current = new WeakMap<Container, { state: MotionState; tl: Timeline | null }>();
 
 function apply(rig: MotionRig, s: MotionState, origin: { x: number; y: number }): void {
   const { width, height } = rig.cell;
@@ -223,6 +223,7 @@ function apply(rig: MotionRig, s: MotionState, origin: { x: number; y: number })
 export function playMotion(
   rig: MotionRig,
   name: MotionName,
+  tweens: Tweener,
   on: Partial<Record<'impact' | 'pop', () => void>> = {},
 ): MotionHandle {
   const prim: MotionPrimitive = MOTION[name];
@@ -236,7 +237,7 @@ export function playMotion(
 
   let resolve: () => void = () => {};
   const finished = new Promise<void>((r) => { resolve = r; });
-  const tl = gsap.timeline({
+  const tl = tweens.timeline({
     onUpdate: () => apply(rig, state, origin),
     onComplete: () => { entry.tl = null; resolve(); },
   });

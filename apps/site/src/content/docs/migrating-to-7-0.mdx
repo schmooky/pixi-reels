@@ -1,0 +1,209 @@
+---
+title: Migrating to 7.0.0
+order: 10
+description: The engine no longer uses GSAP. Its tweens run on each reel set's
+  own clock, driven by the set's ticker. gsap is not a peer dependency any
+  more; the places the engine handed you its gsap now hand you its tweener.
+---
+
+7.0.0 removes the engine's dependency on GSAP. Every tween the engine runs
+(spin ramps, landing bounces, anticipation, cascades, nudges, pin flights,
+symbol win pulses) now runs on the reel set's clock, which the set's ticker
+advances every frame. Strip motion and tweens step on the same frame, pause
+and time scale reach every tween without adopting it, and the
+two-copies-of-gsap trap that `.gsap(instance)` and `driveGsapWithTicker()`
+existed to work around is gone.
+
+Ease names are unchanged: `'power2.out'`, `'back.out(1.7)'`,
+`'elastic.out(1, 0.3)'`, `'steps(4)'` and the rest of the GSAP names work as
+before, in every config that takes an ease, and so do gsap 2's names
+(`'Power2.easeOut'`, `'Sine.easeInOut'`, `'Linear.easeNone'`). An ease can
+now also be a function `(t) => number`.
+
+## gsap is no longer a peer dependency
+
+`pixi-reels` does not import `gsap`. Install it only if your own game code
+uses it:
+
+```bash
+npm install pixi-reels pixi.js
+```
+
+Your own gsap animations keep working; they simply are not on the set's
+clock. To pause them with the set, listen to the clock:
+
+```ts
+reelSet.events.on('clock:changed', ({ paused, timeScale }) => {
+  myTimeline.paused(paused);
+  myTimeline.timeScale(timeScale);
+});
+```
+
+## `.gsap()`, `driveGsapWithTicker()` and the `Gsap` type are removed
+
+The set's ticker (`builder.ticker(app.ticker)`) now drives the engine's
+tweens, so there is nothing to inject and nothing to sync. Delete the calls:
+
+```ts
+// 6.x
+const stopSync = driveGsapWithTicker(app.ticker, gsap);
+const reelSet = new ReelSetBuilder()
+  .ticker(app.ticker)
+  .gsap(gsap)
+  // ...
+  .build();
+
+// 7.0
+const reelSet = new ReelSetBuilder()
+  .ticker(app.ticker)
+  // ...
+  .build();
+```
+
+If you drove gsap from `app.ticker` for your own animations, keep doing
+that yourself with `gsap.ticker.remove(gsap.updateRoot)` and
+`app.ticker.add(...)`; the engine no longer needs it.
+
+Also gone: `ReelConfig.gsap`, `ReelSymbol.bindGsap()`, the `gsap` option of
+`createTestReelSet()`, the gsap parameter of `SymbolFactory`, and
+`ReelClock.adopt()`. `new ReelClock(gsap)` is now `new ReelClock(ticker?)`.
+
+## `gsap` accessors became `tweens`
+
+Everywhere the engine handed you its gsap, it now hands you a tweener with
+the same calls the engine used:
+
+| 6.x | 7.0 |
+| --- | --- |
+| `reel.gsap` | `reel.tweens` |
+| `ctx.gsap` in a phase step | `ctx.tweens` |
+| `ctx.gsap` in a custom bounce (`BounceContext`) | `ctx.tweens` |
+| `this.gsap` in a `ReelSymbol` subclass | `this.tweens` |
+| `reelSet.clock.gsap` | `reelSet.clock.tweens` |
+
+```ts
+class GlowSymbol extends SpriteSymbol {
+  async playWin(): Promise<void> {
+    // 6.x: await this.gsap.to(this.view.scale, { x: 1.2, y: 1.2, duration: 0.2 });
+    await this.tweens.to(this.view.scale, { x: 1.2, y: 1.2, duration: 0.2, yoyo: true, repeat: 1 });
+  }
+}
+```
+
+The tweener has `to()`, `fromTo()`, `timeline()`, `delayedCall()` and
+`killTweensOf()`. A timeline has `to()`, `fromTo()`, `call()` and `add()`,
+placed at seconds or at `'<'`, `'>'`, `'<+=n'`, `'>-=n'`, `'+=n'`, `'-=n'`.
+Tweens take `duration` and `delay` in seconds (a delay of `0` or more),
+`ease`, `repeat`, `yoyo`, `paused`, `onStart`, `onUpdate`, `onComplete` and
+`onInterrupt` (fires when a tween is killed before it completes, as gsap's),
+and numeric property values or `'+=n'` / `'-=n'`. An animation has `kill()`,
+`pause()`, `resume()`, `timeScale()`, `progress()` (forward only),
+`eventCallback()` and `then()`. `delayedCall()` returns an `Animation`, not
+a `Tween`: it moves nothing, so it has no `targets()`.
+
+Named eases are baked into a lookup table the first time they are used and
+read by interpolation. The table is measured when it is baked: a curve it
+cannot follow within 1e-4 (`expo`, sharp `elastic` settings) runs as it is,
+and so do `steps(n)`, `bounce`, `circ` and functions you pass.
+
+What GSAP has and the tweener does not: labels, `from()`, staggers,
+plugins, reverse and backward seeks, and tweening strings or colours. A
+setting it does not know (gsap's `overwrite`, say), a misspelt property, or
+a value that is not a number throws when the tween is made, not on a later
+frame, where a throw would stop the ticker. A child of a timeline plays on
+the timeline's time: its own `pause()` and `timeScale()` throw rather than
+being ignored, so pause or time-scale the timeline. A zero-length tween with
+`repeat: -1` throws instead of writing NaN. For any of those, use gsap in
+your own code.
+
+### What gsap let through that now throws or changes
+
+gsap is lenient: it quietly falls back to a default or does nothing. The
+tweener fails loudly instead, at the line that made the mistake.
+
+| You wrote | Under gsap (6.x) | In 7.0 |
+|---|---|---|
+| An ease name it cannot read: a typo (`'power2.inout'`, `'POWER2.OUT'`), an EasePack ease (`slow`, `rough`, `expoScale`), `'Back.easeOut.config(1.7)'` | Ran as the default ease | Throws. In a speed profile, `tumble()` or a feature's options it throws when the config is accepted (`build()`, `addProfile()`, `speed.tune()`, the call), not in the middle of a spin |
+| A numeric string, `x: '100'` | Tweened to 100 | Throws when the tween is made. Use a number |
+| A property the target does not have yet | Tweened it from 0 | Throws when the tween is made. Set it first, or use `fromTo()` |
+| `killTweensOf(target, 'alpha')` | Killed only the `alpha` tweens | The property list is ignored: every tween of `target` dies |
+| `await tween`, `tween.then((t) => ...)` | Passed the tween | Passes nothing |
+| `to(target, { duration: 0, ... })` | Applied at once, callbacks too | Same: applied, and its callbacks fired, as it is made. There is no `set()`; this is it |
+| A callback (`onUpdate`, `onComplete`, a delayed call) that throws | Cost one frame; gsap asked for its next frame first | Reported as `tween-callback-threw`; that tween stops, the rest of the frame runs, the ticker keeps going |
+
+The `Tween`, `Timeline` and `Animation` types replace `gsap.core.Tween`,
+`gsap.core.Timeline` and `gsap.core.Animation` in the engine's signatures
+(a step's `StepResult`, `BounceOptions.animation`, `ReelBounce.animation`).
+Import them from `pixi-reels`.
+
+A symbol built by hand, outside a reel set, throws on `this.tweens` until it
+is bound: call `symbol.bindClock(clock)` first. Symbols a set builds are
+bound for you.
+
+`Animation`, `Tween` and `Timeline` are not for subclassing: the methods
+the clock calls are internal and left out of the published types, so a
+subclass compiles and then fails at run time. Wrap one instead.
+
+## Waits run on the ticker
+
+`clock.wait()` and every wait the engine makes (stop stagger, tumble and
+gravity holds, win presentation pauses, nudge `startDelay`, a symbol's
+destroy delay, Spine symbols included, the spin `timeoutMs` watchdog) count
+down in clock time, advanced by the set's ticker, instead of on
+`setTimeout`. Sound cues are the exception: they still run on timers. What
+follows:
+
+- A hidden tab stops the ticker, so it now stops waits too, along with the
+  strips and tweens. A `visibilitychange` handler that pauses the set is no
+  longer needed for that. The watchdog also stops while the tab is hidden.
+  When the tab shows again, the round carries on where it was: Pixi caps the
+  first frame back, so nothing jumps to its end. A game that needs a wait or
+  the watchdog to fire in the background (a server timeout, an auto-collect)
+  has to run that on a timer of its own. To make the pause explicit, so the
+  game can react to it, call `reelSet.clock.pauseWhenHidden()` (or
+  `board.clock.pauseWhenHidden()`).
+- A wait resolves on the first frame at or past its time, so it can run up
+  to one frame long. At 60 fps that is under 17 ms. The overrun is not
+  carried: a loop of back-to-back waits (a win cycle) drifts by up to a
+  frame per wait. For a beat that must hold its tempo, count from a fixed
+  start rather than chaining waits.
+- Clock time is the ticker's `deltaMS`. Pixi caps each frame's share at
+  `1000 / ticker.minFPS` ms (100 ms by default) and multiplies it by
+  `ticker.speed`. Below that frame rate every engine tween and wait, the
+  watchdog included, runs slower than wall time; lower `minFPS` if that
+  matters. `app.ticker.speed` now speeds up or slows down engine tweens too.
+
+The set subscribes to its ticker once: the clock moves its tweens and waits,
+then the reels, each frame. A Hold & Win board's cells run inside the board's
+clock (`board.clock`), so the whole board subscribes once.
+
+## The engine reuses its own animations
+
+A reel keeps its speed ramp and its landing bounce and plays them again spin
+after spin, a symbol keeps its destroy animation, and blurred snapshots that
+start fading at the same instant share one ramp. Nothing changes for a game
+that reads the API as documented. One reference has a shorter life than it
+did: `ReelBounce.animation` (what `phase.bounce()` returns) is valid until
+`done` settles, since the reel plays it again on its next landing. Keep no
+reference to it past that.
+
+## Headless tests tick to move tweens and waits
+
+gsap ran on its own timer, and waits ran on `setTimeout`, so a test could
+`await` an engine tween or wait and it finished in real time. Both now move
+only when the set's ticker ticks, which makes a test deterministic but means
+an `await` on a nudge, a pin flight, a cascade or a win cycle needs ticks
+behind it, and `vi.useFakeTimers()` no longer moves them. The harness has a
+helper for that:
+
+```ts
+const h = createTestReelSet({ reels: 5, visibleCells: 3, symbolIds: ['a', 'b'] });
+
+// 6.x: await h.reelSet.movePin(from, to);
+await h.run(h.reelSet.movePin(from, to));
+
+// Your own FakeTicker:
+await ticker.runUntil(reelSet.nudge(0, { distance: 1 }));
+```
+
+`spinAndLand()` needs no change: a slam lands at once.

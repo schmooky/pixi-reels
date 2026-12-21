@@ -175,10 +175,10 @@ const inBlock = (r: number, c: number) => r >= 1 && r <= 2 && c >= 0 && c <= 1;
   </div>
 
   <p>
-    Three more things the base class gives you. The first is <code>this.gsap</code>, a protected getter the factory binds when the
-    symbol is created. Always animate through it rather than through an
-    imported gsap, because a symlinked workspace can load two copies of the
-    library.
+    Three more things the base class gives you. The first is <code>this.tweens</code>, a protected getter for the set's clock, which the factory binds when the
+    symbol is created. Animate through it: its tweens advance with the set's
+    ticker and pause and scale with the set. A symbol built by hand throws on
+    it until <code>bindClock(clock)</code>.
     The second is <code>mainAxis</code> (<code>'x'</code> or <code>'y'</code>),
     bound the same way; only motion-blur effects read it. The third is <code>landing</code>, the promise started by the latest <code>onReelLanded()</code>. A subclass sets it through <code>trackLanding(run)</code>, the reel clears it when it leaves rest,
     and a board can <code>await symbol.landing</code> to know when a cell has
@@ -196,9 +196,9 @@ const inBlock = (r: number, c: number) => r >= 1 && r <= 2 && c >= 0 && c <= 1;
     that the dashed arrow is the only place a new object is allocated.
   </p>
 
-  <Diagram height={360} caption="acquire() flows left to right and release() comes back underneath. The registry creates and activates; the factory binds gsap and the axis; the pool only remembers idle instances.">
+  <Diagram height={360} caption="acquire() flows left to right and release() comes back underneath. The registry creates and activates; the factory binds the clock and the axis; the pool only remembers idle instances.">
     <Box x={20} y={70} w={180} h={78} title="Reel" sub={['resize, place, zIndex', 'emits symbol:created']} />
-    <Box x={270} y={70} w={200} h={78} title="SymbolFactory" kind="accent" sub={['acquire(id) / release()', 'binds gsap and the axis']} />
+    <Box x={270} y={70} w={200} h={78} title="SymbolFactory" kind="accent" sub={['acquire(id) / release()', 'binds the clock and the axis']} />
     <Box x={530} y={70} w={170} h={78} title="ObjectPool" kind="code" sub={['Map<id, T[]>, LIFO', 'hit: pop + reset()']} />
     <Box x={530} y={230} w={170} h={78} title="SymbolRegistry" sub={['register(id, Class)', 'create: new + activate']} />
 
@@ -222,7 +222,7 @@ const inBlock = (r: number, c: number) => r >= 1 && r <= 2 && c >= 0 && c <= 1;
     The <strong>factory</strong> has been internal since PR #140; you never
     construct it, the builder does. When the pool misses, the factory asks
     the registry for a new instance and binds two things to it for life: the
-    gsap instance and the main axis. They are bound at creation rather than
+    set's clock and the main axis. They are bound at creation rather than
     on every acquire because a pooled symbol never moves between reel sets.
     On acquire, the factory only re-activates a symbol whose current id
     differs from the one requested, since a fresh instance was already
@@ -253,7 +253,7 @@ const inBlock = (r: number, c: number) => r >= 1 && r <= 2 && c >= 0 && c <= 1;
   </Callout>
 
   <p>
-    The names, for reference. The factory is constructed as <code>SymbolFactory(registry, maxPoolPerKey = 20, gsap = DEFAULT_GSAP, mainAxis = 'y')</code>;
+    The names, for reference. The factory is constructed as <code>SymbolFactory(registry, maxPoolPerKey = 20, mainAxis = 'y', clock?, perspective?)</code>;
     its verbs are <code>acquire(id)</code> and <code>release(symbol)</code>,
     and release runs <code>deactivate()</code>, <code>view.parentRenderLayer?.detach(view)</code>, <code>view.removeFromParent()</code> and <code>pool.release(id, symbol)</code> in that order. The pool's verbs are <code>acquire(key)</code>, <code>release(key, item)</code>, <code>setMaxPerKey</code> and <code>destroy()</code>. The builder sizes the pool like this:
   </p>

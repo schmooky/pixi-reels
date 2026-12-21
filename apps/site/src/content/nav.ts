@@ -46,6 +46,7 @@ export const REFERENCE_NAV: NavSection[] = [
     title: 'Full reference',
     items: [
       { label: 'API index (TypeDoc)', href: '/api/' },
+      { label: 'Migrating to 7.0', href: '/reference/migrating-to-7-0/' },
       { label: 'Migrating to 6.0', href: '/reference/migrating-to-6-0/' },
       { label: 'Migrating to 5.0', href: '/reference/migrating-to-5-0/' },
       { label: 'Migrating to 4.0', href: '/reference/migrating-to-4-0/' },

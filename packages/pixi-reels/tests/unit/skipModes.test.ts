@@ -10,8 +10,9 @@
  * stop delay is cut, the spin-out and bounce still play.
  *
  * Mechanism notes:
- *   - GSAP self-ticks on the real clock in node, so stop delays, teases and
- *     bounces run in real time. Bounds below are generous for that reason.
+ *   - Stop delays run on the clock's real-time waits while the pumped
+ *     FakeTicker runs teases and bounces. Bounds below are generous for that
+ *     reason.
  *   - A quickened reel lands through `_markLanded` like any other, so
  *     `spin:reelLanding` / `spin:reelLanded` are the landing record.
  */

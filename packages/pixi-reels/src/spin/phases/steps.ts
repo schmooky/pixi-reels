@@ -1,8 +1,7 @@
-import type { gsap } from 'gsap';
+import type { Animation, Tweener } from '../../utils/tween.js';
 import type { Container } from 'pixi.js';
 import type { Reel } from '../../core/Reel.js';
 import type { SpeedProfile, StepTiming } from '../../config/types.js';
-import type { Gsap } from '../../utils/gsap.js';
 import { noticeError } from '../../utils/notify.js';
 import type { ReelPhase } from './ReelPhase.js';
 
@@ -34,7 +33,8 @@ export interface StepContext<
   readonly anticipated: boolean;
   /** What the controller handed the phase in `run(config)`. */
   config: TConfig;
-  gsap: Gsap;
+  /** Makes tweens on the set's clock; a returned tween is killed when the step is cut. */
+  tweens: Tweener;
   /** `reel.container`, the thing a landing bounce moves. */
   container: Container;
   /** The container property that is the reel's travel axis: `'y'` on a vertical set, `'x'` on a horizontal one. */
@@ -49,7 +49,7 @@ export interface StepContext<
   signal: AbortSignal;
   /** `true` once a quicken has reached this phase, so a step can shorten itself. */
   readonly quickened: boolean;
-  /** Wait `ms` on the gsap clock. Resolves early, aborted, when the step is cut. */
+  /** Wait `ms` on the set's clock. Resolves early, aborted, when the step is cut. */
   wait(ms: number): Promise<void>;
   /**
    * Resolve on the first frame `predicate()` is true, checked from the
@@ -74,11 +74,11 @@ export interface RunningStep extends Cancellable {
 }
 
 /**
- * What a step returns: a gsap tween or timeline (killed on cancel), a
+ * What a step returns: a tween or timeline (killed on cancel), a
  * promise (told to stop through `ctx.signal`), a {@link Cancellable} such as
  * the object `phase.bounce()` returns, or nothing for a step that is instant.
  */
-export type StepResult = gsap.core.Animation | Promise<void> | Cancellable | void;
+export type StepResult = Animation | Promise<void> | Cancellable | void;
 
 /** One step of a phase: a name to address it by, and what it does. */
 export interface PhaseStep<TCtx extends StepContext<any, any> = StepContext<any, any>> {
@@ -154,11 +154,11 @@ export function removeStep<TCtx extends StepContext<any, any>>(
   return [...steps.slice(0, i), ...steps.slice(i + 1)];
 }
 
-const isAnimation = (value: unknown): value is gsap.core.Animation =>
+const isAnimation = (value: unknown): value is Animation =>
   typeof value === 'object' &&
   value !== null &&
-  typeof (value as gsap.core.Animation).kill === 'function' &&
-  typeof (value as gsap.core.Animation).then === 'function';
+  typeof (value as Animation).kill === 'function' &&
+  typeof (value as Animation).then === 'function';
 
 const isCancellable = (value: unknown): value is Cancellable =>
   typeof value === 'object' &&
@@ -183,55 +183,108 @@ export function runStep<TCtx extends StepContext<any, any>>(
     Partial<Pick<StepContext, 'step' | 'anticipated'>>,
   controller: AbortController = new AbortController(),
 ): RunningStep {
-  let settled = false;
-  let settle: () => void = () => {};
-  const done = new Promise<void>((resolve) => {
-    settle = () => {
-      if (settled) return;
-      settled = true;
-      resolve();
-    };
-  });
-
-  const result = run({
+  const full = {
     step: NO_STEP_TIMING,
     anticipated: false,
     ...ctx,
     signal: controller.signal,
-  } as TCtx);
-  let cancelInner: (() => void) | null = null;
-  if (isCancellable(result)) {
-    cancelInner = () => result.cancel();
-    void result.done.then(() => settle());
-  } else if (isAnimation(result)) {
-    cancelInner = () => result.kill();
-    // A killed animation never resolves its own promise; `cancel` settles.
-    void result.then(() => settle());
-  } else if (result && typeof (result as Promise<void>).then === 'function') {
-    (result as Promise<void>).then(settle, (error: unknown) => {
-      // A step cancelled through `ctx.signal` may end by rejecting; that is
-      // its abort. Any other rejection is a step that failed: report it, and
-      // let the phase go on as it always has.
-      if (!controller.signal.aborted) {
-        noticeError('phase-step-rejected', "a phase step's promise rejected; the phase goes on:", error);
-      }
-      settle();
-    });
-  } else {
-    settle();
+  } as TCtx;
+  return startStep(run, full, {
+    abort: () => controller.abort(),
+    get aborted() {
+      return controller.signal.aborted;
+    },
+  });
+}
+
+/** @internal How a step's context is aborted when the step is cancelled. */
+export interface StepAbort {
+  abort(): void;
+  readonly aborted: boolean;
+}
+
+const SETTLED: Promise<void> = Promise.resolve();
+
+/**
+ * @internal A step in flight. One object: no promise until someone reads
+ * `done`, and no closure per step for cancel.
+ */
+export class StepHandle implements RunningStep {
+  settled = false;
+  /** What the step's `run` returned. */
+  readonly result: StepResult;
+  private _done: Promise<void> | null = null;
+  private _resolve: (() => void) | null = null;
+  private _inner: Animation | Cancellable | null = null;
+
+  constructor(
+    run: (ctx: any) => StepResult,
+    ctx: StepContext<any, any>,
+    private readonly _abort: StepAbort,
+  ) {
+    const result = run(ctx);
+    this.result = result;
+    if (isCancellable(result)) {
+      this._inner = result;
+      void result.done.then(() => this.settle());
+    } else if (isAnimation(result)) {
+      this._inner = result;
+      // A killed animation never resolves its own promise; `cancel` settles.
+      void result.then(() => this.settle());
+    } else if (result && typeof (result as Promise<void>).then === 'function') {
+      (result as Promise<void>).then(
+        () => this.settle(),
+        (error: unknown) => {
+          // A step cancelled through `ctx.signal` may end by rejecting; that is
+          // its abort. Any other rejection is a step that failed: report it, and
+          // let the phase go on as it always has.
+          if (!_abort.aborted) {
+            noticeError('phase-step-rejected', "a phase step's promise rejected; the phase goes on:", error);
+          }
+          this.settle();
+        },
+      );
+    } else {
+      this.settled = true;
+    }
   }
 
-  return {
-    done,
-    get settled() {
-      return settled;
-    },
-    cancel: () => {
-      const inner = cancelInner;
-      cancelInner = null;
-      inner?.();
-      if (!controller.signal.aborted) controller.abort();
-      settle();
-    },
-  };
+  get done(): Promise<void> {
+    if (!this._done) {
+      this._done = this.settled
+        ? SETTLED
+        : new Promise<void>((resolve) => {
+            this._resolve = resolve;
+          });
+    }
+    return this._done;
+  }
+
+  settle(): void {
+    if (this.settled) return;
+    this.settled = true;
+    const resolve = this._resolve;
+    this._resolve = null;
+    resolve?.();
+  }
+
+  cancel(): void {
+    const inner = this._inner;
+    this._inner = null;
+    if (inner) {
+      if (isAnimation(inner)) inner.kill();
+      else inner.cancel();
+    }
+    if (!this._abort.aborted) this._abort.abort();
+    this.settle();
+  }
+}
+
+/** @internal {@link runStep} for a context that is already whole: no copy of it. */
+export function startStep<TCtx extends StepContext<any, any>>(
+  run: (ctx: TCtx) => StepResult,
+  ctx: TCtx,
+  abort: StepAbort,
+): StepHandle {
+  return new StepHandle(run as (ctx: any) => StepResult, ctx, abort);
 }

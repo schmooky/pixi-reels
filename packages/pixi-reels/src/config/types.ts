@@ -174,7 +174,7 @@ export interface AnticipationSegment {
   /** Milliseconds to get there from whatever the reel is doing now. */
   duration: number;
   /**
-   * GSAP ease for the transition. Default `'power2.inOut'`.
+   * Ease name for the transition. Default `'power2.inOut'`.
    *
    * The default deliberately differs from the legacy `power2.out`. An ease-out
    * applied to a SPEED value means the deceleration is at its maximum on the
@@ -347,13 +347,13 @@ export interface SpeedProfileBase {
   /** Milliseconds for bounce-back animation. */
   readonly bounceDuration: number;
   /**
-   * Optional GSAP ease for each leg of the landing bounce. Default
+   * Optional ease name for each leg of the landing bounce. Default
    * `'power1.out'`. The third of the bounce's three numbers, beside
    * `bounceDistance` and `bounceDuration`; `bounce({ ease })` still wins over
    * it, as every {@link BounceOptions} field wins over the profile's.
    */
   readonly bounceEase?: string;
-  /** Optional GSAP ease string for acceleration. Default: 'power2.in'. */
+  /** Optional ease name for acceleration. Default: 'power2.in'. */
   readonly accelerationEase?: string;
   /**
    * @deprecated Does nothing, and never did: no phase reads it. It names a
@@ -430,7 +430,7 @@ export type PhaseTiming = Partial<Omit<SpeedProfileBase, 'name' | 'tumble'>>;
  * its own work uses; the built-in steps read `ease` and `duration`.
  */
 export interface StepTiming {
-  /** GSAP ease for whatever this step tweens. */
+  /** Ease name for whatever this step tweens. */
   readonly ease?: string;
   /** Milliseconds this step takes. For a step that only waits, the wait itself. */
   readonly duration?: number;

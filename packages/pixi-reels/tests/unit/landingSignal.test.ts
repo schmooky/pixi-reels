@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest';
 import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
+import { SpeedPresets } from '../../src/config/SpeedPresets.js';
 import type { ReelLandingContext } from '../../src/config/types.js';
 import type { ReelSet } from '../../src/index.js';
 
@@ -81,8 +82,10 @@ describe('spin:reelLanding', () => {
 
     expect([...landingAt.keys()].sort()).toEqual([0, 1, 2]);
     for (const reel of [0, 1, 2]) {
-      // NORMAL bounces for 600ms: the landing frame is well before the settle.
-      expect(landedAt.get(reel)! - landingAt.get(reel)!).toBeGreaterThanOrEqual(600 / 16 - 2);
+      // The landing frame comes a whole NORMAL bounce before the settle. The
+      // bounce runs on the set's clock, so its length counts in 16 ms frames.
+      const bounceFrames = SpeedPresets.NORMAL.bounceDuration / 16;
+      expect(landedAt.get(reel)! - landingAt.get(reel)!).toBeGreaterThanOrEqual(bounceFrames - 1);
     }
     reelSet.destroy();
     ticker.destroy();

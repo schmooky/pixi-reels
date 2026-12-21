@@ -83,7 +83,7 @@ describe('PhaseCardSymbol', () => {
     expect(card.phase).toBe('custom');
     card.setPhase('nobody-registered-this');
     expect(card.phase).toBe('nobody-registered-this');
-    // `landedMs: 0` is not the default; the default beat rests later, on gsap.
+    // `landedMs: 0` is not the default; the default beat rests later, on the clock.
     expect(PHASE_CARD_COLORS.rest).not.toBe(PHASE_CARD_COLORS.spin);
     card.destroy();
   });

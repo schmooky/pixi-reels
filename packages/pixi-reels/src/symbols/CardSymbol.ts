@@ -1,5 +1,6 @@
 import { Graphics, Text } from 'pixi.js';
 import { ReelSymbol } from './ReelSymbol.js';
+import type { Animation, Timeline } from '../utils/tween.js';
 
 /**
  * **Debug / prototyping symbol - NOT for production.**
@@ -49,7 +50,7 @@ export class CardSymbol extends ReelSymbol {
   private _gfx: Graphics;
   private _text: Text;
   /** The win in flight: its timeline, its two fill calls and the promise to settle. */
-  private _win: { tl: gsap.core.Timeline; calls: gsap.core.Tween[]; resolve: () => void } | null = null;
+  private _win: { tl: Timeline; calls: Animation[]; resolve: () => void } | null = null;
 
   constructor(opts: CardSymbolOptions) {
     super();
@@ -92,10 +93,10 @@ export class CardSymbol extends ReelSymbol {
       // where movement of the cell border is distracting (cascade refills,
       // MultiWays adjust). The text is anchored at (0.5, 0.5) so its
       // scale tween pivots about the centre.
-      this.gsap.killTweensOf(this._text);
-      this.gsap.killTweensOf(this._text.scale);
+      this.tweens.killTweensOf(this._text);
+      this.tweens.killTweensOf(this._text.scale);
       const originalFill = this._textColor;
-      const tl = this.gsap.timeline({
+      const tl = this.tweens.timeline({
         onComplete: () => {
           this._win = null;
           this._text.scale.set(1, 1);
@@ -112,8 +113,8 @@ export class CardSymbol extends ReelSymbol {
       // Glyph fill flashes warm gold mid-pulse - `Text.style.fill` isn't
       // a tweenable target on every Pixi version, so we set it discretely.
       const calls = [
-        this.gsap.delayedCall(0.06, () => (this._text.style.fill = 0xffe168)),
-        this.gsap.delayedCall(0.42, () => (this._text.style.fill = originalFill)),
+        this.tweens.delayedCall(0.06, () => (this._text.style.fill = 0xffe168)),
+        this.tweens.delayedCall(0.42, () => (this._text.style.fill = originalFill)),
       ];
       this._win = { tl, calls, resolve };
     });
@@ -121,8 +122,8 @@ export class CardSymbol extends ReelSymbol {
 
   stopAnimation(): void {
     this._endWin();
-    this.gsap.killTweensOf(this._text);
-    this.gsap.killTweensOf(this._text.scale);
+    this.tweens.killTweensOf(this._text);
+    this.tweens.killTweensOf(this._text.scale);
     this._text.scale.set(1, 1);
     this._text.rotation = 0;
     this._text.style.fill = this._textColor;

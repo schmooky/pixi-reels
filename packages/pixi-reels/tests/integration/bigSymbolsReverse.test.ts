@@ -183,8 +183,8 @@ describe('big symbols on a reverse-travelling reel', () => {
    * runs the sequencer. Only here does the reverse feed edge actually hand the
    * anchor back before its stubs.
    *
-   * Clock trick from `reverseNaturalStop.test.ts`: GSAP runs on real wall time
-   * while the strip advances on FakeTicker pumps.
+   * Pump from `reverseNaturalStop.test.ts`: tick the FakeTicker (strip and
+   * tweens) while real time runs the clock's waits.
    */
   async function pumpUntil<T>(h: TestReelSetHandle, promise: Promise<T>): Promise<T> {
     let settled = false;

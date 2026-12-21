@@ -49,7 +49,7 @@ function buildTumbleHarnessWithBigSymbol() {
 
 describe('cascade refill. buffer-anchored big symbol', () => {
   it('moves a 1x3 anchor from bufferStart[1] to visible[0] via a one-step cascade refill', async () => {
-    const { reelSet, destroy } = buildTumbleHarnessWithBigSymbol();
+    const { reelSet, ticker, destroy } = buildTumbleHarnessWithBigSymbol();
     try {
       // Land the initial state through the spin pipeline so
       // _coordinateBigSymbols paints OCCUPIED stubs.
@@ -73,7 +73,7 @@ describe('cascade refill. buffer-anchored big symbol', () => {
       expect(reelSet.reels[0].symbols[2].symbolId).toBe(OCCUPIED_SENTINEL);
 
       // Cascade refill: cell-1 cluster wins, wild falls to visible[0..2].
-      await reelSet.refill({
+      await ticker.runUntil(reelSet.refill({
         winners: [
           { reel: 0, cell: 1 },
           { reel: 1, cell: 1 },
@@ -89,7 +89,7 @@ describe('cascade refill. buffer-anchored big symbol', () => {
           { visible: ['b', 'b', 'b', 'b'] },
           { visible: ['b', 'b', 'b', 'b'] },
         ],
-      });
+      }));
 
       // Block now fully visible on reel 0.
       const afterGrid = reelSet.getVisibleGrid();

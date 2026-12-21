@@ -12,7 +12,7 @@ Package: https://www.npmjs.com/package/pixi-reels
 ## Quick start
 
 ```bash
-npm install pixi-reels pixi.js gsap
+npm install pixi-reels pixi.js
 ```
 
 ```ts
@@ -1842,6 +1842,22 @@ one. To cut a wave in progress on a turbo press, call `board.skip()`. To
 land it on turbo instead, call `board.skip({ mode: 'quicken', speed: 'turbo' })`.
 Each speed name also gets a `name:tension` variant that the board uses for
 an anticipating wave.
+
+##### One clock for the board
+
+Every cell's reel set runs inside the board's clock, so a 5x3 board takes one
+ticker subscription, not fifteen. Pause it or slow it and every cell pauses or
+slows at once, tweens, waits and the board's dim fade included:
+
+```ts
+menu.on('open', () => board.clock.pause());
+menu.on('close', () => board.clock.resume());
+board.clock.timeScale = 0.25; // slow motion across the whole board
+```
+
+`board.resume()` is the feature's resume after the server grants more
+respins; the clock's is `board.clock.resume()`. A cell's own
+`board.reelAt(cell).pause()` still pauses that cell alone.
 
 #### When the board does not fit
 
@@ -5078,7 +5094,7 @@ pixi-reels is a reel engine for a PixiJS v8 app. You add it to the stage like an
 #### Install
 
 ```bash
-pnpm add pixi-reels pixi.js gsap
+pnpm add pixi-reels pixi.js
 # only if you want Spine symbols
 pnpm add pixi-marrow
 ```
@@ -5219,27 +5235,22 @@ If you already know `pixi-reels`, skim the [cascades guide](/mechanics/cascade/#
 #### Step 0. Install
 
 ```bash
-npm install pixi-reels pixi.js gsap
+npm install pixi-reels pixi.js
 ```
 
-`pixi-reels` requires PixiJS v8 and uses GSAP for its tweens. Both are peer dependencies.
+`pixi-reels` requires PixiJS v8, its one peer dependency. Its tweens run on the reel set's own clock, so there is no animation library to install or sync.
 
 #### Step 1. Boot PixiJS
 
 ```ts
 import { Application } from 'pixi.js';
-import { gsap } from 'gsap';
 
 const app = new Application();
 await app.init({ background: 0xffffff, resizeTo: window, antialias: true });
 document.body.appendChild(app.canvas);
-
-// Sync GSAP to PixiJS so tweens run in hidden tabs / iframes.
-gsap.ticker.remove(gsap.updateRoot);
-app.ticker.add(() => gsap.updateRoot(app.ticker.lastTime / 1000));
 ```
 
-The two GSAP lines are required. Without them GSAP freezes in background tabs and your cascade animations stall mid-drop. See [the GSAP gotcha section in CLAUDE.md](https://github.com/schmooky/pixi-reels/blob/main/CLAUDE.md#known-gotchas).
+The reel set you build next takes `app.ticker`, and that one ticker drives both the strips and every cascade tween, so the fall and the drop-in stay in step with the reels.
 
 #### Step 2. Wire the reel set
 
@@ -5626,7 +5637,6 @@ Pass your symbol ids as a type argument to check them at compile time: `new Reel
 | `.pinMigrationDuration(ms \| fn)` | `200` (MultiWays only) |
 | `.pinMigrationEase(ease)` | `'power2.out'` (MultiWays only) |
 | `.maskStrategy(strategy)` | Per-reel `RectMaskStrategy`. Switches to `SharedRectMaskStrategy` on its own when big or unmasked symbols are registered and the cross-axis gap is above 0. A custom strategy takes one `MaskContext` and must declare `version = MASK_STRATEGY_VERSION`. |
-| `.gsap(instance)` | The package's own `gsap` import. Use this when your app and the engine resolve to different `gsap` instances (symlinked workspaces, npm link, a misconfigured `dedupe`). Bound per set at `build()`; pass the same instance to `driveGsapWithTicker(ticker, instance)`. |
 | `.initialFrame(ColumnTarget[])` | Random per `weights()`. One `ColumnTarget` per reel: `{ visible, bufferStart?, bufferEnd?, data? }`. |
 | `.rng(fn)` | `Math.random`. The source for every symbol the engine picks itself: the strip you watch scroll, and any buffer padding. Must return a number in `[0, 1)`. A server-authoritative outcome does not make that visible sequence reproducible. Pass a seeded, audited PRNG if you need to replay a spin from its seed. |
 | `.use(...features)` | Every feature on the `pixi-reels` builder, none on the `pixi-reels/core` one. Installs optional mechanics. See [Smaller bundles](#smaller-bundles-pixi-reelscore) below. |
@@ -5688,7 +5698,7 @@ Most games want `skip`: a plain skip press, `skipSpin()` and `slamStop()` work w
 
 Everything else, `pixi-reels/core` exports exactly as `pixi-reels` does, and both build the same `ReelSet` class. A method whose feature is missing still exists and is typed; calling it throws an error that names the import to add. A builder option whose feature is missing (`.tumble()` without `cascade`) throws at `build()`.
 
-A line slot built from `pixi-reels/core` comes to about 35 KB gzipped against 54 KB from `pixi-reels` (the production build below, minified, `pixi.js` and `gsap` external). The CI size check measures both, and the core plus each feature.
+A line slot built from `pixi-reels/core` comes to about 35 KB gzipped against 54 KB from `pixi-reels` (the production build below, minified, `pixi.js` external). The CI size check measures both, and the core plus each feature.
 
 #### Development and production builds
 
@@ -5722,7 +5732,7 @@ esbuild and Rollup do not set the condition themselves. Add it to get the produc
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `duration` | `number` (ms) | `300` | Each symbol's fall-out tween length. |
-| `ease` | GSAP easing string | `'sine.in'` | The gravity feel. Any [GSAP easing](https://gsap.com/docs/v3/Eases) works. |
+| `ease` | ease name | `'sine.in'` | The gravity feel. Any of the GSAP-style ease names works (`'power2.in'`, `'expo.in'`, `'back.in(1.5)'`), or a function `(t) => number`. |
 | `cellStagger` | `number` (ms) | `0` | Delay between successive rows starting their fall. `0` means every row falls together. |
 | `cellOrder` | `'auto' \| 'endFirst' \| 'startFirst'` | `'auto'` | Which row begins first. `'auto'` starts at the end gravity exits from, so the default pairs with `setDropOrder('ltr')` for the usual bottom-left first, top-right last order, and it inverts on its own when gravity does. `'endFirst'` and `'startFirst'` pin a geometric end. |
 
@@ -5731,7 +5741,7 @@ esbuild and Rollup do not set the condition themselves. Add it to get the produc
 | Field | Type | Default | Notes |
 |---|---|---|---|
 | `duration` | `number` (ms) | `600` | Each symbol's drop-in tween length. |
-| `ease` | GSAP easing string | `'power2.out'` | A clean deceleration with no overshoot, which matches commercial slots that play a landing Spine animation after the drop. Use `'back.out(1.5)'` for a soft overshoot, `'bounce.out'` for a cartoon bounce, `'expo.out'` for a slam. |
+| `ease` | ease name | `'power2.out'` | A clean deceleration with no overshoot, which matches commercial slots that play a landing Spine animation after the drop. Use `'back.out(1.5)'` for a soft overshoot, `'bounce.out'` for a cartoon bounce, `'expo.out'` for a slam. |
 | `cellStagger` | `number` (ms) | `60` | Delay between successive rows starting their drop. `0` means all rows drop together, the usual choice for a refill. |
 | `cellOrder` | `'auto' \| 'endFirst' \| 'startFirst'` | `'auto'` | Which row arrives first when `cellStagger > 0`. `'auto'` fills from the end gravity exits from, the way a stack settles from its floor up. |
 | `distance` | `'perHole' \| 'auto' \| number` | `'perHole'` | `'perHole'` drops each symbol exactly its own offset, which is what gravity would do. `'auto'` makes every symbol travel the full column together, the rain-column look. A number forces one pixel distance for all of them. |
@@ -6073,6 +6083,8 @@ Each step is a spin of its own reels with every earlier reel held, so the usual 
 `reel.events` is a smaller surface scoped to one column.
 
 Every bus (`reelSet.events`, `reel.events`, a board's `events`) also takes `onAny((event, ...args) => ...)` and `offAny(fn)`. An `onAny` listener gets every event, name first, after the event's own listeners. It is meant for a trace, an events panel or a recorder; game logic should subscribe to the events it needs by name. Engine notices are not events. `onNotice(fn)` hears them the same way, whatever the log level.
+
+`hasListeners(event)` says whether anything hears an event, an `onAny` included. The engine checks it before building the payload of an event it raises per cell or per step (`phase:step`, `cascade:fall:symbol`, the drop-in symbol events), so a set nobody listens to builds none of them. A game that raises its own events on a bus can do the same.
 
 ```ts
 type ReelEvents = {
@@ -6768,13 +6780,13 @@ await reelSet.refill({
   winners,
   grid: nextGrid,
   mode: 'gravity-then-drop',
-  gravityHoldMs: 150,                 // minimum wall-clock floor (default 250)
+  gravityHoldMs: 150,                 // minimum hold, in clock ms (default 250)
   gravityHold: multiplierRoll.done,   // OR an already-in-flight animation
   onGravityComplete: () => sfx.peak(),// awaitable hook between stages
 });
 ```
 
-`gravityHoldMs` and `gravityHold` run in parallel under `Promise.all`, and the drop-in waits for whichever finishes last. Pass both when you want a wall-clock floor under an animation that might be fast. `onGravityComplete` runs after both, so it can read the state after the hold.
+`gravityHoldMs` and `gravityHold` run in parallel under `Promise.all`, and the drop-in waits for whichever finishes last. Pass both when you want a minimum hold under an animation that might be fast. `onGravityComplete` runs after both, so it can read the state after the hold.
 
 ```ts
 // Per cascade: runCascade calls the builder once per chain stage.
@@ -6843,7 +6855,7 @@ reelSet.resize({ symbolSize: { width: 96, height: 96 }, gap: { x: 4, y: 4 } });
 
 #### Clock
 
-Every reel set runs on its own clock: the ticker delta, its GSAP tweens, its waits (stop delays, gravity holds, win cycles) and its Spine and animated-sprite symbols. Pausing it freezes the whole set mid-spin; resuming continues where it stopped.
+Every reel set runs on its own clock: the ticker delta, its tweens, its waits (stop delays, gravity holds, win cycles) and its Spine and animated-sprite symbols. Pausing it freezes the whole set mid-spin; resuming continues where it stopped.
 
 | Accessor / Method | Signature | Notes |
 |---|---|---|
@@ -6851,13 +6863,20 @@ Every reel set runs on its own clock: the ticker delta, its GSAP tweens, its wai
 | `resume` | `() => void` | Start it again. |
 | `isPaused` | `readonly boolean` | |
 | `timeScale` | `number` (get/set) | `0.5` is half speed, `2` double. Finite and above `0`; pause for a stop. |
-| `clock` | `readonly ReelClock` | `clock.gsap` is the GSAP the set animates with (tweens made through it pause and scale with the set), `clock.wait(ms, signal?)` a pause- and scale-aware delay. |
+| `clock` | `readonly ReelClock` | `clock.tweens` makes tweens, timelines and delayed calls on the set's clock (the set's ticker advances them; they pause and scale with the set), `clock.wait(ms, signal?)` a pause- and scale-aware delay. |
+
+The set's ticker drives all of it from one subscription: a hidden tab stops the ticker, and with it every part of the set's time. Waits resolve on the frame their time runs out.
 
 ```ts
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden) reelSet.pause();
-  else reelSet.resume();
-});
+menu.on('open', () => reelSet.pause());
+menu.on('close', () => reelSet.resume());
+```
+
+To pause time whenever the page is hidden, and say so, call `clock.pauseWhenHidden()`. It pauses the clock on `visibilitychange` and resumes it when the page shows again, unless the game paused it itself. `clock.paused` and `clock.subscribe()` then report it, so the game can mute sound or show a paused state. It also stops time where a hidden page still gets frames, such as a frame a lobby hides. On a board, call it on `board.clock`. It returns the function that stops watching; destroying the clock stops it too.
+
+```ts
+const unwatch = reelSet.clock.pauseWhenHidden();
+reelSet.clock.subscribe(({ paused }) => sound.mute(paused));
 ```
 
 A symbol class reacts to the clock in `onClockChange(state)`; the built-in Spine and animated-sprite symbols already do.
@@ -8706,6 +8725,212 @@ pauses it with the set. A skeleton handed back to a shared pool gets
 `timeScale` 1. If your game set `spine.timeScale` on a symbol's skeleton to
 slow or speed every symbol, set `reelSet.timeScale` instead.
 
+### Migrating to 7.0.0
+URL: https://pixi-reels.schmooky.dev/reference/migrating-to-7-0/
+The engine no longer uses GSAP. Its tweens run on each reel set's own clock, driven by the set's ticker. gsap is not a peer dependency any more; the places the engine handed you its gsap now hand you its tweener.
+
+7.0.0 removes the engine's dependency on GSAP. Every tween the engine runs
+(spin ramps, landing bounces, anticipation, cascades, nudges, pin flights,
+symbol win pulses) now runs on the reel set's clock, which the set's ticker
+advances every frame. Strip motion and tweens step on the same frame, pause
+and time scale reach every tween without adopting it, and the
+two-copies-of-gsap trap that `.gsap(instance)` and `driveGsapWithTicker()`
+existed to work around is gone.
+
+Ease names are unchanged: `'power2.out'`, `'back.out(1.7)'`,
+`'elastic.out(1, 0.3)'`, `'steps(4)'` and the rest of the GSAP names work as
+before, in every config that takes an ease, and so do gsap 2's names
+(`'Power2.easeOut'`, `'Sine.easeInOut'`, `'Linear.easeNone'`). An ease can
+now also be a function `(t) => number`.
+
+#### gsap is no longer a peer dependency
+
+`pixi-reels` does not import `gsap`. Install it only if your own game code
+uses it:
+
+```bash
+npm install pixi-reels pixi.js
+```
+
+Your own gsap animations keep working; they simply are not on the set's
+clock. To pause them with the set, listen to the clock:
+
+```ts
+reelSet.events.on('clock:changed', ({ paused, timeScale }) => {
+  myTimeline.paused(paused);
+  myTimeline.timeScale(timeScale);
+});
+```
+
+#### `.gsap()`, `driveGsapWithTicker()` and the `Gsap` type are removed
+
+The set's ticker (`builder.ticker(app.ticker)`) now drives the engine's
+tweens, so there is nothing to inject and nothing to sync. Delete the calls:
+
+```ts
+// 6.x
+const stopSync = driveGsapWithTicker(app.ticker, gsap);
+const reelSet = new ReelSetBuilder()
+  .ticker(app.ticker)
+  .gsap(gsap)
+  // ...
+  .build();
+
+// 7.0
+const reelSet = new ReelSetBuilder()
+  .ticker(app.ticker)
+  // ...
+  .build();
+```
+
+If you drove gsap from `app.ticker` for your own animations, keep doing
+that yourself with `gsap.ticker.remove(gsap.updateRoot)` and
+`app.ticker.add(...)`; the engine no longer needs it.
+
+Also gone: `ReelConfig.gsap`, `ReelSymbol.bindGsap()`, the `gsap` option of
+`createTestReelSet()`, the gsap parameter of `SymbolFactory`, and
+`ReelClock.adopt()`. `new ReelClock(gsap)` is now `new ReelClock(ticker?)`.
+
+#### `gsap` accessors became `tweens`
+
+Everywhere the engine handed you its gsap, it now hands you a tweener with
+the same calls the engine used:
+
+| 6.x | 7.0 |
+| --- | --- |
+| `reel.gsap` | `reel.tweens` |
+| `ctx.gsap` in a phase step | `ctx.tweens` |
+| `ctx.gsap` in a custom bounce (`BounceContext`) | `ctx.tweens` |
+| `this.gsap` in a `ReelSymbol` subclass | `this.tweens` |
+| `reelSet.clock.gsap` | `reelSet.clock.tweens` |
+
+```ts
+class GlowSymbol extends SpriteSymbol {
+  async playWin(): Promise<void> {
+    // 6.x: await this.gsap.to(this.view.scale, { x: 1.2, y: 1.2, duration: 0.2 });
+    await this.tweens.to(this.view.scale, { x: 1.2, y: 1.2, duration: 0.2, yoyo: true, repeat: 1 });
+  }
+}
+```
+
+The tweener has `to()`, `fromTo()`, `timeline()`, `delayedCall()` and
+`killTweensOf()`. A timeline has `to()`, `fromTo()`, `call()` and `add()`,
+placed at seconds or at `'<'`, `'>'`, `'<+=n'`, `'>-=n'`, `'+=n'`, `'-=n'`.
+Tweens take `duration` and `delay` in seconds (a delay of `0` or more),
+`ease`, `repeat`, `yoyo`, `paused`, `onStart`, `onUpdate`, `onComplete` and
+`onInterrupt` (fires when a tween is killed before it completes, as gsap's),
+and numeric property values or `'+=n'` / `'-=n'`. An animation has `kill()`,
+`pause()`, `resume()`, `timeScale()`, `progress()` (forward only),
+`eventCallback()` and `then()`. `delayedCall()` returns an `Animation`, not
+a `Tween`: it moves nothing, so it has no `targets()`.
+
+Named eases are baked into a lookup table the first time they are used and
+read by interpolation. The table is measured when it is baked: a curve it
+cannot follow within 1e-4 (`expo`, sharp `elastic` settings) runs as it is,
+and so do `steps(n)`, `bounce`, `circ` and functions you pass.
+
+What GSAP has and the tweener does not: labels, `from()`, staggers,
+plugins, reverse and backward seeks, and tweening strings or colours. A
+setting it does not know (gsap's `overwrite`, say), a misspelt property, or
+a value that is not a number throws when the tween is made, not on a later
+frame, where a throw would stop the ticker. A child of a timeline plays on
+the timeline's time: its own `pause()` and `timeScale()` throw rather than
+being ignored, so pause or time-scale the timeline. A zero-length tween with
+`repeat: -1` throws instead of writing NaN. For any of those, use gsap in
+your own code.
+
+##### What gsap let through that now throws or changes
+
+gsap is lenient: it quietly falls back to a default or does nothing. The
+tweener fails loudly instead, at the line that made the mistake.
+
+| You wrote | Under gsap (6.x) | In 7.0 |
+|---|---|---|
+| An ease name it cannot read: a typo (`'power2.inout'`, `'POWER2.OUT'`), an EasePack ease (`slow`, `rough`, `expoScale`), `'Back.easeOut.config(1.7)'` | Ran as the default ease | Throws. In a speed profile, `tumble()` or a feature's options it throws when the config is accepted (`build()`, `addProfile()`, `speed.tune()`, the call), not in the middle of a spin |
+| A numeric string, `x: '100'` | Tweened to 100 | Throws when the tween is made. Use a number |
+| A property the target does not have yet | Tweened it from 0 | Throws when the tween is made. Set it first, or use `fromTo()` |
+| `killTweensOf(target, 'alpha')` | Killed only the `alpha` tweens | The property list is ignored: every tween of `target` dies |
+| `await tween`, `tween.then((t) => ...)` | Passed the tween | Passes nothing |
+| `to(target, { duration: 0, ... })` | Applied at once, callbacks too | Same: applied, and its callbacks fired, as it is made. There is no `set()`; this is it |
+| A callback (`onUpdate`, `onComplete`, a delayed call) that throws | Cost one frame; gsap asked for its next frame first | Reported as `tween-callback-threw`; that tween stops, the rest of the frame runs, the ticker keeps going |
+
+The `Tween`, `Timeline` and `Animation` types replace `gsap.core.Tween`,
+`gsap.core.Timeline` and `gsap.core.Animation` in the engine's signatures
+(a step's `StepResult`, `BounceOptions.animation`, `ReelBounce.animation`).
+Import them from `pixi-reels`.
+
+A symbol built by hand, outside a reel set, throws on `this.tweens` until it
+is bound: call `symbol.bindClock(clock)` first. Symbols a set builds are
+bound for you.
+
+`Animation`, `Tween` and `Timeline` are not for subclassing: the methods
+the clock calls are internal and left out of the published types, so a
+subclass compiles and then fails at run time. Wrap one instead.
+
+#### Waits run on the ticker
+
+`clock.wait()` and every wait the engine makes (stop stagger, tumble and
+gravity holds, win presentation pauses, nudge `startDelay`, a symbol's
+destroy delay, Spine symbols included, the spin `timeoutMs` watchdog) count
+down in clock time, advanced by the set's ticker, instead of on
+`setTimeout`. Sound cues are the exception: they still run on timers. What
+follows:
+
+- A hidden tab stops the ticker, so it now stops waits too, along with the
+  strips and tweens. A `visibilitychange` handler that pauses the set is no
+  longer needed for that. The watchdog also stops while the tab is hidden.
+  When the tab shows again, the round carries on where it was: Pixi caps the
+  first frame back, so nothing jumps to its end. A game that needs a wait or
+  the watchdog to fire in the background (a server timeout, an auto-collect)
+  has to run that on a timer of its own. To make the pause explicit, so the
+  game can react to it, call `reelSet.clock.pauseWhenHidden()` (or
+  `board.clock.pauseWhenHidden()`).
+- A wait resolves on the first frame at or past its time, so it can run up
+  to one frame long. At 60 fps that is under 17 ms. The overrun is not
+  carried: a loop of back-to-back waits (a win cycle) drifts by up to a
+  frame per wait. For a beat that must hold its tempo, count from a fixed
+  start rather than chaining waits.
+- Clock time is the ticker's `deltaMS`. Pixi caps each frame's share at
+  `1000 / ticker.minFPS` ms (100 ms by default) and multiplies it by
+  `ticker.speed`. Below that frame rate every engine tween and wait, the
+  watchdog included, runs slower than wall time; lower `minFPS` if that
+  matters. `app.ticker.speed` now speeds up or slows down engine tweens too.
+
+The set subscribes to its ticker once: the clock moves its tweens and waits,
+then the reels, each frame. A Hold & Win board's cells run inside the board's
+clock (`board.clock`), so the whole board subscribes once.
+
+#### The engine reuses its own animations
+
+A reel keeps its speed ramp and its landing bounce and plays them again spin
+after spin, a symbol keeps its destroy animation, and blurred snapshots that
+start fading at the same instant share one ramp. Nothing changes for a game
+that reads the API as documented. One reference has a shorter life than it
+did: `ReelBounce.animation` (what `phase.bounce()` returns) is valid until
+`done` settles, since the reel plays it again on its next landing. Keep no
+reference to it past that.
+
+#### Headless tests tick to move tweens and waits
+
+gsap ran on its own timer, and waits ran on `setTimeout`, so a test could
+`await` an engine tween or wait and it finished in real time. Both now move
+only when the set's ticker ticks, which makes a test deterministic but means
+an `await` on a nudge, a pin flight, a cascade or a win cycle needs ticks
+behind it, and `vi.useFakeTimers()` no longer moves them. The harness has a
+helper for that:
+
+```ts
+const h = createTestReelSet({ reels: 5, visibleCells: 3, symbolIds: ['a', 'b'] });
+
+// 6.x: await h.reelSet.movePin(from, to);
+await h.run(h.reelSet.movePin(from, to));
+
+// Your own FakeTicker:
+await ticker.runUntil(reelSet.nudge(0, { distance: 1 }));
+```
+
+`spinAndLand()` needs no change: a slam lands at once.
+
 ### Changelog
 URL: https://pixi-reels.schmooky.dev/reference/changelog/
 Per-release notes for the pixi-reels engine. Latest published version: v6.1.0.
@@ -8731,6 +8956,10 @@ Tween-only phase between SPIN and STOP for MultiWays slots.
 ### AnimatedSpriteSymbol
 URL: https://pixi-reels.schmooky.dev/api/classes/index.AnimatedSpriteSymbol/
 Symbol implementation using PixiJS AnimatedSprite. Swaps frame arrays on activate. Win animation plays the full sequence.
+
+### Abstract Class: Animation
+URL: https://pixi-reels.schmooky.dev/api/classes/index.Animation/
+A tween or a timeline, run on a reel set''s clock. Time only moves forward: an animation plays, can be paused, sped up, jumped to its end with progress(1), or…
 
 ### AnticipationPhase
 URL: https://pixi-reels.schmooky.dev/api/classes/index.AnticipationPhase/
@@ -8822,7 +9051,7 @@ One vertical column of a slot board.
 
 ### ReelClock
 URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelClock/
-One time source for a reel set: pause, resume and time scale apply to everything the set animates.
+Contract for objects that allocate resources and need cleanup. Every class that subscribes to tickers, creates display objects, or holds references must…
 
 ### ReelCurve
 URL: https://pixi-reels.schmooky.dev/api/classes/index.ReelCurve/
@@ -8882,7 +9111,7 @@ Per-symbolId cache of "spin textures". flat snapshots a reel shows instead of th
 
 ### SpriteSymbol
 URL: https://pixi-reels.schmooky.dev/api/classes/index.SpriteSymbol/
-Symbol implementation using a simple PixiJS Sprite. Swaps texture on activate. Win animation is a scale pulse via GSAP.
+Symbol implementation using a simple PixiJS Sprite. Swaps texture on activate. Win animation is a tweened scale pulse.
 
 ### StandardMode
 URL: https://pixi-reels.schmooky.dev/api/classes/index.StandardMode/
@@ -8911,6 +9140,14 @@ The "we just won" visual primitive.
 ### TickerRef
 URL: https://pixi-reels.schmooky.dev/api/classes/index.TickerRef/
 Safe wrapper around PixiJS Ticker subscriptions.
+
+### Timeline
+URL: https://pixi-reels.schmooky.dev/api/classes/index.Timeline/
+Tweens and calls placed in time, played as one animation.
+
+### Tween
+URL: https://pixi-reels.schmooky.dev/api/classes/index.Tween/
+One target''s properties moved from where they are (or from) to vars.
 
 ### WinPresenter
 URL: https://pixi-reels.schmooky.dev/api/classes/index.WinPresenter/
@@ -8992,10 +9229,6 @@ Pretty-print the grid as an ASCII table.
 URL: https://pixi-reels.schmooky.dev/api/functions/index.debugSnapshot/
 Take a plain-JSON snapshot of the entire reel set state.
 
-### driveGsapWithTicker
-URL: https://pixi-reels.schmooky.dev/api/functions/index.driveGsapWithTicker/
-Drive GSAP from a PixiJS ticker instead of its own requestAnimationFrame loop, and return a disposer that restores GSAP''s default loop.
-
 ### enableDebug
 URL: https://pixi-reels.schmooky.dev/api/functions/index.enableDebug/
 Enable debug mode: attaches debug utilities to window.__PIXI_REELS_DEBUG.
@@ -9060,9 +9293,13 @@ Normalize the shorthand and fill in the derived, fold-safe default.
 URL: https://pixi-reels.schmooky.dev/api/functions/index.resolveDriveConfig/
 Turn a drive config into concrete bounds.
 
+### resolveEase
+URL: https://pixi-reels.schmooky.dev/api/functions/index.resolveEase/
+The function behind an Ease. Throws on a name it cannot read, naming what it can.
+
 ### resolvePhaseProfile
 URL: https://pixi-reels.schmooky.dev/api/functions/index.resolvePhaseProfile/
-The profile a phase runs on, with its own section folded into the flat fields: the profile first, then profile[phase], then that section''s whenAnticipated…
+The resolvePhaseProfile function in the pixi-reels API.
 
 ### resolveStepTiming
 URL: https://pixi-reels.schmooky.dev/api/functions/index.resolveStepTiming/
@@ -9215,6 +9452,14 @@ The AdjustPhaseConfig interface in the pixi-reels API.
 ### AnimatedSpriteSymbolOptions
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.AnimatedSpriteSymbolOptions/
 The AnimatedSpriteSymbolOptions interface in the pixi-reels API.
+
+### AnimationOwner
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.AnimationOwner/
+What owns an animation: a clock''s top level or a timeline.
+
+### AnimationVars
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.AnimationVars/
+What every animation takes. Times are in seconds.
 
 ### AnticipationOptions
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.AnticipationOptions/
@@ -9772,6 +10017,18 @@ The TumbleDropInConfig interface in the pixi-reels API.
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.TumbleFallConfig/
 The TumbleFallConfig interface in the pixi-reels API.
 
+### Tweener
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.Tweener/
+The tween factory a reel set''s clock hands out as reel.tweens, ctx.tweens and a symbol''s this.tweens.
+
+### TweenVars
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.TweenVars/
+A tween''s settings and the properties it moves. Every key that is not a setting is a property of the target: a number to tween to, or a ''+=n'' / ''-=n'' string…
+
+### VisibilitySource
+URL: https://pixi-reels.schmooky.dev/api/interfaces/index.VisibilitySource/
+What ReelClock.pauseWhenHidden watches: document, or a stand-in with the same shape.
+
 ### Win
 URL: https://pixi-reels.schmooky.dev/api/interfaces/index.Win/
 One "win" as the presenter sees it: an ordered set of cells to highlight.
@@ -9837,6 +10094,10 @@ URL: https://pixi-reels.schmooky.dev/api/modules/testing/
 URL: https://pixi-reels.schmooky.dev/api/types/debug.DebugOverlayLayer/
 A single visual debug layer.
 
+### AnimationEvent
+URL: https://pixi-reels.schmooky.dev/api/types/index.AnimationEvent/
+Callbacks an animation fires, for Animation.eventCallback.
+
 ### AnticipationCells
 URL: https://pixi-reels.schmooky.dev/api/types/index.AnticipationCells/
 How far a tease runs, in symbol pitches.
@@ -9897,13 +10158,17 @@ How the curve is drawn.
 URL: https://pixi-reels.schmooky.dev/api/types/index.Direction/
 Which way along the travel axis symbols move. ''forward'' heads toward the larger coordinate (down / right), ''reverse'' toward the smaller (up / left). Per-reel…
 
+### Ease
+URL: https://pixi-reels.schmooky.dev/api/types/index.Ease/
+An ease: a function, or a name in the GSAP style the engine has always accepted, so configs written for gsap keep working unchanged.
+
+### EaseFunction
+URL: https://pixi-reels.schmooky.dev/api/types/index.EaseFunction/
+An easing curve: 0..1 time in, eased progress out.
+
 ### EventCue
 URL: https://pixi-reels.schmooky.dev/api/types/index.EventCue/
 A cue on any reel-set event: a one-shot, or a loop that runs until until fires.
-
-### Gsap
-URL: https://pixi-reels.schmooky.dev/api/types/index.Gsap/
-The gsap namespace type, as the engine passes it around.
 
 ### HoldAndWinBoardEvents
 URL: https://pixi-reels.schmooky.dev/api/types/index.HoldAndWinBoardEvents/
@@ -10043,7 +10308,7 @@ The StartStepContext type alias in the pixi-reels API.
 
 ### StepResult
 URL: https://pixi-reels.schmooky.dev/api/types/index.StepResult/
-What a step returns: a gsap tween or timeline (killed on cancel), a promise (told to stop through ctx.signal), a Cancellable such as the object phase.bounce()…
+What a step returns: a tween or timeline (killed on cancel), a promise (told to stop through ctx.signal), a Cancellable such as the object phase.bounce()…
 
 ### StepsEditor
 URL: https://pixi-reels.schmooky.dev/api/types/index.StepsEditor/
@@ -10064,6 +10329,14 @@ Replaces the engine''s z-index formula for symbol views. See ReelSetBuilder.symb
 ### TickerCallback
 URL: https://pixi-reels.schmooky.dev/api/types/index.TickerCallback/
 The TickerCallback type alias in the pixi-reels API.
+
+### TimelinePosition
+URL: https://pixi-reels.schmooky.dev/api/types/index.TimelinePosition/
+Where a child goes on a Timeline: seconds from its start, or ''<'' (where the last child starts), ''>'' (where it ends), either with +=n / -=n, or ''+=n'' / ''-=n''…
+
+### TimelineVars
+URL: https://pixi-reels.schmooky.dev/api/types/index.TimelineVars/
+Settings of a Timeline.
 
 ### WinSymbolAnim
 URL: https://pixi-reels.schmooky.dev/api/types/index.WinSymbolAnim/
@@ -10285,7 +10558,7 @@ A: Use `reelSet.setResult(grid)` (animated, through a spin) or `reelSet.setSymbo
 
 #### Q: How do I drive the reels from my own game loop or ticker?
 URL: https://pixi-reels.schmooky.dev/faq/basics-013/
-A: Pass your ticker with `.ticker(myTicker)`. The engine drives all motion from it, and call `driveGsapWithTicker(ticker)` so GSAP advances off the same clock.
+A: Pass your ticker with `.ticker(myTicker)`. The engine drives all motion from it, its tweens included, so there is nothing else to wire up.
 
 #### Q: How do I clean up and destroy the reel set when leaving the screen?
 URL: https://pixi-reels.schmooky.dev/faq/basics-014/
@@ -10417,7 +10690,7 @@ A: Pass `spin({ timeoutMs })` (or a `signal`), if `setResult` never arrives, the
 
 #### Q: How do I keep the reels animating correctly on a hidden/background tab?
 URL: https://pixi-reels.schmooky.dev/faq/spin-015/
-A: Drive the engine from `app.ticker` and call `driveGsapWithTicker(app.ticker)` so GSAP advances off the Pixi ticker instead of rAF, which freezes on hidden tabs. To stop the round while the tab is hidden instead, call `reelSet.pause()` on `visibilitychange` and `reelSet.resume()` when it is visible again.
+A: Drive the engine from `app.ticker`. Its strips, tweens and waits (stop delays, tumble holds, win cycles, the spin watchdog) all run on that one ticker, so a hidden tab stops all of them together and they carry on where they were when it shows again. No `visibilitychange` handler is needed for the reels. To pause time explicitly while the page is hidden, and hear about it (to mute sound, say), call `reelSet.clock.pauseWhenHidden()`; it resumes only a pause it made.
 
 ### Results & forcing outcomes
 URL: https://pixi-reels.schmooky.dev/faq/#result
@@ -11001,7 +11274,7 @@ A: The collector is just another server-placed id. When it locks, walk the locke
 
 #### Q: How do I fly a value clone from each coin into the collector over an arc?
 URL: https://pixi-reels.schmooky.dev/faq/coins-011/
-A: Spawn a clone at `board.cellCenter(coin.cell)` and `bezierFly(clone, from, to, { lean: 'up' })` into the collector. Those helpers are demo code in `packages/kit/src/holdAndWinFx.ts`, not exports of the `pixi-reels` package, copy them into your project.
+A: Spawn a clone at `board.cellCenter(coin.cell)` and `bezierFly(clone, from, to, { tweens: board.clock.tweens, lean: 'up' })` into the collector. Those helpers are demo code in `packages/kit/src/holdAndWinFx.ts`, not exports of the `pixi-reels` package, copy them into your project.
 
 #### Q: How do I tick the collector total up as each value lands on it?
 URL: https://pixi-reels.schmooky.dev/faq/coins-012/
@@ -11113,7 +11386,7 @@ A: Track a per-symbol charge count in your state, advance its animation each win
 
 #### Q: How do I keep GSAP tweens in sync with the Pixi ticker?
 URL: https://pixi-reels.schmooky.dev/faq/anim-014/
-A: Call `driveGsapWithTicker(app.ticker)` once so GSAP advances off the Pixi ticker (and survives hidden tabs).
+A: The engine's own tweens need nothing; they run on the set's clock, which the set's ticker advances. For your own animations, make them with a symbol's `this.tweens` or `reelSet.clock.tweens` and they keep time with the reels. Tweens you make with your own gsap are yours to drive, for example with `gsap.ticker.remove(gsap.updateRoot)` and `app.ticker.add((t) => gsap.updateRoot(t.lastTime / 1000))`.
 
 ### Characters & objects over the reels
 URL: https://pixi-reels.schmooky.dev/faq/#chars
@@ -11125,7 +11398,7 @@ A: It is a normal PixiJS display object. Add your character `Container` to the s
 
 #### Q: How do I throw a coin symbol at a character (a pig) above the reels?
 URL: https://pixi-reels.schmooky.dev/faq/chars-002/
-A: Read the source cell center with `board.cellCenter(cell)` and the character's position, then tween a coin clone along a bezier arc with `bezierFly(clone, from, to, { lean: 'up' })`, the flying object is the first argument. Play the character's reaction on arrival. The flight is game-layer choreography; the board only hands out pixel geometry and events. Those helpers are demo code in `packages/kit/src/holdAndWinFx.ts`, not exports of the `pixi-reels` package, copy them into your project.
+A: Read the source cell center with `board.cellCenter(cell)` and the character's position, then tween a coin clone along a bezier arc with `bezierFly(clone, from, to, { tweens: board.clock.tweens, lean: 'up' })`, the flying object is the first argument. Play the character's reaction on arrival. The flight is game-layer choreography; the board only hands out pixel geometry and events. Those helpers are demo code in `packages/kit/src/holdAndWinFx.ts`, not exports of the `pixi-reels` package, copy them into your project.
 
 #### Q: How do I make the character react (chomp, bounce) when a coin hits it?
 URL: https://pixi-reels.schmooky.dev/faq/chars-003/
@@ -11559,7 +11832,7 @@ A: `maskStrategy(new SharedRectMaskStrategy())` clips many cells with a single m
 
 #### Q: How do I avoid stutter on a long session of continuous spins?
 URL: https://pixi-reels.schmooky.dev/faq/perf-006/
-A: Drive everything off one `app.ticker` and `driveGsapWithTicker` so tweens do not accumulate; pooling keeps allocations flat.
+A: Drive everything off one `app.ticker`; the engine's tweens run on the set's clock, which that ticker advances, so they do not accumulate. Pooling keeps allocations flat.
 
 #### Q: How do I tear down a feature's 20+ sub-reelsets safely?
 URL: https://pixi-reels.schmooky.dev/faq/perf-007/
@@ -16336,7 +16609,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#collector-symbol-pin
 ```ts
 import * as PIXI from 'pixi.js';
-import { gsap } from 'gsap';
 import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
@@ -16435,7 +16707,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       app.stage.addChild(clone); flyers.add(clone);
       labelAt.get(ck(coin.cell))?.destroy(); labelAt.delete(ck(coin.cell));
       board.release([coin.cell]); // the neighbour clears; its value flies in
-      await bezierFly(clone, from, target, { lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.45 });
+      await bezierFly(clone, from, target, { tweens: board.clock.tweens, lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.45 });
       try { clone.destroy(); } catch {} flyers.delete(clone);
       sum += coin.data!.value!;
       sumText.text = String(sum);
@@ -16463,7 +16735,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
   return {
     board,
-    cleanup: () => { for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
+    cleanup: () => { for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
   };
 }
 ```
@@ -17380,6 +17652,7 @@ URL: https://pixi-reels.schmooky.dev/mechanics/reel-curvature/#numbers-not-art
 ```ts
 import * as PIXI from 'pixi.js';
 import { ReelSetBuilder, ReelSymbol, SpeedPresets } from 'pixi-reels';
+import type { Tween } from 'pixi-reels';
 import { tapToSpin } from '@pixi-reels/kit';
 import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
 import { reelSounds } from '@pixi-reels/kit/sound';
@@ -17423,7 +17696,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     private _w: number;
     private _h: number;
     private _fitScale: number;
-    private _winTween: gsap.core.Tween | null;
+    private _winTween: Tween | null;
 
     constructor() {
       super();
@@ -17467,7 +17740,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       this._killWin();
       const to = this._fitScale * 1.16;
       return new Promise<void>((resolve) => {
-        this._winTween = this.gsap.to(this._text.scale, {
+        this._winTween = this.tweens.to(this._text.scale, {
           x: to, y: to, duration: 0.16, yoyo: true, repeat: 1,
           ease: 'power2.inOut', onComplete: resolve,
         });
@@ -22208,7 +22481,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   // If the game cuts the collect short, kill the in-flight arcs/particles so they
   // don't outlive the moment (the same pattern hold-and-win-skip.recipe uses).
   board.events.on('feature:skip', () => {
-    for (const f of flyers) { try { gsap.killTweensOf(f); if (!f.destroyed) f.destroy(); } catch {} }
+    for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); if (!f.destroyed) f.destroy(); } catch {} }
     flyers.clear();
   });
   function emitStream(from: { x: number; y: number }, to: { x: number; y: number }, n: number) {
@@ -22221,7 +22494,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       app.stage.addChild(s);
       flyers.add(s);
       const jx = (Math.random() - 0.5) * 30, jy = (Math.random() - 0.5) * 30;
-      bezierFly(s, { x: from.x + jx, y: from.y + jy }, to, { lean: 'up', curvature: 0.3 + Math.random() * 0.2, duration: 0.45 + Math.random() * 0.2, delay: i * 0.04, arriveScale: 0.2 })
+      bezierFly(s, { x: from.x + jx, y: from.y + jy }, to, { tweens: board.clock.tweens, lean: 'up', curvature: 0.3 + Math.random() * 0.2, duration: 0.45 + Math.random() * 0.2, delay: i * 0.04, arriveScale: 0.2 })
         .then(() => { if (s.destroyed) { flyers.delete(s); return; } gsap.to(s, { alpha: 0, duration: 0.15, onComplete: () => { try { s.destroy(); } catch {} flyers.delete(s); } }); });
     }
   }
@@ -22243,7 +22516,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         labelAt.delete(`${c.cell.reel},${c.cell.cell}`);
         board.release([c.cell]);
         emitStream(from, target, 8);
-        return bezierFly(clone, from, target, { lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.55 }).then(() => {
+        return bezierFly(clone, from, target, { tweens: board.clock.tweens, lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.55 }).then(() => {
           try { clone.destroy(); } catch {} flyers.delete(clone);
           total += c.data!.value!;
           sumText!.text = fmt(total);
@@ -22275,7 +22548,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
   return {
     board,
-    cleanup: () => { for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); if (sumText) { try { gsap.killTweensOf(sumText.scale); gsap.killTweensOf(sumText); sumText.destroy(); } catch {} sumText = null; } try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
+    cleanup: () => { for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); if (sumText) { try { gsap.killTweensOf(sumText.scale); gsap.killTweensOf(sumText); sumText.destroy(); } catch {} sumText = null; } try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
   };
 }
 ```
@@ -22476,6 +22749,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         app.stage.addChild(clone);
         flyers.add(clone);
         return bezierFly(clone, from, target, {
+          tweens: board.clock.tweens,
           lean: 'up',
           curvature: 0.4,
           arriveScale: 0.45,
@@ -22562,7 +22836,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} }
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} }
       flyers.clear();
       for (const t of labelAt.values()) { try { gsap.killTweensOf(t.scale); t.destroy(); } catch {} }
       labelAt.clear();
@@ -23185,7 +23459,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         labelAt.get(k)?.destroy();
         labelAt.delete(k);
         board.release([coin.cell]);
-        return bezierFly(clone, from, meterPos, { lean: 'out', around: meterPos, curvature: 0.3, arriveScale: 0.3, duration: 0.55 })
+        return bezierFly(clone, from, meterPos, { tweens: board.clock.tweens, lean: 'out', around: meterPos, curvature: 0.3, arriveScale: 0.3, duration: 0.55 })
           .then(() => {
             flyers.delete(clone);
             try { clone.destroy(); } catch {}
@@ -23225,7 +23499,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} }
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} }
       flyers.clear();
       gsap.killTweensOf(totalText.scale);
       for (const t of labelAt.values()) { try { t.destroy(); } catch {} }
@@ -23938,7 +24212,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         token.position.set(from.x, from.y);
         app.stage.addChild(token);
         flyers.add(token);
-        return bezierFly(token, from, abs(coin.cell), { lean: 'up', curvature: 0.35, arriveScale: 0.6, duration: 0.5 })
+        return bezierFly(token, from, abs(coin.cell), { tweens: board.clock.tweens, lean: 'up', curvature: 0.35, arriveScale: 0.6, duration: 0.5 })
           .then(() => {
             flyers.delete(token);
             try { token.destroy(); } catch {}
@@ -24007,7 +24281,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} }
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} }
       flyers.clear();
       for (const t of labelAt.values()) { try { gsap.killTweensOf(t.scale); t.destroy(); } catch {} }
       labelAt.clear();
@@ -24580,7 +24854,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     clone.position.set(mid.x, mid.y);
     app.stage.addChild(clone);
     flyers.add(clone);
-    await bezierFly(clone, mid, plaquePos, { lean: 'up', curvature: 0.3, arriveScale: 0.4, duration: 0.55 });
+    await bezierFly(clone, mid, plaquePos, { tweens: board.clock.tweens, lean: 'up', curvature: 0.3, arriveScale: 0.4, duration: 0.55 });
     flyers.delete(clone);
     try { clone.destroy(); } catch {}
     award += sum;
@@ -24639,7 +24913,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} }
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} }
       flyers.clear();
       for (const t of labelAt.values()) { try { gsap.killTweensOf(t.scale); t.destroy(); } catch {} }
       labelAt.clear();
@@ -24657,7 +24931,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-skip
 ```ts
 import * as PIXI from 'pixi.js';
-import { gsap } from 'gsap';
 import { AnimatedSpriteSymbol, HoldAndWinBuilder } from 'pixi-reels';
 import { readout, createAssets, tapToSpin } from '@pixi-reels/kit';
 import { bezierFly, coinWaves } from '@pixi-reels/kit/spine';
@@ -24742,7 +25015,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         app.stage.addChild(clone); flyers.add(clone);
         labelAt.get(`${c.cell.reel},${c.cell.cell}`)?.destroy();
         board.release([c.cell]);
-        bezierFly(clone, from, meter, { lean: 'up', arriveScale: 0.35, duration: 0.5 }).then(() => { try { clone.destroy(); } catch {} flyers.delete(clone); add(); });
+        bezierFly(clone, from, meter, { tweens: board.clock.tweens, lean: 'up', arriveScale: 0.35, duration: 0.5 }).then(() => { try { clone.destroy(); } catch {} flyers.delete(clone); add(); });
       }
       await gate(120);
     }
@@ -24775,13 +25048,13 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       if (!running || skipping) return;
       skipping = true;
       board.skip();                              // slam every in-flight spin + fire feature:skip
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } // cut flights short
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } // cut flights short
       flyers.clear();
     },
   });
   return {
     board,
-    cleanup: () => { for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { meterText.destroy(); hud.destroy({ children: true }); labels.destroy({ children: false }); } catch {} board.destroy(); },
+    cleanup: () => { for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { meterText.destroy(); hud.destroy({ children: true }); labels.destroy({ children: false }); } catch {} board.destroy(); },
   };
 }
 ```
@@ -25106,7 +25379,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
           fly,
           { x: board.container.x + from.x, y: board.container.y + from.y },
           counterPos,
-          { lean: 'up', curvature: 0.3, arriveScale: 0.35, delay: i * 0.07 },
+          { tweens: board.clock.tweens, lean: 'up', curvature: 0.3, arriveScale: 0.35, delay: i * 0.07 },
         ).then(() => {
           flyers.delete(fly);
           try { fly.destroy(); } catch {}
@@ -25169,7 +25442,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const fly of flyers) { try { gsap.killTweensOf(fly); gsap.killTweensOf(fly.scale); fly.destroy(); } catch {} }
+      for (const fly of flyers) { try { board.clock.tweens.killTweensOf(fly); gsap.killTweensOf(fly.scale); fly.destroy(); } catch {} }
       flyers.clear();
       gsap.killTweensOf(totalText.scale);
       for (const { plaque, label } of Object.values(panels)) { try { plaque.destroy(); label.destroy(); } catch {} }
@@ -25458,7 +25731,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       clone.position.set(from.x, from.y);
       app.stage.addChild(clone); flyers.add(clone);
       board.release([TARGET.cell]);
-      await bezierFly(clone, from, meter, { lean: 'up', arriveScale: 0.4, duration: 0.6 });
+      await bezierFly(clone, from, meter, { tweens: board.clock.tweens, lean: 'up', arriveScale: 0.4, duration: 0.6 });
       try { clone.destroy(); } catch {} flyers.delete(clone);
       total += TARGET.data.value;
       meterText.text = String(total);
@@ -25469,7 +25742,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
   return {
     board,
-    cleanup: () => { try { gsap.killTweensOf(meterText.scale); } catch {} for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); hud.destroy(); board.destroy(); },
+    cleanup: () => { try { gsap.killTweensOf(meterText.scale); } catch {} for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); hud.destroy(); board.destroy(); },
   };
 }
 ```
@@ -31943,7 +32216,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         step('hold', (ctx) => ctx.wait(HOLD_MS), { cut: true }),
         step('slide', (ctx) => {
           note(`reel ${ctx.reel.reelIndex + 1}: ${ctx.quickened ? 'hold CUT' : 'hold played'}, sliding in`);
-          return ctx.gsap.to(ctx.container, {
+          return ctx.tweens.to(ctx.container, {
             [ctx.main]: this._rest,
             duration: ctx.profile.slideMs / 1000,
             ease: 'power2.out',
@@ -32048,7 +32321,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/reference/api-phases/#steps
 ```ts
 import * as PIXI from 'pixi.js';
-import { gsap } from 'gsap';
 import {
   insertAfter,
   PhaseCardSymbol,
@@ -32060,6 +32332,7 @@ import {
   step,
   StopPhase,
 } from 'pixi-reels';
+import type { Tweener } from 'pixi-reels';
 import { readout, tapToSpin } from '@pixi-reels/kit';
 import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
 import { reelSounds } from '@pixi-reels/kit/sound';
@@ -32080,7 +32353,7 @@ export const meta = {
 // insides beyond the names.
 //
 // A step is `step(name, (ctx) => result)`. `ctx` has the reel, the profile,
-// the config, gsap, `container`, `main` (the travel-axis property), the phase,
+// the config, `tweens` (the set's clock), `container`, `main` (the travel-axis property), the phase,
 // a `signal`, and `wait(ms)` / `until(pred)`. The result is a tween or
 // timeline (killed on a slam), a promise, a cancellable such as what
 // `ctx.phase.bounce()` returns, or nothing.
@@ -32096,12 +32369,12 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   function rv() { return IDS[Math.floor(Math.random() * IDS.length)]; }
 
   const plates: PIXI.Graphics[] = [];
-  const flash = (reelIndex: number) => {
+  const flash = (tweens: Tweener, reelIndex: number) => {
     const g = plates[reelIndex];
     if (!g) return;
-    gsap.killTweensOf(g);
+    tweens.killTweensOf(g);
     g.alpha = 0.55;
-    return gsap.to(g, { alpha: 0, duration: 0.35, ease: 'power2.out' });
+    return tweens.to(g, { alpha: 0, duration: 0.35, ease: 'power2.out' });
   };
 
   const reelSet = new ReelSetBuilder()
@@ -32113,10 +32386,10 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     .phases((f) => {
       f.register('stop', StopPhase, {
         steps: (steps) => replaceStep(
-          insertAfter(steps, 'land', step('flash', (ctx) => flash(ctx.reel.reelIndex))),
+          insertAfter(steps, 'land', step('flash', (ctx) => flash(ctx.tweens, ctx.reel.reelIndex))),
           'bounce',
           step('bounce', (ctx) => ctx.phase.bounce({
-            animation: (b) => b.gsap.fromTo(
+            animation: (b) => b.tweens.fromTo(
               b.container,
               { [b.main]: b.base + b.distance },
               { [b.main]: b.base, duration: b.seconds, ease: 'elastic.out(1, 0.35)' },
@@ -32170,7 +32443,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     reelSet,
     cleanup: () => {
       unwatch();
-      for (const g of plates) gsap.killTweensOf(g);
+      for (const g of plates) reelSet.clock.tweens.killTweensOf(g);
       try { plateLayer.destroy({ children: true }); } catch {}
       try { hud.destroy({ children: true }); } catch {}
     },
@@ -37007,7 +37280,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 ### spine-pool-shared
 URL: https://pixi-reels.schmooky.dev/mechanics/symbols/#spine-pool-shared
 ```ts
-import { gsap } from 'gsap';
 import type { MarrowSpine } from 'pixi-marrow';
 import { RectMaskStrategy, ReelSetBuilder, SpeedPresets, inset } from 'pixi-reels';
 import { SpinePool, SpineReelSymbol } from 'pixi-reels/spine';
@@ -37088,7 +37360,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
           copy,
           { x: from.x + from.width / 2, y: from.y + from.height / 2 },
           { x: W / 2, y: H + 24 },
-          { duration: 0.7, arriveScale: 0.2 },
+          { tweens: reelSet.clock.tweens, duration: 0.7, arriveScale: 0.2 },
         ).then(() => {
           flying.delete(copy);
           pool.give(spineMap.wild, copy);
@@ -37120,7 +37392,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       // A flight that is cut short still gives its copy back, to a pool that
       // is gone by then and destroys it.
       pool.destroy();
-      for (const copy of flying) gsap.killTweensOf(copy);
+      for (const copy of flying) reelSet.clock.tweens.killTweensOf(copy);
     },
   };
 }
@@ -38931,7 +39203,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/feel/#a-spotlight-around-the-tease
 ```ts
 import * as PIXI from 'pixi.js';
-import { gsap } from 'gsap';
 import {
   AnticipationPhase,
   CardSymbol,
@@ -38978,12 +39249,12 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   const shades: PIXI.Graphics[] = [];
   const dim = (ctx: AnticipationStepContext) => {
     const others = shades.filter((_, i) => i !== ctx.reel.reelIndex);
-    gsap.killTweensOf(shades);
-    return gsap.to(others, { alpha: 0.62, duration: 0.15, ease: 'power1.out' });
+    ctx.tweens.killTweensOf(shades);
+    return ctx.tweens.to(others, { alpha: 0.62, duration: 0.15, ease: 'power1.out' });
   };
-  const lift = () => {
-    gsap.killTweensOf(shades);
-    return gsap.to(shades, { alpha: 0, duration: 0.15, ease: 'power1.out' });
+  const lift = (ctx: AnticipationStepContext) => {
+    ctx.tweens.killTweensOf(shades);
+    return ctx.tweens.to(shades, { alpha: 0, duration: 0.15, ease: 'power1.out' });
   };
 
   const reelSet = new ReelSetBuilder()
@@ -39012,7 +39283,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   }
   // The backstop: a slam cancels `lift`, so the shades are cleared here too.
   reelSet.events.on('spin:complete', () => {
-    gsap.killTweensOf(shades);
+    reelSet.clock.tweens.killTweensOf(shades);
     for (const g of shades) g.alpha = 0;
   });
 
@@ -39044,7 +39315,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     reelSet,
     cleanup: () => {
       unwatch();
-      gsap.killTweensOf(shades);
+      reelSet.clock.tweens.killTweensOf(shades);
       try { shadeLayer.destroy({ children: true }); } catch {}
       try { hud.destroy({ children: true }); } catch {}
     },
@@ -39839,7 +40110,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       reel.targetSpeed = speed;
       return ctx.wait(ms);
     }
-    return ctx.gsap.to(reel, { speed, duration: ms / 1000, ease: 'power2.out' });
+    return ctx.tweens.to(reel, { speed, duration: ms / 1000, ease: 'power2.out' });
   };
 
   // The beat at the top of the pull: come to rest, hang, then `accelerate`
@@ -39851,7 +40122,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       reel.targetSpeed = 0;
       return ctx.wait(HOLD_MS);
     }
-    return ctx.gsap.to(reel, { speed: 0, duration: HOLD_MS / 1000, ease: 'power1.out' });
+    return ctx.tweens.to(reel, { speed: 0, duration: HOLD_MS / 1000, ease: 'power1.out' });
   };
 
   const reelSet = new ReelSetBuilder()

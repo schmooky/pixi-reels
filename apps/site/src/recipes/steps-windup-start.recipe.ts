@@ -49,7 +49,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       reel.targetSpeed = speed;
       return ctx.wait(ms);
     }
-    return ctx.gsap.to(reel, { speed, duration: ms / 1000, ease: 'power2.out' });
+    return ctx.tweens.to(reel, { speed, duration: ms / 1000, ease: 'power2.out' });
   };
 
   // The beat at the top of the pull: come to rest, hang, then `accelerate`
@@ -61,7 +61,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       reel.targetSpeed = 0;
       return ctx.wait(HOLD_MS);
     }
-    return ctx.gsap.to(reel, { speed: 0, duration: HOLD_MS / 1000, ease: 'power1.out' });
+    return ctx.tweens.to(reel, { speed: 0, duration: HOLD_MS / 1000, ease: 'power1.out' });
   };
 
   const reelSet = new ReelSetBuilder()

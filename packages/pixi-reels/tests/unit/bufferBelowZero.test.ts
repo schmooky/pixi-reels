@@ -14,6 +14,7 @@ import type { ReelSet } from '../../src/index.js';
  */
 function buildTumbleBelowZero(initialFrame: string[][]): {
   reelSet: ReelSet;
+  ticker: FakeTicker;
   destroy: () => void;
 } {
   const ticker = new FakeTicker();
@@ -33,7 +34,7 @@ function buildTumbleBelowZero(initialFrame: string[][]): {
     .initialFrame(initialFrame.map((visible) => ({ visible })))
     .ticker(ticker as unknown as Ticker)
     .build();
-  return { reelSet, destroy: () => { reelSet.destroy(); ticker.destroy(); } };
+  return { reelSet, ticker, destroy: () => { reelSet.destroy(); ticker.destroy(); } };
 }
 
 describe('bufferSymbols({ end: 0 }). tumble-only reel sets', () => {
@@ -98,7 +99,7 @@ describe('bufferSymbols({ end: 0 }). tumble-only reel sets', () => {
     ]);
     try {
       let ran = false;
-      const result = await h.reelSet.runCascade({
+      const result = await h.ticker.runUntil(h.reelSet.runCascade({
         detectWinners: () => {
           if (ran) return [];
           ran = true;
@@ -108,7 +109,7 @@ describe('bufferSymbols({ end: 0 }). tumble-only reel sets', () => {
           visible: c === 1 ? ['b', ...reel.slice(1)] : [...reel],
         })),
         pauseAfterDestroyMs: 0,
-      });
+      }));
       expect(result.chainLength).toBe(1);
       expect(h.reelSet.reels[1].getVisibleSymbols()).toEqual(['b', 'a', 'b']);
     } finally {

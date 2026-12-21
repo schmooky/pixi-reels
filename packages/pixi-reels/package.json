@@ -225,7 +225,6 @@
     "typecheck:types": "tsc --noEmit -p tsconfig.types.json"
   },
   "peerDependencies": {
-    "gsap": "^3.15.0",
     "pixi-marrow": "^0.3.1",
     "pixi-silk": "^1.0.1",
     "pixi.js": "^8.23.0"
@@ -241,7 +240,6 @@
   "devDependencies": {
     "@pixi-reels/cheats": "workspace:*",
     "fast-check": "^4.11.0",
-    "gsap": "^3.15.1",
     "pixi-marrow": "^0.3.1",
     "pixi-silk": "^1.5.2",
     "pixi.js": "^8.23.0",
@@ -283,7 +281,6 @@
     "html5-game",
     "spine",
     "animation",
-    "gsap",
     "typescript"
   ]
 }

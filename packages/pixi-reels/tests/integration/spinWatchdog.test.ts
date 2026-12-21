@@ -8,6 +8,12 @@ import { createTestReelSet } from '../../src/testing/index.js';
 import { ReelSetBuilder } from '../../src/allFeatures.js';
 
 const SYMBOLS = ['a', 'b', 'c'];
+
+/** The watchdog runs on the set's clock: only ticks move it. */
+async function tick(h: { advance(ms: number): void }, ms: number): Promise<void> {
+  h.advance(ms);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+}
 const GRID = [
   ['a', 'b', 'c'],
   ['b', 'c', 'a'],
@@ -47,42 +53,37 @@ describe('spin() watchdog / AbortSignal (C2)', () => {
   });
 
   it('does not fire once setResult() arrived, however long the landing takes', async () => {
-    vi.useFakeTimers();
     const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: SYMBOLS });
     try {
       const p = h.reelSet.spin({ timeoutMs: 5000 });
       let error: unknown = null;
       p.catch((e: unknown) => { error = e; });
       // The result arrives just inside the timeout; the reels are still landing when it runs out.
-      await vi.advanceTimersByTimeAsync(4900);
+      await tick(h, 4900);
       h.reelSet.setResult(GRID.map((visible) => ({ visible })));
-      await vi.advanceTimersByTimeAsync(400);
+      await tick(h, 400);
       expect(error).toBeNull();
       h.reelSet.slamStop();
       const result = await p;
       expect(result.symbols).toEqual(GRID);
     } finally {
-      vi.useRealTimers();
       h.destroy();
     }
   });
 
   it('rejects when the timeout watchdog fires without a result', async () => {
-    vi.useFakeTimers();
     const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: SYMBOLS });
     try {
       const p = h.reelSet.spin({ timeoutMs: 5000 });
       const settled = expect(p).rejects.toThrow(/watchdog/);
-      await vi.advanceTimersByTimeAsync(6000);
+      await tick(h, 6000);
       await settled;
     } finally {
-      vi.useRealTimers();
       h.destroy();
     }
   });
 
   it('clears the watchdog when the spin lands before the timeout', async () => {
-    vi.useFakeTimers();
     const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: SYMBOLS });
     try {
       const p = h.reelSet.spin({ timeoutMs: 5000 });
@@ -91,9 +92,8 @@ describe('spin() watchdog / AbortSignal (C2)', () => {
       const result = await p;
       expect(result.symbols).toHaveLength(3);
       // Watchdog was cleared on landing - advancing past it must be harmless.
-      await vi.advanceTimersByTimeAsync(10000);
+      await tick(h, 10000);
     } finally {
-      vi.useRealTimers();
       h.destroy();
     }
   });
@@ -141,25 +141,23 @@ describe('spin() watchdog / AbortSignal (C2)', () => {
   });
 
   it('runs a 30 s watchdog by default; timeoutMs: 0 turns it off for one spin', async () => {
-    vi.useFakeTimers();
     const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: SYMBOLS });
     try {
       const causes: string[] = [];
       h.reelSet.events.on('spin:aborted', (info) => causes.push(info.cause));
       const p = h.reelSet.spin();
       const settled = expect(p).rejects.toMatchObject({ name: 'TimeoutError' });
-      await vi.advanceTimersByTimeAsync(30_100);
+      await tick(h, 30_100);
       await settled;
       expect(causes).toEqual(['timeout']);
 
       const off = h.reelSet.spin({ timeoutMs: 0 });
-      await vi.advanceTimersByTimeAsync(60_000);
+      await tick(h, 60_000);
       expect(h.reelSet.isSpinning).toBe(true);
       h.reelSet.setResult(GRID.map((visible) => ({ visible })));
       h.reelSet.slamStop();
       await off;
     } finally {
-      vi.useRealTimers();
       h.destroy();
     }
   });

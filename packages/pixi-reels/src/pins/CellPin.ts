@@ -122,7 +122,7 @@ export interface CellCoord {
 export interface MovePinOptions {
   /** Animation duration in milliseconds. Default 400. */
   duration?: number;
-  /** GSAP easing string. Default 'power2.inOut'. */
+  /** Ease name. Default 'power2.inOut'. */
   easing?: string;
   /**
    * Symbol id to use as the filler at the vacated cell. When omitted, the

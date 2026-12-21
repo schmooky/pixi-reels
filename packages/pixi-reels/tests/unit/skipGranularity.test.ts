@@ -19,9 +19,9 @@
  *     the surviving reels' phase chains keep running to a natural landing.
  *   - `spin:reelLanded` fires once per reel from `_markLanded`, so the event
  *     log is the landing order.
- *   - GSAP self-ticks in node, so anticipation + stop phases complete on their
- *     own. We still pump the FakeTicker so reel motion and the phase `update`
- *     pump run realistically.
+ *   - The FakeTicker is pumped in real time: reel motion, the phase `update`
+ *     and the phases' tweens run on it, while the clock's waits pass on
+ *     real time, so anticipation + stop phases complete.
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';

@@ -22,7 +22,7 @@ function landedAt(reelSet: ReelSet, reel: number, cell: number): number {
   return (reelSet.reels[reel].getSymbolAt(cell) as CountingSymbol).landedCount;
 }
 
-function buildHarness(initialFrame: string[][]): { reelSet: ReelSet; destroy: () => void } {
+function buildHarness(initialFrame: string[][]): { reelSet: ReelSet; ticker: FakeTicker; destroy: () => void } {
   const ticker = new FakeTicker();
   const reelSet = new ReelSetBuilder()
     .reels(initialFrame.length)
@@ -39,7 +39,7 @@ function buildHarness(initialFrame: string[][]): { reelSet: ReelSet; destroy: ()
     .initialFrame(initialFrame.map((visible) => ({ visible })))
     .ticker(ticker as unknown as Ticker)
     .build();
-  return { reelSet, destroy: () => { reelSet.destroy(); ticker.destroy(); } };
+  return { reelSet, ticker, destroy: () => { reelSet.destroy(); ticker.destroy(); } };
 }
 
 describe('cascade refill. landing notification is movers-only', () => {
@@ -51,15 +51,15 @@ describe('cascade refill. landing notification is movers-only', () => {
     ]);
     try {
       const winners = [{ reel: 1, cell: 0 }];
-      await h.reelSet.destroySymbols(winners);
-      await h.reelSet.refill({
+      await h.ticker.runUntil(h.reelSet.destroySymbols(winners));
+      await h.ticker.runUntil(h.reelSet.refill({
         winners,
         grid: [
           { visible: ['a', 'a', 'a'] },
           { visible: ['b', 'a', 'b'] }, // new arrival at cell 0; cells 1-2 stay
           { visible: ['a', 'a', 'a'] },
         ],
-      });
+      }));
 
       // The new arrival landed once.
       expect(landedAt(h.reelSet, 1, 0)).toBe(1);
@@ -86,15 +86,15 @@ describe('cascade refill. landing notification is movers-only', () => {
     try {
       // Winner at the BOTTOM cell: cells 0-1 slide down, plus one new arrival.
       const winners = [{ reel: 1, cell: 2 }];
-      await h.reelSet.destroySymbols(winners);
-      await h.reelSet.refill({
+      await h.ticker.runUntil(h.reelSet.destroySymbols(winners));
+      await h.ticker.runUntil(h.reelSet.refill({
         winners,
         grid: [
           { visible: ['a', 'a', 'a'] },
           { visible: ['a', 'b', 'a'] }, // new at 0; old cells 0,1 slid to 1,2
           { visible: ['a', 'a', 'a'] },
         ],
-      });
+      }));
 
       expect(landedAt(h.reelSet, 1, 0)).toBe(1); // new arrival
       expect(landedAt(h.reelSet, 1, 1)).toBe(1); // slid survivor

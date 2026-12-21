@@ -9,9 +9,12 @@
  * forward mirrored" check passes happily when both sides are broken the same
  * way, so every expectation below names the edge symbols must come from.
  */
-import { describe, expect, it, vi } from 'vitest';
-import { gsap as defaultGsap } from 'gsap';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
+import type { Container } from 'pixi.js';
+import { CellTrack } from '../../src/cascade/CellTrack.js';
+import { CascadeFallPhase } from '../../src/spin/phases/CascadeFallPhase.js';
+import { CascadeDropInPhase } from '../../src/spin/phases/CascadeDropInPhase.js';
 import type { Direction, Orientation } from '../../src/core/ReelAxis.js';
 
 interface Tween {
@@ -21,37 +24,47 @@ interface Tween {
 }
 
 /**
- * A gsap stand-in that records every `.to()` endpoint pair, applies the final
- * value immediately, and completes synchronously. Recording BOTH ends is the
- * point: a drop-in that lands correctly can still have entered from the wrong
- * edge, and only `from` shows that.
+ * Where the track spy records every cell's endpoint pair. `from` is read
+ * when the cell starts, which is when the track reads its own start value:
+ * a drop-in moves its symbol to the entry edge just before. Recording BOTH
+ * ends is the point: a drop-in that lands correctly can still have entered
+ * from the wrong edge, and only `from` shows that.
  */
-function recordingGsap(log: Tween[]): typeof defaultGsap {
-  const makeTimeline = (vars?: { onComplete?: () => void }) => {
-    const tl: Record<string, unknown> = {};
-    tl.to = (target: Record<string, number>, v: Record<string, unknown>) => {
-      const prop = 'y' in v ? 'y' : 'x' in v ? 'x' : null;
-      if (prop) {
-        log.push({ prop, from: target[prop], to: v[prop] as number });
-        target[prop] = v[prop] as number;
-      }
-      return tl;
-    };
-    tl.call = (fn: () => void) => { fn(); return tl; };
-    tl.kill = vi.fn();
-    tl.progress = vi.fn();
-    tl.eventCallback = () => tl;
-    if (vars?.onComplete) queueMicrotask(vars.onComplete);
-    return tl;
-  };
-  return {
-    ...defaultGsap,
-    timeline: makeTimeline,
-    to: (t: Record<string, number>, v: Record<string, unknown>) =>
-      (makeTimeline() as { to: (a: unknown, b: unknown) => unknown }).to(t, v),
-    delayedCall: (_d: number, fn: () => void) => { fn(); return { kill: vi.fn() }; },
-  } as unknown as typeof defaultGsap;
+let tweenLog: Tween[] = [];
+const trackProp = new WeakMap<CellTrack, 'x' | 'y'>();
+const trackEntries = new WeakMap<CellTrack, Tween[]>();
+const trackBegin = CellTrack.prototype.begin;
+const trackCell = CellTrack.prototype.cell;
+
+function recordStart(track: CellTrack, index: number): void {
+  const entry = trackEntries.get(track)?.[index];
+  if (entry) entry.from = (track.viewAt(index) as unknown as Record<string, number>)[entry.prop]!;
 }
+
+beforeEach(() => {
+  vi.spyOn(CellTrack.prototype, 'begin').mockImplementation(function (this: CellTrack, ...args) {
+    trackProp.set(this, args[1]);
+    trackEntries.set(this, []);
+    return trackBegin.apply(this, args);
+  });
+  vi.spyOn(CellTrack.prototype, 'cell').mockImplementation(function (this: CellTrack, view: Container, at: number, to: number) {
+    const entry: Tween = { prop: trackProp.get(this)!, from: Number.NaN, to };
+    tweenLog.push(entry);
+    trackEntries.get(this)!.push(entry);
+    return trackCell.call(this, view, at, to);
+  });
+  for (const Phase of [CascadeFallPhase, CascadeDropInPhase]) {
+    const onCellStart = Phase.prototype.onCellStart;
+    vi.spyOn(Phase.prototype, 'onCellStart').mockImplementation(function (this: never, track: CellTrack, index: number) {
+      onCellStart.call(this, track, index);
+      recordStart(track, index);
+    });
+  }
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const CELL_W = 120;
 const CELL_H = 100;
@@ -68,6 +81,7 @@ function makeSet(
   log: Tween[],
   gravity?: 'auto' | Direction,
 ) {
+  tweenLog = log;
   return createTestReelSet({
     reels: 1,
     visibleCells: 3,
@@ -75,7 +89,6 @@ function makeSet(
     symbolSize: { width: CELL_W, height: CELL_H },
     orientation,
     direction,
-    gsap: recordingGsap(log),
     tumble: {
       gravity,
       fall: { duration: 100, cellStagger: 0 },
@@ -91,10 +104,12 @@ async function refillClearing(
   cell: number,
   grid: string[],
 ): Promise<void> {
-  await set.reelSet.refill({
-    winners: [{ reel: 0, cell }],
-    grid: [{ visible: grid }],
-  });
+  await set.run(
+    set.reelSet.refill({
+      winners: [{ reel: 0, cell }],
+      grid: [{ visible: grid }],
+    }),
+  );
 }
 
 const COMBOS: Array<[Orientation, Direction, 'x' | 'y']> = [
@@ -115,6 +130,8 @@ describe('cascade gravity follows the reel axis', () => {
 
       // spin() runs CascadeFallPhase: every visible symbol leaves the board.
       const spin = h.reelSet.spin();
+      // Two frames: one builds the fall track, the next starts its cells.
+      h.advance(32);
       await Promise.resolve();
 
       expect(log.length, 'fall tweens recorded').toBeGreaterThan(0);

@@ -41,7 +41,7 @@ function flightView(reelSet: ReturnType<typeof build>['reelSet']) {
 
 describe.each(['vertical', 'horizontal'] as const)('movePin on a %s set', (orientation) => {
   it('starts the flight symbol on the cell it is leaving', async () => {
-    const { reelSet, destroy } = build(orientation);
+    const { reelSet, destroy, run } = build(orientation);
     try {
       const from = { reel: 0, cell: 1 };
       reelSet.pin(from.reel, from.cell, 'a', { turns: 'permanent' });
@@ -57,7 +57,7 @@ describe.each(['vertical', 'horizontal'] as const)('movePin on a %s set', (orien
       // underneath it and bury the real failure in unhandled errors.
       const view = flightView(reelSet);
       const spawn = { x: view.x, y: view.y };
-      await moving;
+      await run(moving);
 
       expect(spawn.x).toBeCloseTo(bounds.x, 3);
       expect(spawn.y).toBeCloseTo(bounds.y, 3);

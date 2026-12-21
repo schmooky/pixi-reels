@@ -1,6 +1,5 @@
 import { Container, FillGradient, Graphics, NineSliceSprite, RendererType, Sprite, Texture } from 'pixi.js';
-import { gsap } from 'gsap';
-import { ReelSymbol, type ReelCellInset } from 'pixi-reels';
+import { ReelSymbol, type ReelCellInset, type Timeline } from 'pixi-reels';
 import { playMotion, resetMotion, seconds, EASE, type MotionHandle, type MotionRig } from './motion.js';
 import {
   FRAME_METRICS,
@@ -70,7 +69,7 @@ export class StickerSymbol extends ReelSymbol {
   private _h = 0;
   private _hue = 0x9ca3ad;
   private _motion: MotionHandle | null = null;
-  private _fx: gsap.core.Timeline | null = null;
+  private _fx: Timeline | null = null;
 
   constructor(options: StickerSymbolOptions) {
     super();
@@ -160,7 +159,7 @@ export class StickerSymbol extends ReelSymbol {
   override onReelLanded(): void {
     if (!this._o.land || this._w <= 0) return;
     this._motion?.kill();
-    this._motion = playMotion(this._rig, 'impact');
+    this._motion = playMotion(this._rig, 'impact', this.tweens);
   }
 
   /** The win: a wow sized to the piece, a flash right after it starts, one shine across the art. */
@@ -173,14 +172,16 @@ export class StickerSymbol extends ReelSymbol {
       const w = this._w;
       const bandW = w * 0.4;
       this._band.alpha = 1;
-      this._fx = gsap
+      this._fx = this.tweens
         .timeline()
         .fromTo(this._flash, { alpha: 0 }, { alpha: 0.75, duration: seconds(8), ease: 'none' }, seconds(1))
         .to(this._flash, { alpha: 0, duration: seconds(8), ease: 'none' })
         .fromTo(this._band, { x: -w / 2 - bandW * 1.1 }, { x: -w / 2 + bandW * 2.7, duration: 0.5, ease: EASE.glide }, seconds(size === 'wowL' ? 8 : 5))
-        .set(this._band, { alpha: 0 });
+        .call(() => {
+          this._band.alpha = 0;
+        });
     }
-    this._motion = playMotion(this._rig, size);
+    this._motion = playMotion(this._rig, size, this.tweens);
     await this._motion.finished;
     this._paintPlate(false);
   }
@@ -211,7 +212,7 @@ export class StickerSymbol extends ReelSymbol {
       return;
     }
     this._motion?.kill();
-    this._motion = playMotion(this._rig, 'exit');
+    this._motion = playMotion(this._rig, 'exit', this.tweens);
     const onAbort = () => this._motion?.kill();
     opts?.signal?.addEventListener('abort', onAbort, { once: true });
     await this._motion.finished;

@@ -7,6 +7,7 @@ import type { ReelSet } from '../../src/index.js';
 
 function buildTumbleHarness(initialFrame: string[][]): {
   reelSet: ReelSet;
+  ticker: FakeTicker;
   destroy: () => void;
 } {
   const ticker = new FakeTicker();
@@ -27,6 +28,7 @@ function buildTumbleHarness(initialFrame: string[][]): {
     .build();
   return {
     reelSet,
+    ticker,
     destroy: () => { reelSet.destroy(); ticker.destroy(); },
   };
 }
@@ -45,7 +47,7 @@ describe('runCascade. presentWinners pre-destroy hook', () => {
       const winnerView = () => h.reelSet.reels[0].getSymbolAt(0).view;
 
       let ran = false;
-      await h.reelSet.runCascade({
+      await h.ticker.runUntil(h.reelSet.runCascade({
         detectWinners: () => {
           if (ran) return [];
           ran = true;
@@ -66,7 +68,7 @@ describe('runCascade. presentWinners pre-destroy hook', () => {
           alphaDuringOnCascade = winnerView().alpha;
         },
         pauseAfterDestroyMs: 0,
-      });
+      }));
 
       expect(order).toEqual(['present', 'onCascade']);
       expect(alphaDuringPresent).toBe(1);
@@ -85,7 +87,7 @@ describe('runCascade. presentWinners pre-destroy hook', () => {
     try {
       const order: string[] = [];
       let stagesLeft = 2;
-      await h.reelSet.runCascade({
+      await h.ticker.runUntil(h.reelSet.runCascade({
         detectWinners: () => {
           if (stagesLeft === 0) return [];
           stagesLeft -= 1;
@@ -97,7 +99,7 @@ describe('runCascade. presentWinners pre-destroy hook', () => {
         presentWinners: ({ chain }) => { order.push(`present:${chain}`); },
         onCascade: ({ chain }) => { order.push(`after:${chain}`); },
         pauseAfterDestroyMs: 0,
-      });
+      }));
       expect(order).toEqual(['present:1', 'after:1', 'present:2', 'after:2']);
     } finally {
       h.destroy();

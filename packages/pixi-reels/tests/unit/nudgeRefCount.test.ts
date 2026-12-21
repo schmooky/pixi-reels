@@ -5,62 +5,45 @@
  * second nudge.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { gsap as defaultGsap } from 'gsap';
-
-/**
- * The gsap instance the sets in this file are built with. v2 binds gsap PER
- * SET at build() time, so a shim has to be installed here and handed to the
- * harness rather than swapped into a module global.
- */
-let syncGsap: typeof defaultGsap = defaultGsap;
 import { createTestReelSet } from '../../src/testing/index.js';
+import type { TestReelSetHandle } from '../../src/testing/index.js';
+import type { Tween, TweenVars } from '../../src/utils/tween.js';
 
 /**
- * gsap.to shim that captures each tween without firing it, and lets the test
- * complete tweens one at a time by creation index. Two parallel nudges produce
- * two independent in-flight tweens.
+ * Hold every nudge tween on the set's clock paused where it was made, and let
+ * the test complete them one at a time by creation index. Two parallel nudges
+ * produce two independent in-flight tweens. A nudge tween is the one that
+ * moves a `{ p }` progress holder; every other tween runs untouched.
  */
-function installDeferredGsap() {
-  type Slot = {
-    target: { p: number };
-    onUpdate?: () => void;
-    onComplete?: () => void;
-    done: boolean;
-  };
-  const slots: Slot[] = [];
-  const sync = {
-    ...defaultGsap,
-    to: (target: { p: number }, vars: { onUpdate?: () => void; onComplete?: () => void }) => {
-      slots.push({ target, onUpdate: vars.onUpdate, onComplete: vars.onComplete, done: false });
-      return { kill: vi.fn(), progress: vi.fn() } as unknown as gsap.core.Tween;
-    },
-  } as unknown as typeof defaultGsap;
-  syncGsap = sync;
+function deferNudgeTweens(h: TestReelSetHandle) {
+  const held: Tween[] = [];
+  const tweens = h.reelSet.clock.tweens;
+  const to = tweens.to;
+  vi.spyOn(tweens, 'to').mockImplementation((target: object, vars: TweenVars) => {
+    const tween = to(target, vars);
+    if ('p' in target && 'p' in vars) held.push(tween.pause());
+    return tween;
+  });
   return {
     fire(i: number) {
-      const s = slots[i];
-      if (!s || s.done) return;
-      s.target.p = 1;
-      s.onUpdate?.();
-      s.done = true;
-      s.onComplete?.();
+      const tween = held[i];
+      if (!tween || tween.isComplete()) return;
+      tween.progress(1);
     },
-    count: () => slots.length,
+    count: () => held.length,
   };
 }
 
 describe('nudge in-flight guard (M4)', () => {
-  afterEach(() => { syncGsap = defaultGsap; });
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it('keeps blocking spin() until the LAST parallel nudge settles', async () => {
-    const deferred = installDeferredGsap();
-    const h = createTestReelSet({ gsap: syncGsap, reels: 3, visibleCells: 3, symbolIds: ['a', 'b', 'c', 'wild'] });
+    const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: ['a', 'b', 'c', 'wild'] });
+    const deferred = deferNudgeTweens(h);
     try {
       await h.spinAndLand([ { visible: ['a', 'b', 'c'] }, { visible: ['a', 'b', 'c'] }, { visible: ['a', 'b', 'c'] } ]);
 
-      // Two parallel nudges across reels 1 and 2; both tweens are deferred.
-      // Counted from the shim's current length: the spin's own beats are
-      // `gsap.to` tweens as well and sit in the same list.
+      // Two parallel nudges across reels 1 and 2; both tweens are held.
       const before = deferred.count();
       const nA = h.reelSet.nudge(1, { distance: 1, direction: 'forward', incoming: ['wild'] });
       const nB = h.reelSet.nudge(2, { distance: 1, direction: 'forward', incoming: ['wild'] });

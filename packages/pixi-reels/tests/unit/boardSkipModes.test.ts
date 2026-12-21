@@ -6,7 +6,7 @@
  * wave lands together - through each cell's stop, with its bounce, rather
  * than placed the way a slam lands it.
  *
- * GSAP runs on the real clock in node, so bounds are generous.
+ * The clock's waits run on the real clock in node, so bounds are generous.
  */
 import { describe, it, expect, afterEach } from 'vitest';
 import type { Ticker } from 'pixi.js';

@@ -63,19 +63,19 @@ async function landInitial(reelSet: ReturnType<typeof buildHarness>['reelSet']) 
 
 describe('big-symbol cascade-fall. visual/positional state (repro)', () => {
   it('BUG 2: anchor view.y is correct after the recipe refill (cell-1 cluster clears, block falls to visible[0..2])', async () => {
-    const { reelSet, destroy } = buildHarness();
+    const { reelSet, ticker, destroy } = buildHarness();
     try {
       await landInitial(reelSet);
 
       // Recipe cascade: cell-1 cluster wins, wild block drops to visible[0..2].
-      await reelSet.refill({
+      await ticker.runUntil(reelSet.refill({
         winners: [{ reel: 0, cell: 1 }, { reel: 1, cell: 1 }, { reel: 2, cell: 1 }],
         grid: [
           { visible: ['tall', 'a', 'a', 'a'], bufferStart: ['a'] },
           { visible: ['b', 'b', 'b', 'b'] },
           { visible: ['b', 'b', 'b', 'b'] },
         ],
-      });
+      }));
 
       const reel0 = reelSet.reels[0];
       // Anchor moved to strip[2] (visible cell 0).
@@ -90,21 +90,21 @@ describe('big-symbol cascade-fall. visual/positional state (repro)', () => {
   });
 
   it('BUG 1: a bufferStart-anchored block survives the animated tumble place path', async () => {
-    const { reelSet, destroy } = buildHarness();
+    const { reelSet, ticker, destroy } = buildHarness();
     try {
       await landInitial(reelSet);
 
       // Refill that RE-LANDS the block tail-visible (anchor back in
       // bufferStart[1], tail at cell 0). This exercises CascadePlacePhase on
       // a buffer-anchored block exactly like the recipe's initial animated land.
-      await reelSet.refill({
+      await ticker.runUntil(reelSet.refill({
         winners: [{ reel: 0, cell: 1 }, { reel: 1, cell: 1 }, { reel: 2, cell: 1 }],
         grid: [
           { visible: ['a', 'a', 'a', 'a'], bufferStart: [undefined, 'tall'] },
           { visible: ['b', 'b', 'b', 'b'] },
           { visible: ['b', 'b', 'b', 'b'] },
         ],
-      });
+      }));
 
       const reel0 = reelSet.reels[0];
       // Anchor must still live at strip[0]; the visible tail (cell 0) must

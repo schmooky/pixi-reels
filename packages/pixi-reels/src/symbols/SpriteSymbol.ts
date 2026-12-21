@@ -1,5 +1,5 @@
 import { Sprite, type Texture } from 'pixi.js';
-import type { gsap } from 'gsap';
+import type { Tween } from '../utils/tween.js';
 
 import type { ReelCellInset, ReelCellQuad } from '../config/types.js';
 import { ReelSymbol } from './ReelSymbol.js';
@@ -14,7 +14,7 @@ export interface SpriteSymbolOptions {
 
 /**
  * Symbol implementation using a simple PixiJS Sprite.
- * Swaps texture on activate. Win animation is a scale pulse via GSAP.
+ * Swaps texture on activate. Win animation is a tweened scale pulse.
  *
  * On a curved reel it draws the same texture through a `PerspectiveMesh`
  * instead, so the cell is a real projected trapezoid rather than a rectangle
@@ -23,7 +23,7 @@ export interface SpriteSymbolOptions {
 export class SpriteSymbol extends ReelSymbol {
   private _sprite: Sprite;
   private _textures: Record<string, Texture>;
-  private _winTween: gsap.core.Tween | null = null;
+  private _winTween: Tween | null = null;
   /** Settles the `playWin()` promise of the tween in flight. */
   private _winResolve: (() => void) | null = null;
   /** Built the first time this symbol lands on a curved reel. */
@@ -93,7 +93,7 @@ export class SpriteSymbol extends ReelSymbol {
     target.scale.set(rest.x, rest.y);
     return new Promise<void>((resolve) => {
       this._winResolve = resolve;
-      this._winTween = this.gsap.to(target.scale, {
+      this._winTween = this.tweens.to(target.scale, {
         x: rest.x * 1.15,
         y: rest.y * 1.15,
         duration: 0.15,

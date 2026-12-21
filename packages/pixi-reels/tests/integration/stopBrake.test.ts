@@ -2,7 +2,6 @@
  * SpeedProfile.brake: the spin-out slows with the symbols it still has to
  * feed in, instead of running at full speed until the result is placed.
  */
-import gsap from 'gsap';
 import { describe, it, expect } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
 import { SpeedPresets } from '../../src/config/SpeedPresets.js';
@@ -12,11 +11,7 @@ const GRID = [{ visible: ['a', 'b', 'a'] }];
 
 /** Spin one reel to a natural stop; the speeds it ran at while stopping. */
 async function stopSpeeds(profile: SpeedProfile): Promise<number[]> {
-  const h = createTestReelSet({ reels: 1, visibleCells: 3, symbolIds: ['a', 'b'], gsap });
-  gsap.ticker.remove(gsap.updateRoot);
-  const origin = gsap.globalTimeline.time() - h.ticker.lastTime / 1000;
-  const driver = (): void => gsap.updateRoot(origin + h.ticker.lastTime / 1000);
-  h.ticker.add(driver);
+  const h = createTestReelSet({ reels: 1, visibleCells: 3, symbolIds: ['a', 'b'] });
   try {
     h.reelSet.speed.addProfile('test', profile);
     h.reelSet.setSpeed('test');
@@ -34,7 +29,6 @@ async function stopSpeeds(profile: SpeedProfile): Promise<number[]> {
     expect(result.symbols[0]).toEqual(['a', 'b', 'a']);
     return speeds;
   } finally {
-    h.ticker.remove(driver);
     h.destroy();
   }
 }

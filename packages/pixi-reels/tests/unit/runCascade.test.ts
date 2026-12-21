@@ -40,17 +40,17 @@ function buildTumbleHarness(initialFrame: string[][]): Harness {
 
 describe('ReelSet.runCascade', () => {
   it('returns chainLength=0 with the awaited summary when there are no wins', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'b', 'a'],
       ['b', 'a', 'b'],
       ['a', 'b', 'a'],
     ]);
 
-    const summary = await reelSet.runCascade({
+    const summary = await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => [],
       nextGrid: (grid) => grid.map((visible) => ({ visible })),
       pauseAfterDestroyMs: 0,
-    });
+    }));
 
     expect(summary).toEqual({
       chainLength: 0,
@@ -63,7 +63,7 @@ describe('ReelSet.runCascade', () => {
   });
 
   it('iterates the chain until detectWinners returns empty', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['b', 'b', 'b'],
       ['c', 'c', 'c'],
@@ -72,7 +72,7 @@ describe('ReelSet.runCascade', () => {
     // Plan: each cascade collects the top cell, drops in a filler, and repeats.
     // After 3 rounds there are no more "a"s in cell 0, so detect returns empty.
     let level = 0;
-    const summary = await reelSet.runCascade({
+    const summary = await ticker.runUntil(reelSet.runCascade({
       detectWinners: (grid) => {
         level += 1;
         // Stop after 3 rounds.
@@ -89,7 +89,7 @@ describe('ReelSet.runCascade', () => {
         return grid.map((reel) => ({ visible: ['d', reel[0], reel[1]] }));
       },
       pauseAfterDestroyMs: 0,
-    });
+    }));
 
     expect(summary.chainLength).toBe(3);
     expect(summary.totalWinners).toBe(9);
@@ -98,19 +98,19 @@ describe('ReelSet.runCascade', () => {
   });
 
   it('caps the chain at maxChain', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
     ]);
 
     // Detect always returns a winner. without maxChain this would loop forever.
-    const summary = await reelSet.runCascade({
+    const summary = await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => [{ reel: 0, cell: 0 }],
       nextGrid: (grid) => grid.map((reel) => ({ visible: ['b', reel[0], reel[1]] })),
       maxChain: 5,
       pauseAfterDestroyMs: 0,
-    });
+    }));
 
     expect(summary.chainLength).toBe(5);
     expect(summary.totalWinners).toBe(5);
@@ -118,7 +118,7 @@ describe('ReelSet.runCascade', () => {
   });
 
   it('invokes onCascade between destroy and refill, with the right level', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'b', 'c'],
       ['a', 'b', 'c'],
       ['a', 'b', 'c'],
@@ -127,7 +127,7 @@ describe('ReelSet.runCascade', () => {
     let calls = 0;
     const observed: Array<{ chain: number; winnersCount: number }> = [];
 
-    await reelSet.runCascade({
+    await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         if (calls >= 2) return [];
         calls += 1;
@@ -138,7 +138,7 @@ describe('ReelSet.runCascade', () => {
         observed.push({ chain, winnersCount: winners.length });
       },
       pauseAfterDestroyMs: 0,
-    });
+    }));
 
     expect(observed).toEqual([
       { chain: 1, winnersCount: 1 },
@@ -148,7 +148,7 @@ describe('ReelSet.runCascade', () => {
   });
 
   it('exits the chain when AbortSignal aborts (caller-driven cancel)', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -156,7 +156,7 @@ describe('ReelSet.runCascade', () => {
 
     const controller = new AbortController();
     let calls = 0;
-    const summary = await reelSet.runCascade({
+    const summary = await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         calls += 1;
         return [{ reel: 0, cell: 0 }];
@@ -168,7 +168,7 @@ describe('ReelSet.runCascade', () => {
       pauseAfterDestroyMs: 0,
       signal: controller.signal,
       destroyOptions: { zIndex: null },
-    });
+    }));
 
     expect(summary.wasSkipped).toBe(true);
     expect(summary.chainLength).toBeLessThanOrEqual(1);
@@ -176,7 +176,7 @@ describe('ReelSet.runCascade', () => {
   });
 
   it('treats an already-aborted signal as an immediate exit (no detect call)', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -186,7 +186,7 @@ describe('ReelSet.runCascade', () => {
     controller.abort();
 
     let detectCalls = 0;
-    const summary = await reelSet.runCascade({
+    const summary = await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         detectCalls += 1;
         return [{ reel: 0, cell: 0 }];
@@ -195,7 +195,7 @@ describe('ReelSet.runCascade', () => {
       pauseAfterDestroyMs: 0,
       signal: controller.signal,
       destroyOptions: { zIndex: null },
-    });
+    }));
 
     expect(summary.wasSkipped).toBe(true);
     expect(summary.chainLength).toBe(0);
@@ -206,7 +206,7 @@ describe('ReelSet.runCascade', () => {
   });
 
   it('emits chain:start/end per stage in order', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'b', 'c'],
       ['a', 'b', 'c'],
       ['a', 'b', 'c'],
@@ -217,7 +217,7 @@ describe('ReelSet.runCascade', () => {
     reelSet.events.on('cascade:chain:end',   ({ chain }) => events.push(`chain:end:${chain}`));
 
     let calls = 0;
-    await reelSet.runCascade({
+    await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         calls += 1;
         if (calls > 2) return [];
@@ -226,7 +226,7 @@ describe('ReelSet.runCascade', () => {
       nextGrid: (grid) => grid.map((reel) => ({ visible: ['d', reel[0], reel[1]] })),
       pauseAfterDestroyMs: 0,
       destroyOptions: { zIndex: null },
-    });
+    }));
 
     expect(events).toEqual([
       'chain:start:1',
@@ -238,7 +238,7 @@ describe('ReelSet.runCascade', () => {
   });
 
   it('emits cascade:destroy:start/end around the destroy batch inside runCascade', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -253,7 +253,7 @@ describe('ReelSet.runCascade', () => {
     });
 
     let calls = 0;
-    await reelSet.runCascade({
+    await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         calls += 1;
         if (calls > 1) return [];
@@ -262,7 +262,7 @@ describe('ReelSet.runCascade', () => {
       nextGrid: (grid) => grid.map((reel) => ({ visible: ['d', reel[0], reel[1]] })),
       pauseAfterDestroyMs: 0,
       destroyOptions: { zIndex: null },
-    });
+    }));
 
     expect(events).toEqual(['destroy:start:2', 'destroy:end:2']);
     destroy();
@@ -273,7 +273,7 @@ describe('ReelSet.runCascade', () => {
     // of abort. adding up to `pauseAfterDestroyMs` of dead air between
     // slam intent and loop exit. Now the timeout is cancelled on abort,
     // so the loop unblocks within a microtask.
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
@@ -282,7 +282,7 @@ describe('ReelSet.runCascade', () => {
     const controller = new AbortController();
     const start = Date.now();
     let detects = 0;
-    const summary = await reelSet.runCascade({
+    const summary = await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         detects += 1;
         return [{ reel: 0, cell: 0 }];
@@ -296,7 +296,7 @@ describe('ReelSet.runCascade', () => {
       pauseAfterDestroyMs: 2000,  // 2 s. the test would time out if not aborted
       signal: controller.signal,
       destroyOptions: { zIndex: null },
-    });
+    }));
     const elapsed = Date.now() - start;
 
     expect(summary.wasSkipped).toBe(true);
@@ -307,14 +307,14 @@ describe('ReelSet.runCascade', () => {
   });
 
   it('treats a skip:requested mid-chain as wasSkipped and stops further refills', async () => {
-    const { reelSet, destroy } = buildTumbleHarness([
+    const { reelSet, ticker, destroy } = buildTumbleHarness([
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
       ['a', 'a', 'a'],
     ]);
 
     let calls = 0;
-    const summary = await reelSet.runCascade({
+    const summary = await ticker.runUntil(reelSet.runCascade({
       detectWinners: () => {
         calls += 1;
         return [{ reel: 0, cell: 0 }];
@@ -323,18 +323,17 @@ describe('ReelSet.runCascade', () => {
       onCascade: () => {
         // Simulate the engine firing `skip:requested` mid-chain (as it
         // would when reelSet.skipSpin() lands during an in-flight refill).
-        // Direct emit avoids depending on real GSAP-driven destroy timing
+        // Direct emit avoids depending on the destroy animation's timing
         // in the FakeTicker harness; the contract being verified is
         // "runCascade observes skip:requested and exits at the next
         // chain boundary."
         if (calls === 1) reelSet.events.emit('skip:requested', { reels: [0, 1, 2], partial: false, mode: 'slam', payload: 'mid-chain' });
       },
       pauseAfterDestroyMs: 0,
-      // Avoid actual gsap destroy (320ms x N rounds -> timeout in headless
-      // tests without a driven gsap ticker). We only care that the loop
+      // No zIndex bump on the destroyed cells. We only care that the loop
       // sees the skip and exits.
       destroyOptions: { zIndex: null },
-    });
+    }));
 
     expect(summary.wasSkipped).toBe(true);
     expect(summary.skipContext).toEqual({ mode: 'slam', payload: 'mid-chain' });
@@ -345,7 +344,7 @@ describe('ReelSet.runCascade', () => {
 
 describe('cascade:place:end payload', () => {
   it('reports isInitial=true and empty winnerCells on the initial drop', async () => {
-    // Test the phase directly so we don't depend on a real gsap ticker
+    // Test the phase directly so we don't depend on the set's ticker
     // driving the fall-phase delayed-calls. The phase is a pure unit here.
     const { CascadePlacePhase } = await import('../../src/spin/phases/CascadePlacePhase.js');
     const { EventEmitter } = await import('../../src/events/EventEmitter.js');

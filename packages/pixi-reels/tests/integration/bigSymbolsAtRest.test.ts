@@ -98,7 +98,7 @@ describe('pins at rest', () => {
     try {
       await h.spinAndLand(BLOCK);
       h.reelSet.pin(0, 2, 'wild');
-      await h.reelSet.movePin({ reel: 0, cell: 2 }, { reel: 1, cell: 2 }, { duration: 1, backfill: 'filler' });
+      await h.run(h.reelSet.movePin({ reel: 0, cell: 2 }, { reel: 1, cell: 2 }, { duration: 1, backfill: 'filler' }));
       expect(anchors(h)).toBe(1);
       expect(window(h, 0)).toEqual(['big', OCC, 'filler']);
       expect(window(h, 1)).toEqual([OCC, OCC, 'wild']);

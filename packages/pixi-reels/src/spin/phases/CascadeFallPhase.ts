@@ -1,4 +1,5 @@
-import type { gsap } from 'gsap';
+import type { Animation } from '../../utils/tween.js';
+import { CellTrack, type CellTrackHost } from '../../cascade/CellTrack.js';
 import type { Container } from 'pixi.js';
 import { ReelPhase, respeedRate } from './ReelPhase.js';
 import type { Reel } from '../../core/Reel.js';
@@ -44,7 +45,10 @@ function runLength(config: { duration: number; cellStagger: number }, cells: num
  * phase at builder time via the factory closure; the run-time config
  * carries only per-spin context (delay, event bus).
  */
-export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> extends ReelPhase<CascadeFallPhaseConfig, TProfile> {
+export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile>
+  extends ReelPhase<CascadeFallPhaseConfig, TProfile>
+  implements CellTrackHost
+{
   readonly name = 'cascade:fall';
   readonly skippable = true;
   override readonly quickenable = true;
@@ -55,11 +59,16 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
    *  duration of a single run so a `setSpeed` between phases is honoured
    *  on the next entry. */
   protected _fall: ResolvedFallConfig;
-  protected _timeline: gsap.core.Timeline | null = null;
-  protected _delayedCall: gsap.core.Tween | null = null;
+  /** The fall in flight: one track moves every cell of the column. */
+  protected _track: CellTrack | null = null;
+  /** Per run, reused: the symbol and grid cell behind each track cell, in start order. */
+  private readonly _trackSymbols: ReelSymbol[] = [];
+  private readonly _trackCells: number[] = [];
+  private _fallDistance = 0;
+  protected _delayedCall: Animation | null = null;
   /** Views actively being faded out. Tracked so `onSkip` can hide them
    *  rather than leaving them at mid-fall position. */
-  protected _fallingViews: Container[] = [];
+  protected readonly _fallingViews: Container[] = [];
   /** Captured on enter so `onSkip` can emit the paired `cascade:fall:end`
    *  without needing the config closure (which lives only inside `_beginFall`). */
   protected _events: EventEmitter<ReelSetEvents> | null = null;
@@ -105,7 +114,8 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
 
     const delaySec = (config.delay ?? 0) / 1000;
     if (delaySec > 0) {
-      this._delayedCall = this._reel.gsap.delayedCall(delaySec, () => this._beginFall(config.events));
+      // From the clock's pool: `_beginFall` and `_kill` drop the reference.
+      this._delayedCall = this._reel._clock._call(delaySec, () => this._beginFall(config.events));
     } else {
       this._beginFall(config.events);
     }
@@ -121,7 +131,7 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
     const before = this._fall;
     this._fall = mergeFallConfig(this._baseFall, this._speed.tumble?.fall);
     const cells = this._reel.visibleCells;
-    this.retime(this._timeline, respeedRate(runLength(before, cells), runLength(this._fall, cells)));
+    this.retime(this._track, respeedRate(runLength(before, cells), runLength(this._fall, cells)));
   }
 
   protected _beginFall(events: EventEmitter<ReelSetEvents>): void {
@@ -149,19 +159,12 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
     const fallSec = this._fall.duration / 1000;
     const staggerSec = this._fall.cellStagger / 1000;
 
-    // Snapshot views and current main positions before any tween starts.
-    // Avoids reading mid-tween values if `cascade:fall:symbol` listeners
-    // mutate things.
-    const symbols: ReelSymbol[] = [];
-    const views: Container[] = [];
-    const startMains: number[] = [];
-    for (let cell = 0; cell < visibleCells; cell++) {
-      const sym = reel.getSymbolAt(cell);
-      symbols.push(sym);
-      views.push(sym.view);
-      startMains.push(axis.getMain(sym.view));
-    }
-    this._fallingViews = views;
+    // Snapshot views before any cell starts, so a `cascade:fall:symbol`
+    // listener that moves things cannot change which views fall.
+    const views = this._fallingViews;
+    views.length = 0;
+    for (let cell = 0; cell < visibleCells; cell++) views.push(reel.getSymbolAt(cell).view);
+    this._fallDistance = fallDistance;
 
     events.emit('cascade:fall:start', { reelIndex });
     this._startEmitted = true;
@@ -172,7 +175,7 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
       // un-aborted. listeners can't have registered cleanup against it.
       for (const v of views) v.alpha = 0;
       events.emit('cascade:fall:end', { reelIndex });
-      this._fallingViews = [];
+      views.length = 0;
       // Null the start-emitted flag so a later `forceComplete` doesn't
       // re-emit `cascade:fall:end` on a phase that already balanced its
       // start/end pair.
@@ -183,86 +186,83 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
       return;
     }
 
-    const tl = this._reel.gsap.timeline({
-      onComplete: () => {
-        this._timeline = null;
-        for (const v of views) v.alpha = 0;
-        this._fallingViews = [];
-        events.emit('cascade:fall:end', { reelIndex });
-        this._startEmitted = false;
-        this._events = null;
-        // Natural completion: drop the controller un-aborted. Listener
-        // tweens scheduled off `cascade:fall:symbol` are expected to
-        // settle on their own timeline.
-        this._skipAbort = null;
-        this._complete();
-      },
-    });
-    this._timeline = tl;
-
     // Stagger order follows GRAVITY under the default `'auto'`: the cell at
     // the exit end peels off first, so the column drains from the edge it is
     // leaving by. Explicit 'endFirst'/'startFirst' name a geometric end and
     // ignore gravity.
     const reverseOrder = resolveCellOrder(this._fall.cellOrder, gravity) === 'endFirst';
 
-    for (let cell = 0; cell < visibleCells; cell++) {
-      const view = views[cell];
-      const symbol = symbols[cell];
-      const startMain = startMains[cell];
-      const orderIndex = reverseOrder ? visibleCells - 1 - cell : cell;
-      const offset = orderIndex * staggerSec;
-
-      // Fire the per-symbol event right before the tween starts so listeners
-      // can stage parallel tweens with full knowledge of duration/ease.
-      // `signal` aborts when this phase is skipped, so listener-scheduled
-      // tweens (squish, badge, etc.) can be cleaned up alongside the
-      // library's own timeline.
-      tl.call(
-        () => {
-          const signal = this._skipAbort?.signal;
-          if (!signal) return;
-          events.emit('cascade:fall:symbol', {
-            symbol,
-            view,
-            reelIndex,
-            cellIndex: cell,
-            duration: this._fall.duration,
-            ease: this._fall.ease,
-            distance: fallDistance,
-            signal,
-          });
-        },
-        undefined,
-        offset,
-      );
-
-      tl.to(view, {
-        [axis.mainProp]: startMain + sign * fallDistance,
-        duration: fallSec,
-        ease: this._fall.ease,
-      }, offset);
-    }
-
     // Overlap: hand the reel on before the last symbols are out. Capped at
     // one symbol's fall, so the handover never comes before the last cell
     // has started falling: every cell's art is on its way out by then.
     const overlapSec = Math.min((this._fall.overlap ?? 0) / 1000, fallSec);
-    if (overlapSec > 0) tl.call(() => this._handOver(events), undefined, tl.duration() - overlapSec);
+    const track = CellTrack.from(reel._cellTracks).begin(this, axis.mainProp, fallSec, this._fall.ease, overlapSec);
+    const symbols = this._trackSymbols;
+    const cells = this._trackCells;
+    symbols.length = 0;
+    cells.length = 0;
+    // Cells go on the track in the order they start; with no stagger they
+    // all start together, in cell order.
+    const reversed = reverseOrder && staggerSec > 0;
+    for (let order = 0; order < visibleCells; order++) {
+      const cell = reversed ? visibleCells - 1 - order : order;
+      const view = views[cell]!;
+      symbols.push(reel.getSymbolAt(cell));
+      cells.push(cell);
+      track.cell(view, order * staggerSec, axis.getMain(view) + sign * fallDistance);
+    }
+    track.sealed();
+    this._track = track;
+    reel._clock._run(track);
+  }
+
+  /** @internal A cell starts falling: tell `cascade:fall:symbol` listeners, with the run's signal. */
+  onCellStart(track: CellTrack, index: number): void {
+    if (track !== this._track) return;
+    const signal = this._skipAbort?.signal;
+    if (!signal || !this._events?.hasListeners('cascade:fall:symbol')) return;
+    this._events.emit('cascade:fall:symbol', {
+      symbol: this._trackSymbols[index]!,
+      view: track.viewAt(index),
+      reelIndex: this._reel.reelIndex,
+      cellIndex: this._trackCells[index]!,
+      duration: this._fall.duration,
+      ease: this._fall.ease,
+      distance: this._fallDistance,
+      signal,
+    });
+  }
+
+  /** @internal */
+  onCellEnd(_track: CellTrack, _index: number): void {}
+
+  /** @internal */
+  onTrackComplete(track: CellTrack): void {
+    if (track !== this._track) return;
+    this._track = null;
+    for (const v of this._fallingViews) v.alpha = 0;
+    this._fallingViews.length = 0;
+    this._events?.emit('cascade:fall:end', { reelIndex: this._reel.reelIndex });
+    this._startEmitted = false;
+    this._events = null;
+    // Natural completion: drop the controller un-aborted. Listener
+    // tweens scheduled off `cascade:fall:symbol` are expected to
+    // settle on their own timeline.
+    this._skipAbort = null;
+    this._complete();
   }
 
   /**
-   * End the phase while the fall is still running (`fall.overlap`). The
-   * symbols still falling leave the strip and finish on their own; the reel
-   * is empty as far as the place that follows is concerned.
+   * @internal End the phase while the fall is still running (`fall.overlap`).
+   * The symbols still falling leave the strip and finish on their own; the
+   * reel is empty as far as the place that follows is concerned.
    */
-  protected _handOver(events: EventEmitter<ReelSetEvents>): void {
-    const tl = this._timeline;
-    if (!tl || !this._isActive) return;
-    this._timeline = null;
-    this._fallingViews = [];
-    this._reel.detachFlight(tl);
-    events.emit('cascade:fall:end', { reelIndex: this._reel.reelIndex });
+  onHandOver(track: CellTrack): void {
+    if (track !== this._track || !this._isActive) return;
+    this._track = null;
+    this._fallingViews.length = 0;
+    this._reel.detachFlight(track);
+    this._events?.emit('cascade:fall:end', { reelIndex: this._reel.reelIndex });
     this._startEmitted = false;
     this._events = null;
     this._skipAbort = null;
@@ -274,7 +274,7 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
   protected onSkip(ctx: SkipContext = { mode: 'slam' }): void {
     this._kill();
     for (const v of this._fallingViews) v.alpha = 0;
-    this._fallingViews = [];
+    this._fallingViews.length = 0;
     // Abort BEFORE emitting `:end` so listeners registered against
     // `signal` see the cancellation in the same microtask their `:end`
     // handler would (some consumers branch on `wasSkipped`-flavoured
@@ -301,9 +301,9 @@ export class CascadeFallPhase<TProfile extends SpeedProfile = SpeedProfile> exte
       this._delayedCall.kill();
       this._delayedCall = null;
     }
-    if (this._timeline) {
-      this._timeline.kill();
-      this._timeline = null;
+    if (this._track) {
+      this._track.kill();
+      this._track = null;
     }
   }
 }

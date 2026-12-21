@@ -1,6 +1,5 @@
 import { Sprite, type Texture } from 'pixi.js';
-import { gsap } from 'gsap';
-import { ReelSymbol, PerspectiveCell, type ReelCellInset, type ReelCellQuad } from 'pixi-reels';
+import { ReelSymbol, PerspectiveCell, type ReelCellInset, type ReelCellQuad, type Timeline } from 'pixi-reels';
 
 /**
  * Sprite symbol that swaps to a pre-rendered motion-blur texture during the
@@ -41,7 +40,7 @@ export class BlurSpriteSymbol extends ReelSymbol {
   private _cellW = 0;
   private _cellH = 0;
   private _blurred = false;
-  private _winTween: gsap.core.Timeline | null = null;
+  private _winTween: Timeline | null = null;
   private _perspective: PerspectiveCell;
 
   constructor(options: BlurSpriteSymbolOptions) {
@@ -136,7 +135,8 @@ export class BlurSpriteSymbol extends ReelSymbol {
     const rest = this._sprite.scale.x;
     const at = (k: number) => ({ x: rest * k, y: rest * k });
     return new Promise<void>((resolve) => {
-      this._winTween = gsap
+      // On the reel set's clock: pause and timeScale reach the win pulse too.
+      this._winTween = this.tweens
         .timeline({ onComplete: resolve })
         .to(this._sprite.scale, { ...at(0.95), duration: 5 / 60, ease: 'sine.inOut' })
         .to(this._sprite.scale, { ...at(1.15), duration: 8 / 60, ease: 'power2.out' })

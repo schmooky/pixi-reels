@@ -4,7 +4,6 @@
  * and the phases still to come run on the new profile. Without `live` the
  * round finishes on the profile it started with, as before.
  */
-import gsap from 'gsap';
 import { describe, expect, it } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
 import type { SpeedProfile } from '../../src/config/types.js';
@@ -32,25 +31,11 @@ const TURBO: SpeedProfile = {
   tumble: { fall: { duration: 100, cellStagger: 0 }, dropIn: { duration: 100, cellStagger: 0 } },
 };
 
-/**
- * Drive gsap off the test's ticker, carrying on from where gsap's clock is.
- * Its clock is global: a second harness that restarted it from 0 would leave
- * every new tween waiting out the time the first one ran.
- */
-function driveGsap(ticker: { lastTime: number; add: (fn: () => void) => unknown; remove: (fn: () => void) => unknown }): () => void {
-  gsap.ticker.remove(gsap.updateRoot);
-  const origin = gsap.globalTimeline.time() - ticker.lastTime / 1000;
-  const driver = (): void => gsap.updateRoot(origin + ticker.lastTime / 1000);
-  ticker.add(driver);
-  return () => { ticker.remove(driver); };
-}
-
 function make(tumble = false) {
   const h = createTestReelSet({
     reels: 3,
     visibleCells: 3,
     symbolIds: ['a', 'b', 'c'],
-    gsap,
     ...(tumble
       ? {
           tumble: {
@@ -63,12 +48,11 @@ function make(tumble = false) {
   h.reelSet.speed.addProfile('slow', SLOW);
   h.reelSet.speed.addProfile('turbo', TURBO);
   h.reelSet.setSpeed('slow');
-  const stop = driveGsap(h.ticker);
   const tick = async (ms = 16) => {
     h.ticker.tick(ms);
     await new Promise((r) => setTimeout(r, 0));
   };
-  return { ...h, tick, destroy: () => { stop(); h.destroy(); } };
+  return { ...h, tick };
 }
 
 const GRID = [{ visible: ['a', 'b', 'c'] }, { visible: ['b', 'c', 'a'] }, { visible: ['c', 'a', 'b'] }];
@@ -76,7 +60,7 @@ const GRID = [{ visible: ['a', 'b', 'c'] }, { visible: ['b', 'c', 'a'] }, { visi
 /**
  * One round on `slow`: spin, ask for the result, switch to turbo `switchAt`
  * ms in (when `live` is given), and time it. Rounds run back to back on one
- * set, so gsap's global clock never jumps between them.
+ * set.
  */
 async function roundLength(
   h: ReturnType<typeof make>,
@@ -116,7 +100,6 @@ describe('setSpeed(name, { live: true })', () => {
   it('cuts a tumble short: the fall and the drop-in in flight speed up', async () => {
     const h = make(true);
     try {
-      // The first round catches gsap's global clock up from the test before it.
       await roundLength(h, { tumble: true });
       const slow = await roundLength(h, { tumble: true });
       expect(await roundLength(h, { tumble: true })).toBe(slow);

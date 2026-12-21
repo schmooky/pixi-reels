@@ -135,20 +135,13 @@ describe('SymbolSpotlight.cycle', () => {
         { positions: [{ reelIndex: 1, cellIndex: 0 }] },
       ];
 
-      vi.useFakeTimers();
-      try {
-        const done = h.reelSet.spotlight.cycle(lines, {
-          displayDuration: 100,
-          gapDuration: 50,
-          cycles: 1,
-          promoteAboveMask: false,
-        });
-        // line1 (display+gap) + line2 (display+gap) = 300ms; advance past it.
-        await vi.advanceTimersByTimeAsync(400);
-        await done;
-      } finally {
-        vi.useRealTimers();
-      }
+      // line1 (display+gap) + line2 (display+gap) = 300 ms of clock time.
+      await h.run(h.reelSet.spotlight.cycle(lines, {
+        displayDuration: 100,
+        gapDuration: 50,
+        cycles: 1,
+        promoteAboveMask: false,
+      }));
 
       // Before the fix, cycle() aborted its own signal on the first show() and
       // never reached the second line, so spyTwo would be 0.

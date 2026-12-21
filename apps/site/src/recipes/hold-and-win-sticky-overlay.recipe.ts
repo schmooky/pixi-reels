@@ -117,7 +117,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       clone.position.set(from.x, from.y);
       app.stage.addChild(clone); flyers.add(clone);
       board.release([TARGET.cell]);
-      await bezierFly(clone, from, meter, { lean: 'up', arriveScale: 0.4, duration: 0.6 });
+      await bezierFly(clone, from, meter, { tweens: board.clock.tweens, lean: 'up', arriveScale: 0.4, duration: 0.6 });
       try { clone.destroy(); } catch {} flyers.delete(clone);
       total += TARGET.data.value;
       meterText.text = String(total);
@@ -128,6 +128,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
   return {
     board,
-    cleanup: () => { try { gsap.killTweensOf(meterText.scale); } catch {} for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); hud.destroy(); board.destroy(); },
+    cleanup: () => { try { gsap.killTweensOf(meterText.scale); } catch {} for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); hud.destroy(); board.destroy(); },
   };
 }

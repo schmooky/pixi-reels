@@ -191,6 +191,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         app.stage.addChild(clone);
         flyers.add(clone);
         return bezierFly(clone, from, target, {
+          tweens: board.clock.tweens,
           lean: 'up',
           curvature: 0.4,
           arriveScale: 0.45,
@@ -277,7 +278,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} }
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} }
       flyers.clear();
       for (const t of labelAt.values()) { try { gsap.killTweensOf(t.scale); t.destroy(); } catch {} }
       labelAt.clear();

@@ -58,12 +58,11 @@ Wrap a server's `string[][]` with `grid.map((visible) => ({ visible }))`.
 
 ```ts
 import { Application, Assets } from 'pixi.js';
-import { ReelSetBuilder, SpeedPresets, SpriteSymbol, driveGsapWithTicker } from 'pixi-reels';
+import { ReelSetBuilder, SpeedPresets, SpriteSymbol } from 'pixi-reels';
 
 const app = new Application();
 await app.init({ width: 900, height: 540 });
 document.body.appendChild(app.canvas);
-driveGsapWithTicker(app.ticker); // one clock for Pixi and GSAP, also in hidden tabs
 
 const textures = await Assets.load([
   { alias: 'A', src: '/a.png' },
@@ -125,7 +124,7 @@ Good pixi-reels code:
 - **Uses the sanctioned extension points** (custom `ReelSymbol`, speed profiles, phase options
   and steps, frame middleware, mask strategies, pins) instead of reaching into internals.
 - **Writes pool-safe symbols.** Layout in `resize()`, reset in `onActivate`/`onDeactivate`,
-  animate with `this.gsap`. Instances are reused for every id.
+  animate with `this.tweens`. Instances are reused for every id.
 - **Tears down.** `reelSet.destroy()` (and `board.destroy()`) on unmount or scene change, and
   `events.off(...)` for listeners that outlive the set.
 - **Is typed.** `ColumnTarget`, `SpinResult`, `SpeedProfile`, `Win` from `pixi-reels`. No `any`.
@@ -134,9 +133,10 @@ Good pixi-reels code:
 
 ## Rules that prevent most bugs
 
-- **One GSAP clock.** `driveGsapWithTicker(app.ticker)` once. If the app and the engine resolve
-  different `gsap` copies (npm link, symlinked workspaces), pass one instance to both
-  `builder.gsap(instance)` and `driveGsapWithTicker(ticker, instance)`.
+- **One clock per set.** The engine has no GSAP: its tweens run on the set's clock, which the
+  set's ticker (`builder.ticker(app.ticker)`) advances. Animate symbols and steps with
+  `this.tweens` / `ctx.tweens` so they pause and scale with the set; your own gsap, if any, is
+  yours to drive.
 - **Screen space everywhere.** `symbolSize(w, h)`, `resize(w, h)` and `getCellBounds` mean the
   same in every orientation, and `(reel, cell)` never changes meaning. Never rotate art for a
   sideways reel.

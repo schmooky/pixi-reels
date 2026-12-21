@@ -15,6 +15,7 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest';
 import { MarrowAsset, MarrowSpine } from 'pixi-marrow';
 import { SpineReelSymbol } from '../../src/spine/SpineReelSymbol.js';
+import { ReelClock } from '../../src/utils/ReelClock.js';
 import type { SpineReelSymbolOptions } from '../../src/spine/SpineReelSymbol.js';
 import { DURATION, REACT_LIFT, loadRig, stillTicker } from './spineRig.js';
 
@@ -480,5 +481,31 @@ describe('SpineReelSymbol lifecycle', () => {
     sym.resize(120, 80);
     expect(spine.position.x).toBe(60);
     expect(spine.position.y).toBe(40);
+  });
+});
+
+describe('SpineReelSymbol.playDestroy delay', () => {
+  it('waits on the clock it is bound to, not on wall time', async () => {
+    vi.useFakeTimers();
+    const { sym } = activated();
+    const clock = new ReelClock();
+    sym.bindClock(clock);
+    const out = vi.spyOn(sym, 'playOut').mockResolvedValue();
+    try {
+      void sym.playDestroy({ delay: 0.5 });
+      // Wall time passes; the clock does not.
+      await vi.advanceTimersByTimeAsync(2000);
+      expect(out).not.toHaveBeenCalled();
+      clock.advance(400);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(out).not.toHaveBeenCalled();
+      clock.advance(100);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(out).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+      sym.destroy();
+      clock.destroy();
+    }
   });
 });

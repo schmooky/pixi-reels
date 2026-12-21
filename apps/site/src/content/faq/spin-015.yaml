@@ -2,9 +2,11 @@ id: spin-015
 group: spin
 topic:
 question: How do I keep the reels animating correctly on a hidden/background tab?
-answer: Drive the engine from `app.ticker` and call
-  `driveGsapWithTicker(app.ticker)` so GSAP advances off the Pixi ticker instead
-  of rAF, which freezes on hidden tabs. To stop the round while the tab is
-  hidden instead, call `reelSet.pause()` on `visibilitychange` and
-  `reelSet.resume()` when it is visible again.
+answer: Drive the engine from `app.ticker`. Its strips, tweens and waits
+  (stop delays, tumble holds, win cycles, the spin watchdog) all run on that
+  one ticker, so a hidden tab stops all of them together and they carry on
+  where they were when it shows again. No `visibilitychange` handler is
+  needed for the reels. To pause time explicitly while the page is hidden,
+  and hear about it (to mute sound, say), call
+  `reelSet.clock.pauseWhenHidden()`; it resumes only a pause it made.
 links: []

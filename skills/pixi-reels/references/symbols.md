@@ -39,16 +39,16 @@ export class MySymbol extends ReelSymbol {
   }
 
   protected onDeactivate(): void {
-    this.gsap.killTweensOf(this.sprite.scale); // leave a clean state for the next id
+    this.tweens.killTweensOf(this.sprite.scale); // leave a clean state for the next id
     this.sprite.scale.set(1);
   }
 
   async playWin(): Promise<void> {
-    await this.gsap.to(this.sprite.scale, { x: 1.15, y: 1.15, yoyo: true, repeat: 1, duration: 0.2 });
+    await this.tweens.to(this.sprite.scale, { x: 1.15, y: 1.15, yoyo: true, repeat: 1, duration: 0.2 });
   }
 
   stopAnimation(): void {
-    this.gsap.killTweensOf(this.sprite.scale);
+    this.tweens.killTweensOf(this.sprite.scale);
     this.layout();
   }
 
@@ -68,7 +68,8 @@ export class MySymbol extends ReelSymbol {
 Rules:
 - Draw into `this.view`. Never move `this.view` along the travel axis; the reel owns that.
 - `resize()` runs on every identity swap. Forgetting it is the classic "symbols scatter" bug.
-- Animate with `this.gsap`, the instance the set drives.
+- Animate with `this.tweens`, the set's clock: its tweens advance with the set's ticker and pause
+  and scale with the set.
 - Optional overrides: `playDestroy({ delay, signal })` (cascade burst), `playOut` / `playIn`,
   `onDestroy()` for resources you own. Respect `signal` so a skip can abort.
 - Reel hooks, all no-ops by default: `onReelSpinStart()`, `onReelSpinEnd()`, `onReelLanded(ctx)`,

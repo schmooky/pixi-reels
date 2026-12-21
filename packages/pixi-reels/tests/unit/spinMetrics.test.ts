@@ -130,8 +130,7 @@ describe('SpinMetrics', () => {
       for (let i = 0; i < 20; i++) tick(16);
       const trace = metrics.current!.reels[0].speed;
       // [t, v] pairs, one per tick since the spin started. The values are
-      // whatever `speedNormalized` read: the start phase's ease runs on gsap's
-      // own clock, which this fake ticker does not drive.
+      // whatever `speedNormalized` read as the start phase's ease ran.
       expect(trace.length).toBe(40);
       expect(trace.every(Number.isFinite)).toBe(true);
       expect(trace[2] - trace[0]).toBe(16);

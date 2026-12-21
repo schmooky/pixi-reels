@@ -1,22 +1,24 @@
-import type { gsap } from 'gsap';
+import { Animation, type Tweener } from '../../utils/tween.js';
+import { bakeEase, EASE_TABLE_SIZE, type BakedEase, type Ease } from '../../utils/ease.js';
 import type { PhaseStepStatus } from '../../events/ReelEvents.js';
 import type { Container } from 'pixi.js';
 import type { Reel } from '../../core/Reel.js';
-import type { SkipContext, SpeedProfile } from '../../config/types.js';
-import type { Gsap } from '../../utils/gsap.js';
+import type { SkipContext, SpeedProfile, StepTiming } from '../../config/types.js';
 import {
   configuredStepNames,
+  resolvePhaseField,
   resolvePhaseProfile,
   resolveStepTiming,
 } from '../../config/phaseProfile.js';
 import { noticeWarnOnce } from '../../utils/notify.js';
-import { runStep } from './steps.js';
+import { startStep, type StepAbort } from './steps.js';
 import type { Cancellable, PhaseStep, RunningStep, StepContext, StepResult } from './steps.js';
 
 /** What a custom bounce animation receives. See {@link BounceOptions.animation}. */
 export interface BounceContext {
   reel: Reel;
-  gsap: Gsap;
+  /** Makes tweens on the set's clock. */
+  tweens: Tweener;
   /** `reel.container`, the thing to move. */
   container: Container;
   /** The container property that is the travel axis. */
@@ -46,7 +48,7 @@ export interface BounceOptions {
    * profile's `bounceDuration`.
    */
   duration?: number;
-  /** GSAP ease for each leg. Default: the profile's `bounceEase`, then `'power1.out'`. */
+  /** Ease for each leg. Default: the profile's `bounceEase`, then `'power1.out'`. */
   ease?: string;
   /**
    * The tween itself, for a different shape than out-and-back: an elastic
@@ -54,7 +56,7 @@ export interface BounceOptions {
    * end with the container at `base`. The lifted-view bookkeeping is done
    * around it either way. Default: {@link ReelPhase.defaultBounce}.
    */
-  animation?: (ctx: BounceContext) => gsap.core.Animation;
+  animation?: (ctx: BounceContext) => Animation;
 }
 
 /** A landing bounce in flight, returned by {@link ReelPhase.bounce}. */
@@ -73,8 +75,11 @@ export interface ReelBounce extends Cancellable {
   /**
    * The tween moving the reel, so a live `setSpeed` can speed up a bounce
    * already playing. Absent when there is no bounce (`distance` of 0).
+   * Valid until `done` settles: the built-in bounce is the reel's own
+   * animation and plays its next landing too, so keep no reference to it
+   * past this one.
    */
-  readonly animation?: gsap.core.Animation;
+  readonly animation?: Animation;
 }
 
 /**
@@ -116,6 +121,89 @@ const NO_CONTEXT: PhaseCreateContext = {
 /** Ease for a bounce leg that does not name one. */
 const DEFAULT_BOUNCE_EASE = 'power1.out';
 
+/**
+ * The default landing bounce as one animation: out by `distance` in the
+ * first half, back to `base` in the second, both halves on one ease. Was a
+ * timeline of two tweens: three objects per reel per spin.
+ */
+class Bounce extends Animation {
+  private _container: Container;
+  private _horizontal: boolean;
+  private _base: number;
+  private _distance: number;
+  private _half: number;
+  private _ease: BakedEase;
+
+  constructor(container: Container, main: 'x' | 'y', base: number, distance: number, seconds: number, ease: Ease | undefined) {
+    super(null);
+    this._container = container;
+    this._horizontal = main === 'x';
+    this._base = base;
+    this._distance = distance;
+    this._half = Math.max(0, seconds / 2);
+    this._ease = bakeEase(ease);
+  }
+
+  /**
+   * The reel's own bounce, reused landing after landing: rearmed when the
+   * last one finished or was killed, a fresh one when it is still running.
+   */
+  static reuse(reel: Reel, main: 'x' | 'y', base: number, distance: number, seconds: number, ease: Ease | undefined): Bounce {
+    const slot = reel._bounce as Bounce | null;
+    if (slot === null || slot._owner !== null) {
+      const bounce = new Bounce(reel.container, main, base, distance, seconds, ease);
+      reel._bounce ??= bounce;
+      return reel._clock._run(bounce);
+    }
+    slot._rearm();
+    slot._container = reel.container;
+    slot._horizontal = main === 'x';
+    slot._base = base;
+    slot._distance = distance;
+    slot._half = Math.max(0, seconds / 2);
+    slot._ease = bakeEase(ease);
+    return reel._clock._run(slot);
+  }
+
+  duration(): number {
+    return this._half * 2;
+  }
+
+  _render(time: number): void {
+    if (this._done || this._killed) return;
+    this._time = time;
+    if (time < 0) return;
+    this._start();
+    const half = this._half;
+    const end = half * 2;
+    let value: number;
+    if (time >= end || half === 0) {
+      value = this._base;
+    } else if (time < half) {
+      value = this._base + this._distance * this._eased(time / half);
+    } else {
+      value = this._base + this._distance * (1 - this._eased((time - half) / half));
+    }
+    if (this._horizontal) this._container.x = value;
+    else this._container.y = value;
+    if (this._onUpdate !== null) this._onUpdate();
+    if (time >= end) this._complete();
+  }
+
+  _killTweensOf(target: object): void {
+    if (target === this._container) this.kill();
+  }
+
+  private _eased(p: number): number {
+    const table = this._ease.table;
+    if (table === null) return this._ease.fn(p);
+    const x = p * EASE_TABLE_SIZE;
+    const i = x | 0;
+    const a = table[i]!;
+    return a + (table[i + 1]! - a) * (x - i);
+  }
+}
+
 const SLAM: SkipContext = { mode: 'slam' };
 
 /**
@@ -139,7 +227,7 @@ interface StepRun {
   /** `ctx.until()` predicates waiting on a frame. */
   pending: Waiter[];
   /** `ctx.wait()` timers still running, so a respeed can retime them. */
-  timers: Set<gsap.core.Tween>;
+  timers: Set<Animation>;
   /** What the step in flight returned, so a respeed can retime its animation. */
   returned?: StepResult;
 }
@@ -242,6 +330,14 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     );
   }
 
+  /**
+   * @internal One field of {@link timing}, read without building the merged
+   * profile: what a phase reads every frame. Live, like `timing`.
+   */
+  protected _timingField<K extends keyof TProfile>(key: K): TProfile[K] {
+    return resolvePhaseField(this._speed, this._context.phase || this.name, this._context.anticipated, key);
+  }
+
   /** {@link timing} for another profile: the one a respeed replaced, say. */
   protected timingFor(profile: TProfile): TProfile {
     return resolvePhaseProfile(profile, this._context.phase || this.name, this._context.anticipated);
@@ -289,8 +385,12 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     this._primedQuicken = true;
   }
 
-  /** Enter the phase. Returns a promise that resolves when the phase is complete. */
-  async run(config: TConfig): Promise<void> {
+  /**
+   * Enter the phase. Returns a promise that resolves when the phase is
+   * complete. Not `async`: that would wrap the promise below in a second one
+   * for every phase of every reel.
+   */
+  run(config: TConfig): Promise<void> {
     this._isActive = true;
     this._config = config;
     this._quickened = this._primedQuicken;
@@ -379,7 +479,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
    * A `rate` of `Infinity` finishes it at once, callbacks included; a rate of
    * 1, or one that is not positive, leaves it alone.
    */
-  protected retime(animation: gsap.core.Animation | null | undefined, rate: number): void {
+  protected retime(animation: Animation | null | undefined, rate: number): void {
     if (!animation || !(rate > 0) || rate === 1) return;
     if (rate === Number.POSITIVE_INFINITY) {
       animation.progress(1);
@@ -396,11 +496,11 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     const run = this._stepRun;
     if (!run || !run.current) return;
     const returned = run.returned as
-      | (gsap.core.Animation & { animation?: undefined })
-      | { animation?: gsap.core.Animation }
+      | (Animation & { animation?: undefined })
+      | { animation?: Animation }
       | undefined;
-    if (returned && typeof (returned as gsap.core.Animation).timeScale === 'function') {
-      this.retime(returned as gsap.core.Animation, rate);
+    if (returned && typeof (returned as Animation).timeScale === 'function') {
+      this.retime(returned as Animation, rate);
     } else if (returned?.animation) {
       // A cancellable that carries its tween: a bounce.
       this.retime(returned.animation, rate);
@@ -539,14 +639,10 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
       this._nextStep(run);
       return;
     }
-    const controller = new AbortController();
     this._stepEvent(current.name, 'start');
-    let returned: StepResult | undefined;
-    const running = runStep(
-      (ctx) => (returned = current.run(ctx)),
-      this._stepContext(run, current.name, controller.signal),
-      controller,
-    );
+    const ctx = this._stepContext(run, current.name);
+    const running = startStep(current.run, ctx, ctx);
+    const returned = running.result;
     // An instant step (no result, or a 0 ms wait) chains synchronously, so a
     // reel with no start delay begins to move inside `run()` as it always
     // did, not a microtask later.
@@ -576,64 +672,21 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
 
   /** `phase:step` on the reel: where a step is, for a trace or an events panel. */
   private _stepEvent(step: string, status: PhaseStepStatus): void {
-    this._reel.events.emit('phase:step', { phase: this.name, step, status });
+    const events = this._reel.events;
+    if (events.hasListeners('phase:step')) events.emit('phase:step', { phase: this.name, step, status });
   }
 
-  private _stepContext(
-    run: StepRun,
-    stepName: string,
-    signal: AbortSignal,
-  ): Omit<StepContext<TConfig, TProfile>, 'signal'> {
-    const reel = this._reel;
+  private _stepContext(run: StepRun, stepName: string): PhaseStepContext<TConfig, TProfile> {
     const anticipated = this._context.anticipated;
-    return {
-      reel,
-      profile: this.timing,
-      step: resolveStepTiming(this._speed, this._context.phase || this.name, stepName, anticipated),
+    return new PhaseStepContext<TConfig, TProfile>(
+      run,
+      this._reel,
+      this.timing,
+      resolveStepTiming(this._speed, this._context.phase || this.name, stepName, anticipated),
       anticipated,
-      config: this._config as TConfig,
-      gsap: reel.gsap,
-      container: reel.container,
-      main: reel.axis.mainProp,
-      phase: this,
-      get quickened() {
-        return run.quickened;
-      },
-      wait: (ms: number) =>
-        new Promise<void>((resolve) => {
-          if (ms <= 0 || signal.aborted) {
-            resolve();
-            return;
-          }
-          const call = reel.gsap.delayedCall(ms / 1000, () => {
-            run.timers.delete(call);
-            resolve();
-          });
-          run.timers.add(call);
-          signal.addEventListener('abort', () => {
-            run.timers.delete(call);
-            call.kill();
-            resolve();
-          });
-        }),
-      until: (predicate: () => boolean) => {
-        const waiter: Waiter = { predicate, resolve: () => {} };
-        waiter.promise = new Promise<void>((resolve) => {
-          if (signal.aborted || predicate()) {
-            resolve();
-            return;
-          }
-          waiter.resolve = resolve;
-          run.pending.push(waiter);
-          signal.addEventListener('abort', () => {
-            const i = run.pending.indexOf(waiter);
-            if (i !== -1) run.pending.splice(i, 1);
-            resolve();
-          });
-        });
-        return waiter.promise;
-      },
-    };
+      this._config as TConfig,
+      this,
+    );
   }
 
   private _cancelSteps(): void {
@@ -693,11 +746,8 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
   }
 
   /** The built-in bounce: out by `distance`, back to `base`, half the time each. */
-  static defaultBounce(ctx: BounceContext): gsap.core.Animation {
-    return ctx.gsap
-      .timeline()
-      .to(ctx.container, { [ctx.main]: ctx.base + ctx.distance, duration: ctx.seconds / 2, ease: ctx.ease })
-      .to(ctx.container, { [ctx.main]: ctx.base, duration: ctx.seconds / 2, ease: ctx.ease });
+  static defaultBounce(ctx: BounceContext): Animation {
+    return ctx.reel._clock._run(new Bounce(ctx.container, ctx.main, ctx.base, ctx.distance, ctx.seconds, ctx.ease));
   }
 
   /**
@@ -710,7 +760,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
    * inherit the reel's offset, so for as long as the bounce runs the base
    * carries those views along on every frame, and the settle lands them on
    * the exact resting position rather than the tween's last epsilon. That
-   * bookkeeping is why the bounce is a helper and not two lines of GSAP, and
+   * bookkeeping is why the bounce is a helper and not a two-line tween, and
    * why a different bounce shape goes through `options.animation` rather
    * than a raw tween of the container.
    *
@@ -741,19 +791,24 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
     };
     // Every frame, not only the tween's onUpdate: a custom animation has no
     // way to forget the lifted views.
-    reel.gsap.ticker.add(followLifted);
+    const stopFollowing = reel._clock._onFrame(followLifted);
 
-    const build = options.animation ?? ReelPhase.defaultBounce;
-    const animation = build({
-      reel,
-      gsap: reel.gsap,
-      container: reel.container,
-      main: axis.mainProp,
-      base,
-      distance: axis.polarity * distance,
-      seconds: (options.duration ?? this.timing.bounceDuration) / 1000,
-      ease: options.ease ?? this.timing.bounceEase ?? DEFAULT_BOUNCE_EASE,
-    });
+    const seconds = (options.duration ?? this.timing.bounceDuration) / 1000;
+    const ease = options.ease ?? this.timing.bounceEase ?? DEFAULT_BOUNCE_EASE;
+    // The built-in shape reuses the reel's own bounce: no context object and
+    // no new animation per landing.
+    const animation = options.animation
+      ? options.animation({
+          reel,
+          tweens: reel.tweens,
+          container: reel.container,
+          main: axis.mainProp,
+          base,
+          distance: axis.polarity * distance,
+          seconds,
+          ease,
+        })
+      : Bounce.reuse(reel, axis.mainProp, base, axis.polarity * distance, seconds, ease);
 
     let finished = false;
     let settle: () => void = () => {};
@@ -761,7 +816,7 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
       settle = () => {
         if (finished) return;
         finished = true;
-        reel.gsap.ticker.remove(followLifted);
+        stopFollowing();
         // The last tick can land a hair short of the end value; settle the
         // lifted views on the exact resting position rather than that epsilon.
         followLifted();
@@ -780,5 +835,117 @@ export abstract class ReelPhase<TConfig = void, TProfile extends SpeedProfile = 
         settle();
       },
     };
+  }
+}
+
+/**
+ * The context a built-in phase hands each step. One object per step: the
+ * abort controller is made the first time the step reads `signal` (an
+ * instant step never does), and `wait` / `until` are bound the first time
+ * they are read, so a step may still take them apart (`({ wait }) => ...`).
+ */
+class PhaseStepContext<TConfig, TProfile extends SpeedProfile>
+  implements StepContext<TConfig, TProfile>, StepAbort
+{
+  readonly tweens: Tweener;
+  readonly container: Container;
+  readonly main: 'x' | 'y';
+  private _controller: AbortController | null = null;
+  private _aborted = false;
+  private _wait: ((ms: number) => Promise<void>) | null = null;
+  private _until: ((predicate: () => boolean) => Promise<void>) | null = null;
+
+  constructor(
+    private readonly _run: StepRun,
+    readonly reel: Reel,
+    readonly profile: TProfile,
+    readonly step: readonly StepTiming[],
+    readonly anticipated: boolean,
+    readonly config: TConfig,
+    readonly phase: ReelPhase<TConfig, TProfile>,
+  ) {
+    this.tweens = reel.tweens;
+    this.container = reel.container;
+    this.main = reel.axis.mainProp;
+  }
+
+  get quickened(): boolean {
+    return this._run.quickened;
+  }
+
+  get signal(): AbortSignal {
+    if (!this._controller) {
+      this._controller = new AbortController();
+      if (this._aborted) this._controller.abort();
+    }
+    return this._controller.signal;
+  }
+
+  get aborted(): boolean {
+    return this._aborted;
+  }
+
+  abort(): void {
+    if (this._aborted) return;
+    this._aborted = true;
+    this._controller?.abort();
+  }
+
+  get wait(): (ms: number) => Promise<void> {
+    return (this._wait ??= (ms) => this._doWait(ms));
+  }
+
+  get until(): (predicate: () => boolean) => Promise<void> {
+    return (this._until ??= (predicate) => this._doUntil(predicate));
+  }
+
+  private _doWait(ms: number): Promise<void> {
+    return new Promise<void>((resolve) => {
+      if (ms <= 0 || this._aborted) {
+        resolve();
+        return;
+      }
+      const run = this._run;
+      const signal = this.signal;
+      // A delayed call, not clock.wait(): a respeed retimes it through run.timers.
+      const onAbort = (): void => {
+        run.timers.delete(call);
+        call.kill();
+        resolve();
+      };
+      // From the clock's pool of finished calls: nothing keeps this one
+      // once it fired or was killed.
+      const call = this.reel._clock._call(ms / 1000, () => {
+        run.timers.delete(call);
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      });
+      run.timers.add(call);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  private _doUntil(predicate: () => boolean): Promise<void> {
+    const run = this._run;
+    const waiter: Waiter = { predicate, resolve: () => {} };
+    waiter.promise = new Promise<void>((resolve) => {
+      if (this._aborted || predicate()) {
+        resolve();
+        return;
+      }
+      const signal = this.signal;
+      const onAbort = (): void => {
+        const i = run.pending.indexOf(waiter);
+        if (i !== -1) run.pending.splice(i, 1);
+        resolve();
+      };
+      waiter.resolve = () => {
+        signal.removeEventListener('abort', onAbort);
+        resolve();
+      };
+      run.pending.push(waiter);
+      signal.addEventListener('abort', onAbort, { once: true });
+    });
+    return waiter.promise;
   }
 }

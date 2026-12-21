@@ -265,3 +265,42 @@ describe('ReelCurve.quadFor', () => {
     expect(quad(curve, 0).width).toBe(60);
   });
 });
+
+describe('ReelCurve.quadFor matches mapMain / scaleAt corner for corner', () => {
+  /** The quad rebuilt from the public projection, as the drum defines it. */
+  function expected(curve: ReelCurve, vertical: boolean, mainStart: number, inset?: { left: number; top: number; right: number; bottom: number }) {
+    const [fm, fc, tm, tc] = inset
+      ? vertical
+        ? [inset.top, inset.left, inset.bottom, inset.right]
+        : [inset.left, inset.top, inset.right, inset.bottom]
+      : [0, 0, 1, 1];
+    const mainFrom = mainStart + fm * CELL;
+    const mainTo = mainStart + tm * CELL;
+    const crossFrom = fc * CELL;
+    const crossTo = tc * CELL;
+    const c = curve.focusCross;
+    const near = { main: curve.mapMain(mainFrom) - mainStart, s: curve.scaleAt(mainFrom) };
+    const far = { main: curve.mapMain(mainTo) - mainStart, s: curve.scaleAt(mainTo) };
+    const at = (cross: number, main: number) => (vertical ? [cross, main] : [main, cross]);
+    const nf = at(c + (crossFrom - c) * near.s, near.main);
+    const nt = at(c + (crossTo - c) * near.s, near.main);
+    const ff = at(c + (crossFrom - c) * far.s, far.main);
+    const ft = at(c + (crossTo - c) * far.s, far.main);
+    const corners = vertical ? [nf, nt, ft, ff] : [nf, ff, ft, nt];
+    return corners.flat();
+  }
+
+  for (const orientation of ['vertical', 'horizontal'] as const) {
+    for (const inset of [undefined, { left: 0.1, top: 0.2, right: 0.85, bottom: 0.9 }]) {
+      it(`${orientation}${inset ? ', inset' : ''}`, () => {
+        const curve = build(0.7, 0.35, 0, reelAxis(orientation, 'forward'));
+        for (const start of [-CELL, 0, CELL, 2 * CELL, 3 * CELL]) {
+          const q = curve.quadFor(start, inset)!;
+          const got = [q.x0, q.y0, q.x1, q.y1, q.x2, q.y2, q.x3, q.y3];
+          const want = expected(curve, orientation === 'vertical', start, inset);
+          for (let k = 0; k < 8; k++) expect(got[k]).toBeCloseTo(want[k]!, 9);
+        }
+      });
+    }
+  }
+});

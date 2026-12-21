@@ -54,7 +54,7 @@ import Callout from '../../components/arch/Callout.astro';
     <Box x={20} y={20} w={200} h={60} title="Your game" kind="ghost" sub="spin(), setResult(), events" mono={false} />
     <Box x={20} y={120} w={200} h={78} title="ReelSetBuilder" kind="primary" sub={['.reels(5).visibleCells(3)', '.symbols(...).build()']} />
     <Box x={20} y={240} w={200} h={60} title="PIXI.Ticker" kind="code" sub="app.ticker, via TickerRef" />
-    <Box x={20} y={330} w={200} h={60} title="gsap" kind="code" sub="per set, via .gsap(instance)" />
+    <Box x={20} y={330} w={200} h={60} title="ReelClock" kind="code" sub="per set, tweens on the ticker" />
 
     <Edge from={[120, 80]} to={[120, 120]} />
     <Edge from={[220, 159]} to={[260, 159]} label="build()" kind="primary" labelDy={-52} />
@@ -212,7 +212,7 @@ import Callout from '../../components/arch/Callout.astro';
         <li><code>config/</code> types, defaults, the speed presets</li>
         <li><code>speed/</code>, <code>spotlight/</code>, <code>wins/</code> timing profiles and win presentation</li>
         <li><code>cascade/</code>, <code>board/</code>, <code>pins/</code> tumble physics, boards and Hold &amp; Win, sticky cells</li>
-        <li><code>events/</code>, <code>utils/</code> the typed emitter, the ticker wrapper, gsap plumbing, notices</li>
+        <li><code>events/</code>, <code>utils/</code> the typed emitter, the ticker wrapper, the clock and its tweens, notices</li>
         <li><code>debug/</code>, <code>testing/</code> the two tool subpaths</li>
         <li><code>skip/</code>, <code>pins/</code>, <code>cascade/</code>, <code>multiways/</code>, <code>grow/</code>, <code>layout/</code>, <code>nudge/</code>, <code>drive/</code>, <code>curve/</code>, <code>swap/</code>, <code>promote/</code> optional features, one subpath each, installed with <code>builder.use()</code>; <code>allFeatures.ts</code> is the builder that installs them all</li>
       </ul>
@@ -252,7 +252,7 @@ import Callout from '../../components/arch/Callout.astro';
 
   <Diagram height={470} caption="Imports only point downward. No cycles, which is what keeps the testing subpath tree-shakeable.">
     {[
-      ['config, events, utils', 'types, DEFAULTS, EventEmitter, TickerRef, gsap'],
+      ['config, events, utils', 'types, DEFAULTS, EventEmitter, TickerRef, ReelClock'],
       ['pool, symbols, frame', 'ObjectPool, ReelSymbol, FrameBuilder'],
       ['core, per reel', 'Reel, ReelMotion, ReelAxis, ReelViewport'],
       ['spin', 'phases, modes, SpinController'],

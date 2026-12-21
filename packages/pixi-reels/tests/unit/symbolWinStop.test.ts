@@ -7,16 +7,20 @@
  */
 import { describe, it, expect } from 'vitest';
 import { Texture } from 'pixi.js';
-import { gsap } from 'gsap';
 import { CardSymbol } from '../../src/symbols/CardSymbol.js';
 import { SpriteSymbol } from '../../src/symbols/SpriteSymbol.js';
+import { ReelClock } from '../../src/utils/ReelClock.js';
 
-/** Tweens, timelines and delayed calls gsap is still running. */
-const running = (): number => gsap.globalTimeline.getChildren(true, true, true).length;
+/** The clock the symbols below animate on, as a reel set would bind it. */
+const clock = new ReelClock();
+
+/** Tweens, timelines and delayed calls still running on the clock. */
+const running = (): number => clock.activeAnimations;
 
 describe('stopAnimation() ends a win', () => {
   it('CardSymbol settles playWin and leaves no timeline or call armed', async () => {
     const card = new CardSymbol({ color: 0xc0392b, label: 'A' });
+    card.bindClock(clock);
     card.activate('a');
     card.resize(80, 80);
     const before = running();
@@ -31,6 +35,7 @@ describe('stopAnimation() ends a win', () => {
 
   it('CardSymbol: a second playWin settles the first', async () => {
     const card = new CardSymbol({ color: 0xc0392b, label: 'A' });
+    card.bindClock(clock);
     card.activate('a');
     card.resize(80, 80);
     const first = card.playWin();
@@ -43,6 +48,7 @@ describe('stopAnimation() ends a win', () => {
 
   it('SpriteSymbol settles playWin when its tween is killed', async () => {
     const sprite = new SpriteSymbol({ textures: { a: Texture.WHITE } });
+    sprite.bindClock(clock);
     sprite.activate('a');
     sprite.resize(80, 80);
     const win = sprite.playWin();

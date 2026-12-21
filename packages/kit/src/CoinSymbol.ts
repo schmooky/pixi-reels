@@ -1,5 +1,4 @@
 import { Graphics, Text } from 'pixi.js';
-import { gsap } from 'gsap';
 import { ReelSymbol } from 'pixi-reels';
 
 /**
@@ -91,12 +90,12 @@ export class CoinSymbol extends ReelSymbol {
 
   async playWin(): Promise<void> {
     return new Promise((resolve) => {
-      gsap.killTweensOf(this._gfx.scale);
+      this.tweens.killTweensOf(this._gfx.scale);
       if (this._text) {
-        gsap.killTweensOf(this._text);
-        gsap.killTweensOf(this._text.scale);
+        this.tweens.killTweensOf(this._text);
+        this.tweens.killTweensOf(this._text.scale);
       }
-      const tl = gsap.timeline({
+      const tl = this.tweens.timeline({
         onComplete: () => {
           this._gfx.scale.set(1, 1);
           if (this._text) {
@@ -114,10 +113,10 @@ export class CoinSymbol extends ReelSymbol {
         tl.to(this._text.scale, { x: 1.3, y: 1.3, duration: 0.16, ease: 'back.out(2)' }, 0)
           .to(this._text.scale, { x: 1, y: 1, duration: 0.22, ease: 'power2.out' }, 0.2);
         const originalFill = this._textColor;
-        gsap.delayedCall(0.05, () => {
+        this.tweens.delayedCall(0.05, () => {
           if (this._text) this._text.style.fill = 0xffe168;
         });
-        gsap.delayedCall(0.4, () => {
+        this.tweens.delayedCall(0.4, () => {
           if (this._text) this._text.style.fill = originalFill;
         });
       }
@@ -125,11 +124,11 @@ export class CoinSymbol extends ReelSymbol {
   }
 
   stopAnimation(): void {
-    gsap.killTweensOf(this._gfx.scale);
+    this.tweens.killTweensOf(this._gfx.scale);
     this._gfx.scale.set(1, 1);
     if (this._text) {
-      gsap.killTweensOf(this._text);
-      gsap.killTweensOf(this._text.scale);
+      this.tweens.killTweensOf(this._text);
+      this.tweens.killTweensOf(this._text.scale);
       this._text.scale.set(1, 1);
       this._text.style.fill = this._textColor;
     }

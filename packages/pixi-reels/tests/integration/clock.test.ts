@@ -3,7 +3,6 @@
  * set's tweens and its waits. A paused round stays in flight and lands once
  * time runs again.
  */
-import gsap from 'gsap';
 import { describe, it, expect } from 'vitest';
 import { createTestReelSet, type TestReelSetOptions } from '../../src/testing/index.js';
 import type { ClockState } from '../../src/utils/ReelClock.js';
@@ -11,20 +10,9 @@ import type { ClockState } from '../../src/utils/ReelClock.js';
 const SYMBOLS = ['a', 'b'];
 const GRID = [{ visible: ['a', 'a', 'a'] }, { visible: ['b', 'b', 'b'] }];
 
-/** A test set with gsap driven off its fake ticker, so the start ramp runs. */
+/** A test set; its fake ticker drives the clock's tweens, so the start ramp runs. */
 function make(opts: TestReelSetOptions) {
-  const h = createTestReelSet({ symbolIds: SYMBOLS, gsap, ...opts });
-  gsap.ticker.remove(gsap.updateRoot);
-  const origin = gsap.globalTimeline.time() - h.ticker.lastTime / 1000;
-  const driver = (): void => gsap.updateRoot(origin + h.ticker.lastTime / 1000);
-  h.ticker.add(driver);
-  return {
-    ...h,
-    destroy: () => {
-      h.ticker.remove(driver);
-      h.destroy();
-    },
-  };
+  return createTestReelSet({ symbolIds: SYMBOLS, ...opts });
 }
 
 describe('reel set clock', () => {

@@ -3,7 +3,7 @@
  * to Reel.placeSymbols, which expects visible-only. This caused the top
  * visible cell to occasionally land on a random buffer symbol instead of the
  * target - not caught by spinAndLand (which uses skip()), but visible in real
- * spins. We can't test the full async GSAP path in Node, but we can assert the
+ * spins. This file does not drive the full async stop path, but it asserts the
  * two landing entry points directly: `placeSymbols` (visible-relative
  * ColumnTarget) and `placeStrip` (the full strip frame StopPhase now lands).
  */

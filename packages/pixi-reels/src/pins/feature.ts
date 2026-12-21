@@ -194,7 +194,7 @@ async function movePin(set: ReelSet<string>, from: CellCoord, to: CellCoord, opt
   const duration = (opts?.duration ?? 400) / 1000;
   const easing = opts?.easing ?? 'power2.inOut';
   await new Promise<void>((resolve) => {
-    set._reels[0].gsap.to(flight.view, {
+    set._reels[0].tweens.to(flight.view, {
       x: toPoint.x,
       y: toPoint.y,
       duration,

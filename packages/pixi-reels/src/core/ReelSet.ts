@@ -1,4 +1,5 @@
 import { Container } from 'pixi.js';
+import { checkEases } from '../utils/ease.js';
 import type { Disposable } from '../utils/Disposable.js';
 import type {
   ReelSetInternalConfig,
@@ -305,7 +306,7 @@ export interface RefillOptions {
    */
   mode?: 'combined' | 'gravity-then-drop';
   /**
-   * Fixed wall-clock pause (ms) between the gravity stage and the
+   * Fixed pause (ms of the set's clock) between the gravity stage and the
    * drop-in stage. Only applies when `mode === 'gravity-then-drop'`.
    * Default `250`. Combines via `Promise.all` with `gravityHold` if
    * both are provided. whichever finishes LAST gates the drop-in.
@@ -323,7 +324,7 @@ export interface RefillOptions {
    *     refill-start.
    *
    * Combines via `Promise.all` with `gravityHoldMs`. pass both to
-   * floor the hold to a minimum wall-clock duration even if the
+   * floor the hold to a minimum duration even if the
    * promise resolves earlier.
    */
   gravityHold?: Promise<void> | (() => Promise<void>);
@@ -475,7 +476,7 @@ export interface RunCascadeOptions {
    */
   refillMode?: 'combined' | 'gravity-then-drop';
   /**
-   * Fixed wall-clock pause between gravity end and drop-in start, in ms.
+   * Fixed pause between gravity end and drop-in start, in ms of the set's clock.
    * Only used when `refillMode === 'gravity-then-drop'`. Default `250`.
    * Combines via `Promise.all` with `gravityHold` if both are provided.
    *
@@ -964,6 +965,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * await reelSet.swapSymbols([{ reel: 1, cell: 1, id: 'GOLD_K' }], { skipOut: true });
    */
   async swapSymbols(swaps: ReadonlyArray<SymbolSwap>, opts?: SwapSymbolsOptions): Promise<void> {
+    checkEases(opts, 'swapSymbols() options');
     return this._method('swapSymbols', 'swap')(this, swaps, opts);
   }
 
@@ -1044,6 +1046,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * Needs the `cascade` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   async runCascade(opts: RunCascadeOptions): Promise<RunCascadeResult> {
+    checkEases(opts, 'runCascade() options');
     return this._method('runCascade', 'cascade')(this, opts);
   }
 
@@ -1468,6 +1471,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    *   .catch((e) => { if (e.name !== 'AbortError') throw e; });
    */
   async nudge(reel: number, options: NudgeOptions): Promise<{ symbols: string[] }> {
+    checkEases(options, 'nudge() options');
     return this._method('nudge', 'nudge')(this, reel, options);
   }
 
@@ -1485,7 +1489,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     assertColumnTargets(grid, context);
     const columnKeys = V1_OPTION_KEYS['initialFrame() / setResult() column'];
     for (let i = 0; i < grid.length; i++) {
-      assertNoV1Keys(grid[i], columnKeys, `${context} column ${i}`);
+      assertNoV1Keys(grid[i], columnKeys, context, i);
     }
     assertBufferCountsInRange(
       grid,
@@ -2009,6 +2013,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * Needs the `grow` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   async expand(options: ExpandOptions): Promise<ExpandResult> {
+    checkEases(options, 'expand() options');
     return this._method('expand', 'grow')(this, options);
   }
 
@@ -2291,8 +2296,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
 
   /**
    * The set's clock: the one time source its strips, tweens and waits run
-   * on. Hand a tween made with another gsap reference to `clock.adopt()` to
-   * put it on the set's time too.
+   * on. Make a tween with `clock.tweens` to put it on the set's time too.
    */
   get clock(): ReelClock {
     return this._clock;
@@ -2304,19 +2308,20 @@ export class ReelSet<Id extends string = string> extends Container implements Di
   }
 
   /**
-   * Stop the set's time. The strips, every tween on the set's gsap and every
+   * Stop the set's time. The strips, every tween on the set's clock and every
    * wait (stop stagger, tumble holds, win presentation pauses, the
    * `timeoutMs` watchdog) hold where they are until {@link resume}. A round
    * in flight stays in flight; `setResult()` and `skip()` still work and
    * take effect on resume. Emits `clock:changed`; does nothing when the set
    * is already paused.
    *
+   * A hidden tab needs no call: the ticker stops, and with it all of the
+   * set's time.
+   *
    * @example
    * ```ts
-   * document.addEventListener('visibilitychange', () => {
-   *   if (document.hidden) reelSet.pause();
-   *   else reelSet.resume();
-   * });
+   * menu.on('open', () => reelSet.pause());
+   * menu.on('close', () => reelSet.resume());
    * ```
    */
   pause(): void {
@@ -2601,6 +2606,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * for (let r = 0; r < 3; r++) reelSet.pin(2, r, 'wild', { turns: 'eval' })
    */
   pin(reel: number, cell: number, symbolId: Id, options?: CellPinOptions): CellPin {
+    checkEases(options, 'pin() options');
     return this._method('pin', 'pins')(this, reel, cell, symbolId, options);
   }
 
@@ -2666,6 +2672,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     to: CellCoord,
     opts?: MovePinOptions,
   ): Promise<void> {
+    checkEases(opts, 'movePin() options');
     return this._method('movePin', 'pins')(this, from, to, opts);
   }
 

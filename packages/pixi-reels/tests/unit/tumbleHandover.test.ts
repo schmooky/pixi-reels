@@ -5,7 +5,6 @@
  * one; with `overlap` a reel's drop-in starts while its last symbols are
  * still falling out.
  */
-import gsap from 'gsap';
 import { describe, expect, it } from 'vitest';
 import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { createTestReelSet } from '../../src/testing/index.js';
@@ -13,21 +12,8 @@ import type { TumbleConfig } from '../../src/cascade/TumbleConfig.js';
 
 const GRID = [{ visible: ['a', 'b', 'c'] }, { visible: ['b', 'c', 'a'] }, { visible: ['c', 'a', 'b'] }];
 
-/**
- * Drive gsap off the test's ticker, carrying on from where gsap's clock is.
- * Its clock is global: a second harness that restarted it from 0 would leave
- * every new tween waiting out the time the first one ran.
- */
-function driveGsap(ticker: { lastTime: number; add: (fn: () => void) => unknown; remove: (fn: () => void) => unknown }): () => void {
-  gsap.ticker.remove(gsap.updateRoot);
-  const origin = gsap.globalTimeline.time() - ticker.lastTime / 1000;
-  const driver = (): void => gsap.updateRoot(origin + ticker.lastTime / 1000);
-  ticker.add(driver);
-  return () => { ticker.remove(driver); };
-}
-
 function make(tumble: TumbleConfig) {
-  const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: ['a', 'b', 'c', 'd'], gsap, tumble });
+  const h = createTestReelSet({ reels: 3, visibleCells: 3, symbolIds: ['a', 'b', 'c', 'd'], tumble });
   // 400 ms between reels starting their fall, none between their drop-ins.
   h.reelSet.speed.addProfile('t', {
     name: 't', spinDelay: 400, spinSpeed: 30, stopDelay: 400, anticipationDelay: 0,
@@ -35,8 +21,7 @@ function make(tumble: TumbleConfig) {
     accelerationDuration: 0, minimumSpinTime: 0,
   });
   h.reelSet.setSpeed('t');
-  const stop = driveGsap(h.ticker);
-  return { ...h, destroy: () => { stop(); h.destroy(); } };
+  return h;
 }
 
 /** Run one tumble spin; record when each reel's fall ended and drop-in started. */

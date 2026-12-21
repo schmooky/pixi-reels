@@ -462,12 +462,12 @@ export class SpineReelSymbol extends ReelSymbol {
   /**
    * Cascade-destruction override. If the skeleton has the configured
    * `out` (disintegration) animation, play it. Otherwise fall back to the
-   * base class's GSAP scale-and-fade so a partial skeleton still cascades
-   * cleanly. `opts.delay` is honored (seconds, mirrors the GSAP version)
+   * base class's tweened scale-and-fade so a partial skeleton still cascades
+   * cleanly. `opts.delay` is honored (seconds, mirrors the tweened version)
    * so callers can stagger a winning cluster. `opts.signal` aborts
    * the (pre-delay or in-flight) animation early. the resolve fires
    * immediately;
-   * the view is left at `alpha: 0` for parity with the GSAP fallback so
+   * the view is left at `alpha: 0` for parity with the tweened fallback so
    * the destroyed pose is consistent across symbol kinds.
    */
   override async playDestroy(opts?: { delay?: number; signal?: AbortSignal }): Promise<void> {
@@ -483,20 +483,15 @@ export class SpineReelSymbol extends ReelSymbol {
 
     const delay = opts?.delay ?? 0;
     if (delay > 0) {
-      // Honor abort during the pre-delay window. skip the disintegrate
-      // entirely if the player slammed before it could start.
-      const aborted = await new Promise<boolean>((resolve) => {
-        const t = setTimeout(() => {
-          if (signal) signal.removeEventListener('abort', onAbort);
-          resolve(false);
-        }, delay * 1000);
-        const onAbort = (): void => {
-          clearTimeout(t);
-          resolve(true);
-        };
-        if (signal) signal.addEventListener('abort', onAbort, { once: true });
-      });
-      if (aborted) {
+      // The delay runs on the reel set's clock, as the base class's does, so
+      // pause, timeScale and a hidden tab hold Spine and sprite symbols
+      // together. Abort ends it early: skip the disintegrate entirely if the
+      // player slammed before it could start.
+      const clock = this._boundClock;
+      // Unbound: throw the same error `this.tweens` does.
+      if (!clock) this.tweens.to(this.view, {});
+      await clock!.wait(delay * 1000, signal);
+      if (signal?.aborted) {
         this.view.alpha = 0;
         return;
       }

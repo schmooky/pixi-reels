@@ -2,6 +2,7 @@ import type { Reel } from '../../core/Reel.js';
 import type { SkipContext, SpeedProfile } from '../../config/types.js';
 import { ReelPhase, respeedRate } from './ReelPhase.js';
 import { step } from './steps.js';
+import { SpeedRamp } from './SpeedRamp.js';
 import type { PhaseStep, StepContext, StepsEditor } from './steps.js';
 import type { SpinningMode } from '../modes/SpinningMode.js';
 
@@ -87,11 +88,7 @@ export class StartPhase<TProfile extends SpeedProfile = SpeedProfile> extends Re
             reel.targetSpeed = PULL_SPEED;
             return ctx.wait(duration);
           }
-          return ctx.gsap.to(reel, {
-            speed: PULL_SPEED,
-            duration: duration / 1000,
-            ease: timing?.ease ?? 'power1.out',
-          });
+          return SpeedRamp.run(reel, PULL_SPEED, duration / 1000, timing?.ease ?? 'power1.out');
         }),
       );
     }
@@ -109,11 +106,7 @@ export class StartPhase<TProfile extends SpeedProfile = SpeedProfile> extends Re
           reel.targetSpeed = live.spinSpeed;
           return ctx.wait(duration);
         }
-        return ctx.gsap.to(reel, {
-          speed: live.spinSpeed,
-          duration: duration / 1000,
-          ease: timing?.ease ?? live.accelerationEase ?? 'power2.in',
-        });
+        return SpeedRamp.run(reel, live.spinSpeed, duration / 1000, timing?.ease ?? live.accelerationEase ?? 'power2.in');
       }),
       step('announce', () => {
         // A live `setSpeed` during the ramp sped it up but left its target:

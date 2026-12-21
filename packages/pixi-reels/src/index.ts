@@ -339,13 +339,13 @@ export type {
 export type { Disposable } from './utils/Disposable.js';
 export { TickerRef } from './utils/TickerRef.js';
 export { ReelClock } from './utils/ReelClock.js';
-export type { ClockState } from './utils/ReelClock.js';
+export type { ClockState, VisibilitySource } from './utils/ReelClock.js';
 export type { TickerCallback } from './utils/TickerRef.js';
-export { driveGsapWithTicker } from './utils/gsapTicker.js';
-// The gsap instance type. Public because it is the 2nd parameter of
-// `driveGsapWithTicker`, the type of `ReelConfig.gsap`, and the return of
-// the `Reel.gsap` accessor.
-export type { Gsap } from './utils/gsap.js';
+// Tweens on a reel set's clock: `reel.tweens`, a step's `ctx.tweens`, a symbol's `this.tweens`.
+export { Animation, Tween, Timeline } from './utils/tween.js';
+export type { AnimationEvent, AnimationOwner, AnimationVars, TweenVars, TimelineVars, TimelinePosition, Tweener } from './utils/tween.js';
+export { resolveEase } from './utils/ease.js';
+export type { Ease, EaseFunction } from './utils/ease.js';
 
 // Audio: cues snapped onto a reel set's events, and a port for @schmooky/zvuk
 export { attachReelSounds } from './audio/ReelSounds.js';

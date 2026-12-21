@@ -1,36 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { gsap } from 'gsap';
 import { createTestReelSet } from '../../src/testing/index.js';
+import type { Animation } from '../../src/utils/tween.js';
 
 /**
- * `reelSet.destroy()` must leave nothing of its own running on the gsap
- * timeline.
+ * `reelSet.destroy()` must leave nothing of its own running on the set's
+ * clock.
  *
  * Spin phases (start ramp, anticipation, stop bounce, cascade fall/drop-in)
- * each own a gsap timeline that mutates reel speed and symbol view
- * positions. `SpinController.destroy()` used to `_activePhases.clear()`
- * without skipping the phases first, so those timelines outlived the set and
- * kept writing to display objects that `super.destroy({ children: true })`
- * had already freed.
- *
- * On a page that drives gsap from a PixiJS ticker (the documented
- * hidden-tab pattern) the tweens do not even stop when the set's own app
- * goes away -- any other live ticker keeps advancing the shared root
- * timeline. That is the real-consumer shape of this: destroy a reel set
- * mid-spin, keep the page alive, and orphaned tweens write to freed objects.
+ * each own a timeline that mutates reel speed and symbol view positions.
+ * `SpinController.destroy()` used to `_activePhases.clear()` without
+ * skipping the phases first, so those timelines outlived the set and kept
+ * writing to display objects that `super.destroy({ children: true })` had
+ * already freed. Destroy a reel set mid-spin, keep the page alive, and
+ * orphaned tweens write to freed objects.
  */
-
-/** Tween/timeline handles currently parented to gsap's root timeline. */
-function rootChildren(): object[] {
-  return gsap.globalTimeline.getChildren(true, true, true) as unknown as object[];
-}
 
 const SYMBOL_IDS = ['cherry', 'lemon', 'seven'];
 
 describe('destroy() mid-spin', () => {
-  it('leaves no gsap tweens of its own running', () => {
-    const before = new Set(rootChildren());
-
+  it('leaves no tweens of its own running', () => {
     const { reelSet, advance } = createTestReelSet({
       reels: 5,
       visibleCells: 3,
@@ -44,13 +32,24 @@ describe('destroy() mid-spin', () => {
     // that they have all completed.
     advance(50);
 
-    const during = rootChildren().filter((t) => !before.has(t));
-    expect(during.length, 'no spin tweens were running, so the test proves nothing')
+    const clock = reelSet.clock;
+    expect(clock.activeAnimations, 'no spin tweens were running, so the test proves nothing')
       .toBeGreaterThan(0);
+
+    // What was running, read before destroy: the clock's own count is 0 after
+    // destroy by construction, so it alone would prove nothing.
+    const running = (clock as unknown as { _anims: Animation[] })._anims.filter((a) => !a.isComplete() && !a.isKilled());
+    expect(running.length).toBeGreaterThan(0);
 
     reelSet.destroy();
 
-    const leaked = rootChildren().filter((t) => !before.has(t));
-    expect(leaked, 'destroy() left tweens on the gsap root timeline').toEqual([]);
+    for (const anim of running) expect(anim.isKilled(), 'a spin tween survived destroy()').toBe(true);
+    // Killed tweens write nothing more, even if something still moves them.
+    const reel = reelSet.reels[0]!;
+    const speed = reel.speed;
+    for (const anim of running) anim._advance(1);
+    advance(500);
+    expect(reel.speed).toBe(speed);
+    expect(clock.activeAnimations, "destroy() left tweens on the set's clock").toBe(0);
   });
 });

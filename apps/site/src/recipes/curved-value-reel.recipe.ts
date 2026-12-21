@@ -1,5 +1,6 @@
 import * as PIXI from 'pixi.js';
 import { ReelSetBuilder, ReelSymbol, SpeedPresets } from 'pixi-reels';
+import type { Tween } from 'pixi-reels';
 import { tapToSpin } from '@pixi-reels/kit';
 import type { RecipeContext, RecipeMeta, RecipeResult } from '@pixi-reels/kit';
 import { reelSounds } from '@pixi-reels/kit/sound';
@@ -43,7 +44,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     private _w: number;
     private _h: number;
     private _fitScale: number;
-    private _winTween: gsap.core.Tween | null;
+    private _winTween: Tween | null;
 
     constructor() {
       super();
@@ -87,7 +88,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       this._killWin();
       const to = this._fitScale * 1.16;
       return new Promise<void>((resolve) => {
-        this._winTween = this.gsap.to(this._text.scale, {
+        this._winTween = this.tweens.to(this._text.scale, {
           x: to, y: to, duration: 0.16, yoyo: true, repeat: 1,
           ease: 'power2.inOut', onComplete: resolve,
         });

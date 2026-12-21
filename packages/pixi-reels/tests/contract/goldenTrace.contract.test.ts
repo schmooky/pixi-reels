@@ -7,8 +7,8 @@
  * snapshot.
  *
  * Deliberately recorded from `ReelMotion` driven directly rather than from a
- * full spin. GSAP tweens (StopPhase's bounce, the cascade drop-in) are wall
- * -clock driven and would make the baseline flap; the strip physics are what
+ * full spin. The phases' tweens (StopPhase's bounce, the cascade drop-in)
+ * would add their own timing to the baseline; the strip physics are what
  * A4-A8 rewrote and what a future axis change would break.
  *
  * When one of these fails, that is a real behaviour change. Decide whether

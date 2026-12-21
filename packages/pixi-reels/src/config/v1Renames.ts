@@ -50,17 +50,21 @@ export function renamedMessage(context: string, v1: string, v2: string): string 
 /**
  * Throw if `value` carries any v1 key from `map`. `context` names the public
  * API surface so the message points at the caller's own call, not at engine
- * internals.
+ * internals; `column`, when given, is appended to it (` column 3`) only if
+ * the check throws, since a grid is checked column by column on every
+ * result and refill.
  */
 export function assertNoV1Keys(
   value: unknown,
   map: Readonly<Record<string, string>>,
   context: string,
+  column?: number,
 ): void {
   if (!value || typeof value !== 'object') return;
-  for (const [v1, v2] of Object.entries(map)) {
+  for (const v1 in map) {
     if (v1 in (value as Record<string, unknown>)) {
-      throw new Error(renamedMessage(context, v1, v2));
+      const where = column === undefined ? context : `${context} column ${column}`;
+      throw new Error(renamedMessage(where, v1, map[v1]!));
     }
   }
 }

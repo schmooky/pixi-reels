@@ -5,13 +5,13 @@
  * `slamStop()` -- it bypasses StopPhase entirely and places the frame
  * directly. That leaves the path a real game actually takes untested on a
  * reversed reel: StopSequencer feeding from the opposite edge while the
- * GSAP bounce overshoots toward the smaller main coordinate.
+ * bounce overshoots toward the smaller main coordinate.
  *
- * Feasible because GSAP is NOT wired to the FakeTicker here -- it runs on its
- * own wall-clock ticker in Node. So the strip advances on FakeTicker pumps
- * while StopPhase's delay and bounce tweens advance on real time; pumping
- * both together lands the reel for real. The generous per-test timeout is the
- * price, which is why this is one focused file rather than a pattern to copy.
+ * The strip and StopPhase's tweens advance on FakeTicker pumps, while the
+ * clock's waits (the stop stagger) run on real time; pumping the ticker
+ * while real time passes lands the reel for real. The generous per-test
+ * timeout is the price, which is why this is one focused file rather than a
+ * pattern to copy.
  */
 import { describe, it, expect } from 'vitest';
 import { createTestReelSet } from '../../src/testing/index.js';
@@ -26,8 +26,8 @@ const GRID = Array.from({ length: REELS }, (_, r) =>
 );
 
 /**
- * Drive both clocks until `promise` settles: the FakeTicker moves the strip,
- * real time moves the GSAP tweens StopPhase builds.
+ * Drive both until `promise` settles: the FakeTicker moves the strip and
+ * StopPhase's tweens, real time runs the clock's waits.
  */
 async function pumpUntil<T>(h: TestReelSetHandle, promise: Promise<T>, budgetMs = 8000): Promise<T> {
   let settled = false;

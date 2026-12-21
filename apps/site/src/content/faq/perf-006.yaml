@@ -2,6 +2,7 @@ id: perf-006
 group: perf
 topic:
 question: How do I avoid stutter on a long session of continuous spins?
-answer: Drive everything off one `app.ticker` and `driveGsapWithTicker` so
-  tweens do not accumulate; pooling keeps allocations flat.
+answer: Drive everything off one `app.ticker`; the engine's tweens run on the
+  set's clock, which that ticker advances, so they do not accumulate. Pooling
+  keeps allocations flat.
 links: []
