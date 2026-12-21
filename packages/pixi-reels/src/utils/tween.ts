@@ -1,7 +1,7 @@
 import { bakeEase, EASE_TABLE_SIZE, type Ease, type EaseFunction } from './ease.js';
 
 /** Callbacks an animation fires, for {@link Animation.eventCallback}. */
-export type AnimationEvent = 'onStart' | 'onUpdate' | 'onComplete';
+export type AnimationEvent = 'onStart' | 'onUpdate' | 'onComplete' | 'onInterrupt';
 
 /** What every animation takes. Times are in seconds. */
 export interface AnimationVars {
@@ -12,6 +12,13 @@ export interface AnimationVars {
   onStart?: () => void;
   onUpdate?: () => void;
   onComplete?: () => void;
+  /**
+   * Fires when it is killed before it completes (by `kill()`,
+   * `killTweensOf()`, its timeline's kill, or its clock's destroy), as
+   * GSAP's does. Settle what waits on the animation here: a killed
+   * animation's own promise never settles.
+   */
+  onInterrupt?: () => void;
 }
 
 /**
@@ -68,6 +75,7 @@ function isSetting(key: string): boolean {
     case 'onStart':
     case 'onUpdate':
     case 'onComplete':
+    case 'onInterrupt':
       return true;
     default:
       return false;
@@ -112,6 +120,7 @@ export abstract class Animation {
   protected _onStart: (() => void) | null;
   protected _onUpdate: (() => void) | null;
   protected _onComplete: (() => void) | null;
+  protected _onInterrupt: (() => void) | null;
   private _promise: Promise<void> | null = null;
   private _resolve: (() => void) | null = null;
 
@@ -126,6 +135,7 @@ export abstract class Animation {
     this._onStart = vars?.onStart ?? null;
     this._onUpdate = vars?.onUpdate ?? null;
     this._onComplete = vars?.onComplete ?? null;
+    this._onInterrupt = vars?.onInterrupt ?? null;
   }
 
   /** Seconds one play takes. */
@@ -226,24 +236,38 @@ export abstract class Animation {
   eventCallback(type: AnimationEvent, callback: (() => void) | null): this;
   eventCallback(type: AnimationEvent, callback?: (() => void) | null): (() => void) | undefined | this {
     if (callback === undefined) {
-      const current = type === 'onStart' ? this._onStart : type === 'onUpdate' ? this._onUpdate : this._onComplete;
+      const current =
+        type === 'onStart'
+          ? this._onStart
+          : type === 'onUpdate'
+            ? this._onUpdate
+            : type === 'onInterrupt'
+              ? this._onInterrupt
+              : this._onComplete;
       return current ?? undefined;
     }
     if (type === 'onStart') this._onStart = callback;
     else if (type === 'onUpdate') this._onUpdate = callback;
+    else if (type === 'onInterrupt') this._onInterrupt = callback;
     else this._onComplete = callback;
     return this;
   }
 
-  /** Stop it where it is, for good. No callback fires and its promise never settles. */
+  /**
+   * Stop it where it is, for good. Its promise never settles; only
+   * `onInterrupt` fires, and only if it had not completed.
+   */
   kill(): this {
     if (this._killed) return this;
     this._killed = true;
+    const interrupt = this._done ? null : this._onInterrupt;
     this._onStart = null;
     this._onUpdate = null;
     this._onComplete = null;
+    this._onInterrupt = null;
     this._owner?._remove(this);
     this._owner = null;
+    if (interrupt !== null) interrupt();
     return this;
   }
 
@@ -311,6 +335,7 @@ export abstract class Animation {
     this._onStart = null;
     this._onUpdate = null;
     this._onComplete = null;
+    this._onInterrupt = null;
     this._promise = null;
     this._resolve = null;
   }
@@ -513,7 +538,7 @@ function checkEnd(key: string, end: unknown): void {
   }
   throw new TypeError(
     `cannot tween '${key}' to ${JSON.stringify(end)}: tween values are numbers or '+=n' / '-=n'. ` +
-      'The only settings a tween takes are duration, delay, ease, repeat, yoyo, paused, onStart, onUpdate and onComplete.',
+      'The only settings a tween takes are duration, delay, ease, repeat, yoyo, paused, onStart, onUpdate, onComplete and onInterrupt.',
   );
 }
 
@@ -615,7 +640,7 @@ export class Timeline extends Animation implements AnimationOwner {
     for (const key in vars) {
       if (key === 'duration' || key === 'ease' || key === 'repeat' || key === 'yoyo' || !isSetting(key)) {
         throw new TypeError(
-          `timeline() takes delay, paused, onStart, onUpdate and onComplete; got ${Object.keys(vars).join(', ')}.`,
+          `timeline() takes delay, paused, onStart, onUpdate, onComplete and onInterrupt; got ${Object.keys(vars).join(', ')}.`,
         );
       }
     }

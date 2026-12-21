@@ -315,7 +315,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
           fly,
           { x: board.container.x + from.x, y: board.container.y + from.y },
           counterPos,
-          { lean: 'up', curvature: 0.3, arriveScale: 0.35, delay: i * 0.07 },
+          { tweens: board.clock.tweens, lean: 'up', curvature: 0.3, arriveScale: 0.35, delay: i * 0.07 },
         ).then(() => {
           flyers.delete(fly);
           try { fly.destroy(); } catch {}
@@ -378,7 +378,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const fly of flyers) { try { gsap.killTweensOf(fly); gsap.killTweensOf(fly.scale); fly.destroy(); } catch {} }
+      for (const fly of flyers) { try { board.clock.tweens.killTweensOf(fly); gsap.killTweensOf(fly.scale); fly.destroy(); } catch {} }
       flyers.clear();
       gsap.killTweensOf(totalText.scale);
       for (const { plaque, label } of Object.values(panels)) { try { plaque.destroy(); label.destroy(); } catch {} }

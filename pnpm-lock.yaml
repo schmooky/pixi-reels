@@ -221,9 +221,6 @@ importers:
       '@schmooky/zvuk':
         specifier: ^2.0.0
         version: 2.0.1
-      gsap:
-        specifier: ^3.15.1
-        version: 3.15.1
       pixi-marrow:
         specifier: ^0.3.1
         version: 0.3.1(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)

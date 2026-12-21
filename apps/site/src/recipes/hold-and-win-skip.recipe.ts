@@ -1,5 +1,4 @@
 import * as PIXI from 'pixi.js';
-import { gsap } from 'gsap';
 import { AnimatedSpriteSymbol, HoldAndWinBuilder } from 'pixi-reels';
 import { readout, createAssets, tapToSpin } from '@pixi-reels/kit';
 import { bezierFly, coinWaves } from '@pixi-reels/kit/spine';
@@ -84,7 +83,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         app.stage.addChild(clone); flyers.add(clone);
         labelAt.get(`${c.cell.reel},${c.cell.cell}`)?.destroy();
         board.release([c.cell]);
-        bezierFly(clone, from, meter, { lean: 'up', arriveScale: 0.35, duration: 0.5 }).then(() => { try { clone.destroy(); } catch {} flyers.delete(clone); add(); });
+        bezierFly(clone, from, meter, { tweens: board.clock.tweens, lean: 'up', arriveScale: 0.35, duration: 0.5 }).then(() => { try { clone.destroy(); } catch {} flyers.delete(clone); add(); });
       }
       await gate(120);
     }
@@ -117,12 +116,12 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       if (!running || skipping) return;
       skipping = true;
       board.skip();                              // slam every in-flight spin + fire feature:skip
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } // cut flights short
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } // cut flights short
       flyers.clear();
     },
   });
   return {
     board,
-    cleanup: () => { for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { meterText.destroy(); hud.destroy({ children: true }); labels.destroy({ children: false }); } catch {} board.destroy(); },
+    cleanup: () => { for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { meterText.destroy(); hud.destroy({ children: true }); labels.destroy({ children: false }); } catch {} board.destroy(); },
   };
 }

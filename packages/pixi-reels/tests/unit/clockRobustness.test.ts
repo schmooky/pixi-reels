@@ -112,3 +112,37 @@ describe('a zero-length tween', () => {
     expect(box.alpha).toBe(0);
   });
 });
+
+describe('onInterrupt', () => {
+  it('fires when an animation is killed before it completes, however it is killed', () => {
+    const clock = new ReelClock();
+    const seen: string[] = [];
+    const box = { x: 0 };
+    const a = clock.tweens.to(box, { x: 1, duration: 1, onInterrupt: () => seen.push('kill') });
+    clock.tweens.to(box, { x: 1, duration: 1, onInterrupt: () => seen.push('killTweensOf') });
+    const tl = clock.tweens.timeline();
+    tl.to({ y: 0 }, { y: 1, duration: 1, onInterrupt: () => seen.push('timeline') });
+    clock.tweens.to({ z: 0 }, { z: 1, duration: 1, onInterrupt: () => seen.push('destroy') });
+    clock.advance(100);
+    a.kill();
+    a.kill();
+    clock.tweens.killTweensOf(box);
+    tl.kill();
+    clock.destroy();
+    expect(seen).toEqual(['kill', 'killTweensOf', 'timeline', 'destroy']);
+  });
+
+  it('does not fire for an animation that completed, and can be read or replaced', () => {
+    const clock = new ReelClock();
+    let fired = 0;
+    const t = clock.tweens.to({ x: 0 }, { x: 1, duration: 0.1, onInterrupt: () => fired++ });
+    expect(t.eventCallback('onInterrupt')).toBeTypeOf('function');
+    clock.advance(200);
+    t.kill();
+    expect(fired).toBe(0);
+    const u = clock.tweens.to({ x: 0 }, { x: 1, duration: 1 });
+    u.eventCallback('onInterrupt', () => fired++);
+    u.kill();
+    expect(fired).toBe(1);
+  });
+});

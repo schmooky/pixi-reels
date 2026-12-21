@@ -54,7 +54,7 @@ function bezier(x1: number, y1: number, x2: number, y2: number): (x: number) => 
 const WOBBLE: ReadonlyArray<readonly [number, number]> = [[0, 0], [0.173, 1.275], [0.373, 0.931], [0.574, 1.017], [0.773, 0.996], [1, 1]];
 const glide = bezier(0.364, 0, 0.636, 1);
 
-/** The playbook's eases, as functions GSAP takes as `ease`. */
+/** The playbook's eases, as functions a tween takes as `ease`. */
 export const EASE = {
   out: bezier(0.333, 1, 0.667, 1),
   in: bezier(0.333, 0, 0.667, 0),

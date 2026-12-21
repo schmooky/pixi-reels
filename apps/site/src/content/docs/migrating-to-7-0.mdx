@@ -94,7 +94,8 @@ The tweener has `to()`, `fromTo()`, `timeline()`, `delayedCall()` and
 `killTweensOf()`. A timeline has `to()`, `fromTo()`, `call()` and `add()`,
 placed at seconds or at `'<'`, `'>'`, `'<+=n'`, `'>-=n'`, `'+=n'`, `'-=n'`.
 Tweens take `duration` and `delay` in seconds (a delay of `0` or more),
-`ease`, `repeat`, `yoyo`, `paused`, `onStart`, `onUpdate` and `onComplete`,
+`ease`, `repeat`, `yoyo`, `paused`, `onStart`, `onUpdate`, `onComplete` and
+`onInterrupt` (fires when a tween is killed before it completes, as gsap's),
 and numeric property values or `'+=n'` / `'-=n'`. An animation has `kill()`,
 `pause()`, `resume()`, `timeScale()`, `progress()` (forward only),
 `eventCallback()` and `then()`. `delayedCall()` returns an `Animation`, not

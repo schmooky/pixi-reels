@@ -1,6 +1,6 @@
+import type { Tweener } from 'pixi-reels';
 import { fitText } from './fitText.js';
 import type { Container } from 'pixi.js';
-import { gsap } from 'gsap';
 // Type-only on purpose: this kit never constructs a skeleton, it only drives
 // ones the caller hands it. Types are erased, so importing the kit does not
 // pull the spine runtime in behind it.
@@ -77,9 +77,15 @@ export interface Point {
 }
 
 export interface BezierFlyOptions {
+  /**
+   * The clock the flight runs on: `board.clock.tweens` or
+   * `reelSet.clock.tweens`, so pausing or slowing the game holds the coins
+   * in the air too. `tweens.killTweensOf(obj)` on it cuts the flight short.
+   */
+  tweens: Tweener;
   /** Seconds. Default 0.55. */
   duration?: number;
-  /** GSAP ease. Default 'power1.inOut'. */
+  /** Ease name or function. Default 'power1.inOut'. */
   ease?: string;
   /** Seconds before the flight starts. Default 0. */
   delay?: number;
@@ -108,7 +114,7 @@ export function bezierFly(
   obj: Container,
   from: Point,
   to: Point,
-  opts: BezierFlyOptions = {},
+  opts: BezierFlyOptions,
 ): Promise<void> {
   const duration = opts.duration ?? 0.55;
   const curvature = opts.curvature ?? 0.35;
@@ -145,7 +151,7 @@ export function bezierFly(
   const arriveScale = opts.arriveScale ?? 1;
 
   // Tween a marker prop ON the display object (not a private proxy) so that
-  // `gsap.killTweensOf(obj)` actually cancels the flight - that's how callers
+  // `tweens.killTweensOf(obj)` actually cancels the flight - that's how callers
   // stop in-flight coins on cleanup / skip. Tweening a detached proxy (the old
   // shape) made every such kill a silent no-op. `onInterrupt` settles the
   // promise so a killed flight resolves its awaiters instead of hanging.
@@ -160,7 +166,7 @@ export function bezierFly(
         resolve();
       }
     };
-    gsap.to(flyer, {
+    opts.tweens.to(flyer, {
       _pxrBezierT: 1,
       duration,
       delay: opts.delay ?? 0,

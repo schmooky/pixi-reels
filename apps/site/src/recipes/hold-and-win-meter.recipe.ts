@@ -174,7 +174,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         labelAt.get(k)?.destroy();
         labelAt.delete(k);
         board.release([coin.cell]);
-        return bezierFly(clone, from, meterPos, { lean: 'out', around: meterPos, curvature: 0.3, arriveScale: 0.3, duration: 0.55 })
+        return bezierFly(clone, from, meterPos, { tweens: board.clock.tweens, lean: 'out', around: meterPos, curvature: 0.3, arriveScale: 0.3, duration: 0.55 })
           .then(() => {
             flyers.delete(clone);
             try { clone.destroy(); } catch {}
@@ -214,7 +214,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} }
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} }
       flyers.clear();
       gsap.killTweensOf(totalText.scale);
       for (const t of labelAt.values()) { try { t.destroy(); } catch {} }

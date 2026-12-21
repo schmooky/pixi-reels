@@ -8810,7 +8810,8 @@ The tweener has `to()`, `fromTo()`, `timeline()`, `delayedCall()` and
 `killTweensOf()`. A timeline has `to()`, `fromTo()`, `call()` and `add()`,
 placed at seconds or at `'<'`, `'>'`, `'<+=n'`, `'>-=n'`, `'+=n'`, `'-=n'`.
 Tweens take `duration` and `delay` in seconds (a delay of `0` or more),
-`ease`, `repeat`, `yoyo`, `paused`, `onStart`, `onUpdate` and `onComplete`,
+`ease`, `repeat`, `yoyo`, `paused`, `onStart`, `onUpdate`, `onComplete` and
+`onInterrupt` (fires when a tween is killed before it completes, as gsap's),
 and numeric property values or `'+=n'` / `'-=n'`. An animation has `kill()`,
 `pause()`, `resume()`, `timeScale()`, `progress()` (forward only),
 `eventCallback()` and `then()`. `delayedCall()` returns an `Animation`, not
@@ -11256,7 +11257,7 @@ A: The collector is just another server-placed id. When it locks, walk the locke
 
 #### Q: How do I fly a value clone from each coin into the collector over an arc?
 URL: https://pixi-reels.schmooky.dev/faq/coins-011/
-A: Spawn a clone at `board.cellCenter(coin.cell)` and `bezierFly(clone, from, to, { lean: 'up' })` into the collector. Those helpers are demo code in `packages/kit/src/holdAndWinFx.ts`, not exports of the `pixi-reels` package, copy them into your project.
+A: Spawn a clone at `board.cellCenter(coin.cell)` and `bezierFly(clone, from, to, { tweens: board.clock.tweens, lean: 'up' })` into the collector. Those helpers are demo code in `packages/kit/src/holdAndWinFx.ts`, not exports of the `pixi-reels` package, copy them into your project.
 
 #### Q: How do I tick the collector total up as each value lands on it?
 URL: https://pixi-reels.schmooky.dev/faq/coins-012/
@@ -11380,7 +11381,7 @@ A: It is a normal PixiJS display object. Add your character `Container` to the s
 
 #### Q: How do I throw a coin symbol at a character (a pig) above the reels?
 URL: https://pixi-reels.schmooky.dev/faq/chars-002/
-A: Read the source cell center with `board.cellCenter(cell)` and the character's position, then tween a coin clone along a bezier arc with `bezierFly(clone, from, to, { lean: 'up' })`, the flying object is the first argument. Play the character's reaction on arrival. The flight is game-layer choreography; the board only hands out pixel geometry and events. Those helpers are demo code in `packages/kit/src/holdAndWinFx.ts`, not exports of the `pixi-reels` package, copy them into your project.
+A: Read the source cell center with `board.cellCenter(cell)` and the character's position, then tween a coin clone along a bezier arc with `bezierFly(clone, from, to, { tweens: board.clock.tweens, lean: 'up' })`, the flying object is the first argument. Play the character's reaction on arrival. The flight is game-layer choreography; the board only hands out pixel geometry and events. Those helpers are demo code in `packages/kit/src/holdAndWinFx.ts`, not exports of the `pixi-reels` package, copy them into your project.
 
 #### Q: How do I make the character react (chomp, bounce) when a coin hits it?
 URL: https://pixi-reels.schmooky.dev/faq/chars-003/
@@ -16591,7 +16592,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#collector-symbol-pin
 ```ts
 import * as PIXI from 'pixi.js';
-import { gsap } from 'gsap';
 import { MarrowSpine, registerMarrowAssets } from 'pixi-marrow';
 import { HoldAndWinBuilder } from 'pixi-reels';
 import type { HwCell } from 'pixi-reels';
@@ -16690,7 +16690,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       app.stage.addChild(clone); flyers.add(clone);
       labelAt.get(ck(coin.cell))?.destroy(); labelAt.delete(ck(coin.cell));
       board.release([coin.cell]); // the neighbour clears; its value flies in
-      await bezierFly(clone, from, target, { lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.45 });
+      await bezierFly(clone, from, target, { tweens: board.clock.tweens, lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.45 });
       try { clone.destroy(); } catch {} flyers.delete(clone);
       sum += coin.data!.value!;
       sumText.text = String(sum);
@@ -16718,7 +16718,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
   return {
     board,
-    cleanup: () => { for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
+    cleanup: () => { for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
   };
 }
 ```
@@ -22464,7 +22464,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   // If the game cuts the collect short, kill the in-flight arcs/particles so they
   // don't outlive the moment (the same pattern hold-and-win-skip.recipe uses).
   board.events.on('feature:skip', () => {
-    for (const f of flyers) { try { gsap.killTweensOf(f); if (!f.destroyed) f.destroy(); } catch {} }
+    for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); if (!f.destroyed) f.destroy(); } catch {} }
     flyers.clear();
   });
   function emitStream(from: { x: number; y: number }, to: { x: number; y: number }, n: number) {
@@ -22477,7 +22477,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       app.stage.addChild(s);
       flyers.add(s);
       const jx = (Math.random() - 0.5) * 30, jy = (Math.random() - 0.5) * 30;
-      bezierFly(s, { x: from.x + jx, y: from.y + jy }, to, { lean: 'up', curvature: 0.3 + Math.random() * 0.2, duration: 0.45 + Math.random() * 0.2, delay: i * 0.04, arriveScale: 0.2 })
+      bezierFly(s, { x: from.x + jx, y: from.y + jy }, to, { tweens: board.clock.tweens, lean: 'up', curvature: 0.3 + Math.random() * 0.2, duration: 0.45 + Math.random() * 0.2, delay: i * 0.04, arriveScale: 0.2 })
         .then(() => { if (s.destroyed) { flyers.delete(s); return; } gsap.to(s, { alpha: 0, duration: 0.15, onComplete: () => { try { s.destroy(); } catch {} flyers.delete(s); } }); });
     }
   }
@@ -22499,7 +22499,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         labelAt.delete(`${c.cell.reel},${c.cell.cell}`);
         board.release([c.cell]);
         emitStream(from, target, 8);
-        return bezierFly(clone, from, target, { lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.55 }).then(() => {
+        return bezierFly(clone, from, target, { tweens: board.clock.tweens, lean: 'up', curvature: 0.35, arriveScale: 0.3, duration: 0.55 }).then(() => {
           try { clone.destroy(); } catch {} flyers.delete(clone);
           total += c.data!.value!;
           sumText!.text = fmt(total);
@@ -22531,7 +22531,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
   return {
     board,
-    cleanup: () => { for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); if (sumText) { try { gsap.killTweensOf(sumText.scale); gsap.killTweensOf(sumText); sumText.destroy(); } catch {} sumText = null; } try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
+    cleanup: () => { for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); if (sumText) { try { gsap.killTweensOf(sumText.scale); gsap.killTweensOf(sumText); sumText.destroy(); } catch {} sumText = null; } try { hud.destroy({ children: true }); labels.destroy(); } catch {} board.destroy(); },
   };
 }
 ```
@@ -22732,6 +22732,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         app.stage.addChild(clone);
         flyers.add(clone);
         return bezierFly(clone, from, target, {
+          tweens: board.clock.tweens,
           lean: 'up',
           curvature: 0.4,
           arriveScale: 0.45,
@@ -22818,7 +22819,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} }
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} }
       flyers.clear();
       for (const t of labelAt.values()) { try { gsap.killTweensOf(t.scale); t.destroy(); } catch {} }
       labelAt.clear();
@@ -23441,7 +23442,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         labelAt.get(k)?.destroy();
         labelAt.delete(k);
         board.release([coin.cell]);
-        return bezierFly(clone, from, meterPos, { lean: 'out', around: meterPos, curvature: 0.3, arriveScale: 0.3, duration: 0.55 })
+        return bezierFly(clone, from, meterPos, { tweens: board.clock.tweens, lean: 'out', around: meterPos, curvature: 0.3, arriveScale: 0.3, duration: 0.55 })
           .then(() => {
             flyers.delete(clone);
             try { clone.destroy(); } catch {}
@@ -23481,7 +23482,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} }
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} }
       flyers.clear();
       gsap.killTweensOf(totalText.scale);
       for (const t of labelAt.values()) { try { t.destroy(); } catch {} }
@@ -24194,7 +24195,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         token.position.set(from.x, from.y);
         app.stage.addChild(token);
         flyers.add(token);
-        return bezierFly(token, from, abs(coin.cell), { lean: 'up', curvature: 0.35, arriveScale: 0.6, duration: 0.5 })
+        return bezierFly(token, from, abs(coin.cell), { tweens: board.clock.tweens, lean: 'up', curvature: 0.35, arriveScale: 0.6, duration: 0.5 })
           .then(() => {
             flyers.delete(token);
             try { token.destroy(); } catch {}
@@ -24263,7 +24264,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} }
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} }
       flyers.clear();
       for (const t of labelAt.values()) { try { gsap.killTweensOf(t.scale); t.destroy(); } catch {} }
       labelAt.clear();
@@ -24836,7 +24837,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
     clone.position.set(mid.x, mid.y);
     app.stage.addChild(clone);
     flyers.add(clone);
-    await bezierFly(clone, mid, plaquePos, { lean: 'up', curvature: 0.3, arriveScale: 0.4, duration: 0.55 });
+    await bezierFly(clone, mid, plaquePos, { tweens: board.clock.tweens, lean: 'up', curvature: 0.3, arriveScale: 0.4, duration: 0.55 });
     flyers.delete(clone);
     try { clone.destroy(); } catch {}
     award += sum;
@@ -24895,7 +24896,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} }
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} }
       flyers.clear();
       for (const t of labelAt.values()) { try { gsap.killTweensOf(t.scale); t.destroy(); } catch {} }
       labelAt.clear();
@@ -24913,7 +24914,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 URL: https://pixi-reels.schmooky.dev/mechanics/hold-and-win/#hold-and-win-skip
 ```ts
 import * as PIXI from 'pixi.js';
-import { gsap } from 'gsap';
 import { AnimatedSpriteSymbol, HoldAndWinBuilder } from 'pixi-reels';
 import { readout, createAssets, tapToSpin } from '@pixi-reels/kit';
 import { bezierFly, coinWaves } from '@pixi-reels/kit/spine';
@@ -24998,7 +24998,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
         app.stage.addChild(clone); flyers.add(clone);
         labelAt.get(`${c.cell.reel},${c.cell.cell}`)?.destroy();
         board.release([c.cell]);
-        bezierFly(clone, from, meter, { lean: 'up', arriveScale: 0.35, duration: 0.5 }).then(() => { try { clone.destroy(); } catch {} flyers.delete(clone); add(); });
+        bezierFly(clone, from, meter, { tweens: board.clock.tweens, lean: 'up', arriveScale: 0.35, duration: 0.5 }).then(() => { try { clone.destroy(); } catch {} flyers.delete(clone); add(); });
       }
       await gate(120);
     }
@@ -25031,13 +25031,13 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       if (!running || skipping) return;
       skipping = true;
       board.skip();                              // slam every in-flight spin + fire feature:skip
-      for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } // cut flights short
+      for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } // cut flights short
       flyers.clear();
     },
   });
   return {
     board,
-    cleanup: () => { for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { meterText.destroy(); hud.destroy({ children: true }); labels.destroy({ children: false }); } catch {} board.destroy(); },
+    cleanup: () => { for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); for (const t of labelAt.values()) { try { t.destroy(); } catch {} } labelAt.clear(); try { meterText.destroy(); hud.destroy({ children: true }); labels.destroy({ children: false }); } catch {} board.destroy(); },
   };
 }
 ```
@@ -25362,7 +25362,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
           fly,
           { x: board.container.x + from.x, y: board.container.y + from.y },
           counterPos,
-          { lean: 'up', curvature: 0.3, arriveScale: 0.35, delay: i * 0.07 },
+          { tweens: board.clock.tweens, lean: 'up', curvature: 0.3, arriveScale: 0.35, delay: i * 0.07 },
         ).then(() => {
           flyers.delete(fly);
           try { fly.destroy(); } catch {}
@@ -25425,7 +25425,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   return {
     board,
     cleanup: () => {
-      for (const fly of flyers) { try { gsap.killTweensOf(fly); gsap.killTweensOf(fly.scale); fly.destroy(); } catch {} }
+      for (const fly of flyers) { try { board.clock.tweens.killTweensOf(fly); gsap.killTweensOf(fly.scale); fly.destroy(); } catch {} }
       flyers.clear();
       gsap.killTweensOf(totalText.scale);
       for (const { plaque, label } of Object.values(panels)) { try { plaque.destroy(); label.destroy(); } catch {} }
@@ -25714,7 +25714,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       clone.position.set(from.x, from.y);
       app.stage.addChild(clone); flyers.add(clone);
       board.release([TARGET.cell]);
-      await bezierFly(clone, from, meter, { lean: 'up', arriveScale: 0.4, duration: 0.6 });
+      await bezierFly(clone, from, meter, { tweens: board.clock.tweens, lean: 'up', arriveScale: 0.4, duration: 0.6 });
       try { clone.destroy(); } catch {} flyers.delete(clone);
       total += TARGET.data.value;
       meterText.text = String(total);
@@ -25725,7 +25725,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
   });
   return {
     board,
-    cleanup: () => { try { gsap.killTweensOf(meterText.scale); } catch {} for (const f of flyers) { try { gsap.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); hud.destroy(); board.destroy(); },
+    cleanup: () => { try { gsap.killTweensOf(meterText.scale); } catch {} for (const f of flyers) { try { board.clock.tweens.killTweensOf(f); f.destroy(); } catch {} } flyers.clear(); hud.destroy(); board.destroy(); },
   };
 }
 ```
@@ -37263,7 +37263,6 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
 ### spine-pool-shared
 URL: https://pixi-reels.schmooky.dev/mechanics/symbols/#spine-pool-shared
 ```ts
-import { gsap } from 'gsap';
 import type { MarrowSpine } from 'pixi-marrow';
 import { RectMaskStrategy, ReelSetBuilder, SpeedPresets, inset } from 'pixi-reels';
 import { SpinePool, SpineReelSymbol } from 'pixi-reels/spine';
@@ -37344,7 +37343,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
           copy,
           { x: from.x + from.width / 2, y: from.y + from.height / 2 },
           { x: W / 2, y: H + 24 },
-          { duration: 0.7, arriveScale: 0.2 },
+          { tweens: reelSet.clock.tweens, duration: 0.7, arriveScale: 0.2 },
         ).then(() => {
           flying.delete(copy);
           pool.give(spineMap.wild, copy);
@@ -37376,7 +37375,7 @@ export default async function recipe({ app }: RecipeContext): Promise<RecipeResu
       // A flight that is cut short still gives its copy back, to a pool that
       // is gone by then and destroys it.
       pool.destroy();
-      for (const copy of flying) gsap.killTweensOf(copy);
+      for (const copy of flying) reelSet.clock.tweens.killTweensOf(copy);
     },
   };
 }

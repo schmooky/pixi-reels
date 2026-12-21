@@ -294,8 +294,8 @@ export class ReelClock implements Disposable, AnimationOwner {
   }
 
   /**
-   * Resolves every pending wait, kills every tween still on the clock (no
-   * callback fires) and stops listening to the ticker.
+   * Resolves every pending wait, kills every tween still on the clock (only
+   * `onInterrupt` fires) and stops listening to the ticker.
    */
   destroy(): void {
     if (this._destroyed) return;
@@ -305,7 +305,13 @@ export class ReelClock implements Disposable, AnimationOwner {
     this._parentOff = null;
     for (const wait of this._waits.slice()) this._finish(wait);
     for (const anim of this._anims.slice()) {
-      if (anim._owner === this) anim.kill();
+      if (anim._owner === this) {
+        try {
+          anim.kill();
+        } catch (error) {
+          noticeError('tween-callback-threw', 'an onInterrupt callback threw while the clock was destroyed:', error);
+        }
+      }
       if (anim._listedOn === this) anim._listedOn = null;
     }
     this._anims.length = 0;
