@@ -84,6 +84,10 @@ export interface AnimationOwner {
  * forward: an animation plays, can be paused, sped up, jumped to its end with
  * `progress(1)`, or killed. It is a thenable that settles when it completes;
  * a killed one never settles.
+ *
+ * Not for subclassing: the methods the clock calls are internal and left
+ * out of the published types, so a subclass would compile and then fail at
+ * run time. Make one through a {@link Tweener}.
  */
 export abstract class Animation {
   /** @internal */ _owner: AnimationOwner | null = null;
@@ -285,8 +289,12 @@ export abstract class Animation {
     this._done = true;
     const onComplete = this._onComplete;
     if (this._owner !== null) this._owner._remove(this);
-    if (onComplete !== null) onComplete();
-    this._settle();
+    // Settle even when onComplete throws: whatever awaits it still moves on.
+    try {
+      if (onComplete !== null) onComplete();
+    } finally {
+      this._settle();
+    }
   }
 
   /** Back to a fresh, unstarted state, for an animation reused run after run. Only off every owner. */
@@ -398,6 +406,11 @@ export class Tween extends Animation {
 
   override totalDuration(): number {
     return this._total;
+  }
+
+  /** @internal No length, no delay, not paused: done the moment it is made. */
+  _instant(): boolean {
+    return this._total === 0 && this._delay === 0 && !this._paused;
   }
 
   /** The objects this tween moves. */
@@ -540,10 +553,13 @@ class Call extends Animation {
     this._done = true;
     if (this._owner !== null) this._owner._remove(this);
     // As GSAP's: the callback is the call's completion, run before any onComplete.
-    if (args === null) (fn as () => void)();
-    else (fn as (...a: unknown[]) => void)(...args);
-    if (onComplete !== null) onComplete();
-    this._settle();
+    try {
+      if (args === null) (fn as () => void)();
+      else (fn as (...a: unknown[]) => void)(...args);
+      if (onComplete !== null) onComplete();
+    } finally {
+      this._settle();
+    }
   }
 
   override kill(): this {

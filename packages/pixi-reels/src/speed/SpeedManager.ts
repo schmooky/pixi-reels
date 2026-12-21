@@ -1,6 +1,7 @@
 import type { PhaseProfiles, SpeedProfile } from '../config/types.js';
 import type { AnyPhaseSection } from '../config/phaseProfile.js';
 import { mergeSection, tuneProfile } from '../config/phaseProfile.js';
+import { checkEases } from '../utils/ease.js';
 
 /**
  * The tempo of your reels, as named presets.
@@ -30,6 +31,7 @@ export class SpeedManager {
 
   constructor(profiles: Map<string, SpeedProfile>, initialSpeed: string) {
     for (const [name, profile] of profiles) {
+      checkEases(profile, `speed profile '${name}'`);
       this._profiles.set(name, profile);
     }
     const initial = this._profiles.get(initialSpeed);
@@ -66,6 +68,7 @@ export class SpeedManager {
    * reelSet.speed.tune('stop', { steps: { bounce: { ease: 'back.out(2)' } } });
    */
   tune<K extends keyof PhaseProfiles & string>(phase: K, section: PhaseProfiles[K]): void {
+    checkEases(section, `speed.tune('${phase}')`);
     this._tunes.set(phase, mergeSection(this._tunes.get(phase), section));
     this._tuned = null;
   }
@@ -104,6 +107,7 @@ export class SpeedManager {
    * `reelSet.setSpeed()`.
    */
   addProfile(name: string, profile: SpeedProfile): void {
+    checkEases(profile, `speed profile '${name}'`);
     this._profiles.set(name, profile);
     if (name === this._activeName) {
       this._active = profile;

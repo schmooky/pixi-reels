@@ -274,3 +274,19 @@ describe('BoardGrid.dim({ only })', () => {
     destroy();
   });
 });
+
+describe('BoardGrid.dim fade and the board clock', () => {
+  it('holds while the board clock is paused and slows with its timeScale', () => {
+    const { grid, ticker, destroy } = make();
+    grid.dim({ fade: 200 });
+    grid.clock.pause();
+    ticker.tick(500);
+    expect(host(grid).alpha).toBe(0);
+    grid.clock.resume();
+    grid.clock.timeScale = 0.5;
+    ticker.tick(200);
+    // 200 ms of ticker at half speed is 100 ms of a 200 ms fade.
+    expect(host(grid).alpha).toBeCloseTo(0.5, 1);
+    destroy();
+  });
+});

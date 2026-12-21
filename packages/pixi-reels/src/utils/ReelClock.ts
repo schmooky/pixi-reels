@@ -1,6 +1,7 @@
 import type { Ticker } from 'pixi.js';
 import type { Disposable } from './Disposable.js';
 import { TickerRef } from './TickerRef.js';
+import { noticeError } from './notify.js';
 import {
   delayedCall,
   newCall,
@@ -95,8 +96,9 @@ export class ReelClock implements Disposable, AnimationOwner {
    */
   constructor(driver?: Ticker | ReelClock) {
     this.tweens = {
-      to: (target: object, vars: TweenVars) => this._own(new Tween(target, vars)),
-      fromTo: (target: object, from: Record<string, unknown>, to: TweenVars) => this._own(new Tween(target, to, from)),
+      to: (target: object, vars: TweenVars) => this._ownTween(new Tween(target, vars)),
+      fromTo: (target: object, from: Record<string, unknown>, to: TweenVars) =>
+        this._ownTween(new Tween(target, to, from)),
       timeline: (vars?: TimelineVars) => this._own(new Timeline(vars)),
       delayedCall: <A extends unknown[]>(seconds: number, callback: (...args: A) => void, params?: A) =>
         this._own(delayedCall(seconds, callback, params)),
@@ -219,7 +221,16 @@ export class ReelClock implements Disposable, AnimationOwner {
       const anims = this._anims;
       for (let i = 0, n = anims.length; i < n && !this._destroyed; i++) {
         const anim = anims[i]!;
-        if (anim._owner === this && anim._bornFrame !== frameId) anim._advance(seconds);
+        if (anim._owner !== this || anim._bornFrame === frameId) continue;
+        // A throw from a callback must not leave this frame: out of a Pixi
+        // ticker listener it stops the ticker for good. Report it, stop that
+        // animation (so it does not throw every frame), and run the rest.
+        try {
+          anim._advance(seconds);
+        } catch (error) {
+          anim.kill();
+          noticeError('tween-callback-threw', 'a tween callback threw; the tween was stopped and the clock carried on:', error);
+        }
       }
       const waits = this._waits;
       for (let i = 0, n = waits.length; i < n && !this._destroyed; i++) {
@@ -231,7 +242,12 @@ export class ReelClock implements Disposable, AnimationOwner {
       const frames = this._frameListeners;
       for (let i = 0, n = frames.length; i < n && !this._destroyed; i++) {
         const frame = frames[i]!;
-        if (frame.live) frame.fn(clockMs);
+        if (!frame.live) continue;
+        try {
+          frame.fn(clockMs);
+        } catch (error) {
+          noticeError('clock-frame-threw', 'a per-frame update on the clock threw; the clock carried on:', error);
+        }
       }
     } finally {
       this._iterating = false;
@@ -327,6 +343,17 @@ export class ReelClock implements Disposable, AnimationOwner {
   /** @internal Run an animation the engine built itself (a cascade track) on this clock. */
   _run<T extends Animation>(animation: T): T {
     return this._own(animation);
+  }
+
+  /**
+   * A tween with no length and no delay is applied, and its callbacks fired,
+   * as it is made, as GSAP does: `duration: 0` works as a set, with no frame
+   * of the old value in between.
+   */
+  private _ownTween(tween: Tween): Tween {
+    this._own(tween);
+    if (tween._instant()) tween._render(0);
+    return tween;
   }
 
   private _own<T extends Animation>(animation: T): T {

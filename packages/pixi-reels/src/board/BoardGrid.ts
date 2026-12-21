@@ -14,8 +14,6 @@ import { SpeedPresets } from '../config/SpeedPresets.js';
 import type { SkipOptions, SpeedProfile, SymbolData, SymbolZIndexResolver } from '../config/types.js';
 import type { Disposable } from '../utils/Disposable.js';
 import { ReelClock } from '../utils/ReelClock.js';
-import { TickerRef } from '../utils/TickerRef.js';
-import type { TickerCallback } from '../utils/TickerRef.js';
 
 /** A cell coordinate in the grid. */
 export interface BoardCell {
@@ -269,7 +267,7 @@ export class BoardGrid implements Disposable {
    * for {@link dim}, `symbol` moves the tint strength for {@link dimSymbols}.
    * Separate slots so the two can run at once without cancelling each other.
    */
-  private readonly _fades = new Map<'cell' | 'symbol', TickerCallback>();
+  private readonly _fades = new Map<'cell' | 'symbol', () => void>();
   /** Cells {@link dimSymbols} currently tints, and the instance tinted in each. */
   private _dimmedSymbols: Map<string, ReelSymbol> | null = null;
   /** Strength the symbol dim is currently at, 0..1. Read by the fade. */
@@ -282,8 +280,6 @@ export class BoardGrid implements Disposable {
    * `timeScale` pauses or slows every cell at once.
    */
   readonly clock: ReelClock;
-  /** Owns the dim fade's ticker subscription, so `destroy()` cannot leak it. */
-  private readonly _ticker: TickerRef;
   private readonly _cellZIndex: BoardCellZIndexResolver | null;
   private _destroyed = false;
 
@@ -386,7 +382,6 @@ export class BoardGrid implements Disposable {
     for (const reelSet of this._reels.values()) {
       this._lifted.attach(reelSet.viewport.unmaskedContainer);
     }
-    this._ticker = new TickerRef(opts.ticker);
     this._dimHost = new Container();
     this._dimHost.alpha = 0;
     this.container.addChild(this._dimHost);
@@ -604,22 +599,22 @@ export class BoardGrid implements Disposable {
       return;
     }
     let elapsed = 0;
-    const step: TickerCallback = (ticker) => {
-      elapsed += ticker.deltaMS;
+    // On the board's clock, so pausing or slowing the board holds the dim too.
+    const stop = this.clock._onFrame((deltaMs) => {
+      elapsed += deltaMs;
       const t = Math.min(1, elapsed / duration);
       apply(from + (target - from) * t);
       if (t < 1) return;
       this._cancelFade(slot);
       onDone?.();
-    };
-    this._fades.set(slot, step);
-    this._ticker.add(step);
+    });
+    this._fades.set(slot, stop);
   }
 
   private _cancelFade(slot: 'cell' | 'symbol'): void {
-    const step = this._fades.get(slot);
-    if (!step) return;
-    this._ticker.remove(step);
+    const stop = this._fades.get(slot);
+    if (!stop) return;
+    stop();
     this._fades.delete(slot);
   }
 
@@ -942,7 +937,8 @@ export class BoardGrid implements Disposable {
     this.releaseAllLifts();
     this.clearDim();
     this.clearSymbolDim();
-    this._ticker.destroy();
+    this._cancelFade('cell');
+    this._cancelFade('symbol');
     this._destroyed = true;
     for (const reelSet of this._reels.values()) reelSet.destroy();
     this.clock.destroy();

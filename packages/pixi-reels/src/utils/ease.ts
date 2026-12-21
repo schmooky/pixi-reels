@@ -187,3 +187,37 @@ export function bakeEase(ease: Ease | undefined): BakedEase {
   }
   return entry;
 }
+
+/**
+ * @internal Check every ease a config names, where the config is accepted:
+ * any `ease` or `...Ease` string field, at any depth. A bad name thrown here
+ * points at the config; read later, in the middle of a spin, it would throw
+ * inside a phase and land the reels before their result.
+ */
+export function checkEases(config: unknown, where: string): void {
+  walkEases(config, where, new Set());
+}
+
+function walkEases(value: unknown, path: string, seen: Set<object>): void {
+  if (value === null || typeof value !== 'object' || seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) walkEases(value[i], `${path}[${i}]`, seen);
+    return;
+  }
+  // Only plain config objects: a class instance (a symbol, a display object) is not config.
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) return;
+  for (const key of Object.keys(value)) {
+    const field = (value as Record<string, unknown>)[key];
+    if ((key === 'ease' || key.endsWith('Ease')) && typeof field === 'string') {
+      try {
+        resolveEase(field);
+      } catch (err) {
+        throw new Error(`${path}.${key}: ${(err as Error).message}`);
+      }
+    } else {
+      walkEases(field, `${path}.${key}`, seen);
+    }
+  }
+}

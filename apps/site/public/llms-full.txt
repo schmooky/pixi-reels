@@ -1847,7 +1847,7 @@ an anticipating wave.
 
 Every cell's reel set runs inside the board's clock, so a 5x3 board takes one
 ticker subscription, not fifteen. Pause it or slow it and every cell pauses or
-slows at once, tweens and waits included:
+slows at once, tweens, waits and the board's dim fade included:
 
 ```ts
 menu.on('open', () => board.clock.pause());
@@ -8831,6 +8831,21 @@ being ignored, so pause or time-scale the timeline. A zero-length tween with
 `repeat: -1` throws instead of writing NaN. For any of those, use gsap in
 your own code.
 
+##### What gsap let through that now throws or changes
+
+gsap is lenient: it quietly falls back to a default or does nothing. The
+tweener fails loudly instead, at the line that made the mistake.
+
+| You wrote | Under gsap (6.x) | In 7.0 |
+|---|---|---|
+| An ease name it cannot read: a typo (`'power2.inout'`, `'POWER2.OUT'`), an EasePack ease (`slow`, `rough`, `expoScale`), `'Back.easeOut.config(1.7)'` | Ran as the default ease | Throws. In a speed profile, `tumble()` or a feature's options it throws when the config is accepted (`build()`, `addProfile()`, `speed.tune()`, the call), not in the middle of a spin |
+| A numeric string, `x: '100'` | Tweened to 100 | Throws when the tween is made. Use a number |
+| A property the target does not have yet | Tweened it from 0 | Throws when the tween is made. Set it first, or use `fromTo()` |
+| `killTweensOf(target, 'alpha')` | Killed only the `alpha` tweens | The property list is ignored: every tween of `target` dies |
+| `await tween`, `tween.then((t) => ...)` | Passed the tween | Passes nothing |
+| `to(target, { duration: 0, ... })` | Applied at once, callbacks too | Same: applied, and its callbacks fired, as it is made. There is no `set()`; this is it |
+| A callback (`onUpdate`, `onComplete`, a delayed call) that throws | Cost one frame; gsap asked for its next frame first | Reported as `tween-callback-threw`; that tween stops, the rest of the frame runs, the ticker keeps going |
+
 The `Tween`, `Timeline` and `Animation` types replace `gsap.core.Tween`,
 `gsap.core.Timeline` and `gsap.core.Animation` in the engine's signatures
 (a step's `StepResult`, `BounceOptions.animation`, `ReelBounce.animation`).
@@ -8840,18 +8855,32 @@ A symbol built by hand, outside a reel set, throws on `this.tweens` until it
 is bound: call `symbol.bindClock(clock)` first. Symbols a set builds are
 bound for you.
 
+`Animation`, `Tween` and `Timeline` are not for subclassing: the methods
+the clock calls are internal and left out of the published types, so a
+subclass compiles and then fails at run time. Wrap one instead.
+
 #### Waits run on the ticker
 
 `clock.wait()` and every wait the engine makes (stop stagger, tumble and
-gravity holds, win presentation pauses, nudge `startDelay`, the spin
-`timeoutMs` watchdog) count down in clock time, advanced by the set's ticker,
-instead of on `setTimeout`. Two things follow:
+gravity holds, win presentation pauses, nudge `startDelay`, a symbol's
+destroy delay, Spine symbols included, the spin `timeoutMs` watchdog) count
+down in clock time, advanced by the set's ticker, instead of on
+`setTimeout`. Sound cues are the exception: they still run on timers. What
+follows:
 
 - A hidden tab stops the ticker, so it now stops waits too, along with the
   strips and tweens. A `visibilitychange` handler that pauses the set is no
   longer needed for that. The watchdog also stops while the tab is hidden.
 - A wait resolves on the first frame at or past its time, so it can run up
-  to one frame long. At 60 fps that is under 17 ms.
+  to one frame long. At 60 fps that is under 17 ms. The overrun is not
+  carried: a loop of back-to-back waits (a win cycle) drifts by up to a
+  frame per wait. For a beat that must hold its tempo, count from a fixed
+  start rather than chaining waits.
+- Clock time is the ticker's `deltaMS`. Pixi caps each frame's share at
+  `1000 / ticker.minFPS` ms (100 ms by default) and multiplies it by
+  `ticker.speed`. Below that frame rate every engine tween and wait, the
+  watchdog included, runs slower than wall time; lower `minFPS` if that
+  matters. `app.ticker.speed` now speeds up or slows down engine tweens too.
 
 The set subscribes to its ticker once: the clock moves its tweens and waits,
 then the reels, each frame. A Hold & Win board's cells run inside the board's

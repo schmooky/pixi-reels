@@ -1,4 +1,5 @@
 import type { Renderer, Ticker } from 'pixi.js';
+import { checkEases } from '../utils/ease.js';
 import { ReelClock } from '../utils/ReelClock.js';
 import type {
   SpeedProfile,
@@ -983,6 +984,7 @@ export class ReelSetBuilder<Id extends string = string> {
    * });
    */
   tumble(config?: TumbleConfig): this {
+    checkEases(config, 'tumble()');
     const tumbleKeys = V1_OPTION_KEYS['tumble() fall/dropIn'];
     assertNoV1Keys(config?.fall, tumbleKeys, 'tumble({ fall })');
     assertNoV1Keys(config?.dropIn, tumbleKeys, 'tumble({ dropIn })');

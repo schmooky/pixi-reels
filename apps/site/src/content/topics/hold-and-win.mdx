@@ -321,7 +321,7 @@ an anticipating wave.
 
 Every cell's reel set runs inside the board's clock, so a 5x3 board takes one
 ticker subscription, not fifteen. Pause it or slow it and every cell pauses or
-slows at once, tweens and waits included:
+slows at once, tweens, waits and the board's dim fade included:
 
 ```ts
 menu.on('open', () => board.clock.pause());

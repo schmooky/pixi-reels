@@ -1,4 +1,5 @@
 import { Container } from 'pixi.js';
+import { checkEases } from '../utils/ease.js';
 import type { Disposable } from '../utils/Disposable.js';
 import type {
   ReelSetInternalConfig,
@@ -964,6 +965,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * await reelSet.swapSymbols([{ reel: 1, cell: 1, id: 'GOLD_K' }], { skipOut: true });
    */
   async swapSymbols(swaps: ReadonlyArray<SymbolSwap>, opts?: SwapSymbolsOptions): Promise<void> {
+    checkEases(opts, 'swapSymbols() options');
     return this._method('swapSymbols', 'swap')(this, swaps, opts);
   }
 
@@ -1044,6 +1046,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * Needs the `cascade` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   async runCascade(opts: RunCascadeOptions): Promise<RunCascadeResult> {
+    checkEases(opts, 'runCascade() options');
     return this._method('runCascade', 'cascade')(this, opts);
   }
 
@@ -1468,6 +1471,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    *   .catch((e) => { if (e.name !== 'AbortError') throw e; });
    */
   async nudge(reel: number, options: NudgeOptions): Promise<{ symbols: string[] }> {
+    checkEases(options, 'nudge() options');
     return this._method('nudge', 'nudge')(this, reel, options);
   }
 
@@ -2009,6 +2013,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * Needs the `grow` feature, which `ReelSetBuilder` from `pixi-reels` installs.
    */
   async expand(options: ExpandOptions): Promise<ExpandResult> {
+    checkEases(options, 'expand() options');
     return this._method('expand', 'grow')(this, options);
   }
 
@@ -2601,6 +2606,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
    * for (let r = 0; r < 3; r++) reelSet.pin(2, r, 'wild', { turns: 'eval' })
    */
   pin(reel: number, cell: number, symbolId: Id, options?: CellPinOptions): CellPin {
+    checkEases(options, 'pin() options');
     return this._method('pin', 'pins')(this, reel, cell, symbolId, options);
   }
 
@@ -2666,6 +2672,7 @@ export class ReelSet<Id extends string = string> extends Container implements Di
     to: CellCoord,
     opts?: MovePinOptions,
   ): Promise<void> {
+    checkEases(opts, 'movePin() options');
     return this._method('movePin', 'pins')(this, from, to, opts);
   }
 

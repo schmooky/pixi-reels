@@ -483,20 +483,15 @@ export class SpineReelSymbol extends ReelSymbol {
 
     const delay = opts?.delay ?? 0;
     if (delay > 0) {
-      // Honor abort during the pre-delay window. skip the disintegrate
-      // entirely if the player slammed before it could start.
-      const aborted = await new Promise<boolean>((resolve) => {
-        const t = setTimeout(() => {
-          if (signal) signal.removeEventListener('abort', onAbort);
-          resolve(false);
-        }, delay * 1000);
-        const onAbort = (): void => {
-          clearTimeout(t);
-          resolve(true);
-        };
-        if (signal) signal.addEventListener('abort', onAbort, { once: true });
-      });
-      if (aborted) {
+      // The delay runs on the reel set's clock, as the base class's does, so
+      // pause, timeScale and a hidden tab hold Spine and sprite symbols
+      // together. Abort ends it early: skip the disintegrate entirely if the
+      // player slammed before it could start.
+      const clock = this._boundClock;
+      // Unbound: throw the same error `this.tweens` does.
+      if (!clock) this.tweens.to(this.view, {});
+      await clock!.wait(delay * 1000, signal);
+      if (signal?.aborted) {
         this.view.alpha = 0;
         return;
       }

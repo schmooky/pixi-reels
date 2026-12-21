@@ -1,6 +1,13 @@
 import { Assets, BitmapText, Container, FillGradient, Graphics, Sprite, type Spritesheet, type Texture } from 'pixi.js';
-import { gsap } from 'gsap';
-import { ReelSymbol, RoundedRectMaskStrategy, SpeedPresets, type MaskStrategy, type SpeedProfile } from 'pixi-reels';
+import {
+  ReelSymbol,
+  RoundedRectMaskStrategy,
+  SpeedPresets,
+  type MaskStrategy,
+  type SpeedProfile,
+  type Timeline,
+  type Tween,
+} from 'pixi-reels';
 
 /**
  * The Playson "Four Charged Clovers" art set behind the rectangular Hold & Win
@@ -163,8 +170,8 @@ export class CloverSymbol extends ReelSymbol {
   private _cellH = 0;
   private _blurred = false;
   private _dimmed = false;
-  private _tween: gsap.core.Timeline | gsap.core.Tween | null = null;
-  private _idle: gsap.core.Timeline | null = null;
+  private _tween: Timeline | Tween | null = null;
+  private _idle: Timeline | null = null;
 
   constructor(options: CloverSymbolOptions) {
     super();
@@ -227,10 +234,12 @@ export class CloverSymbol extends ReelSymbol {
   playIdle(): void {
     if (this._idle || this._dimmed || this._cellW <= 0 || this._isTile()) return;
     const s = this.artScale;
-    this._idle = gsap
-      .timeline({ repeat: -1, yoyo: true, defaults: { ease: 'sine.inOut', duration: 1.1 } })
-      .to(this._sprite.scale, { x: s * 1.035, y: s * 1.035 }, 0)
-      .to(this._sprite, { rotation: 0.035 }, 0);
+    // Each part loops on its own, back and forth, on the reel set's clock.
+    const loop = { ease: 'sine.inOut', duration: 1.1, repeat: -1, yoyo: true } as const;
+    this._idle = this.tweens
+      .timeline()
+      .to(this._sprite.scale, { x: s * 1.035, y: s * 1.035, ...loop }, 0)
+      .to(this._sprite, { rotation: 0.035, ...loop }, 0);
   }
 
   /** Stop the idle loop and settle the art. */
@@ -311,7 +320,7 @@ export class CloverSymbol extends ReelSymbol {
     this.stopIdle();
     const s = this.artScale;
     await new Promise<void>((resolve) => {
-      this._tween = gsap
+      this._tween = this.tweens
         .timeline({ onComplete: resolve })
         .to(this._sprite.scale, { x: s * 1.03, y: s * 0.95, duration: 0.09, ease: 'power2.out' })
         .to(this._sprite.scale, { x: s * 0.99, y: s * 1.02, duration: 0.09, ease: 'power1.inOut' })
@@ -328,7 +337,7 @@ export class CloverSymbol extends ReelSymbol {
     this.stopIdle();
     const s = this.artScale;
     await new Promise<void>((resolve) => {
-      this._tween = gsap.to(this._sprite.scale, {
+      this._tween = this.tweens.to(this._sprite.scale, {
         x: s * 1.14,
         y: s * 1.14,
         duration: 0.13,
