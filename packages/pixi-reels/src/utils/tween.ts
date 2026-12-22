@@ -727,7 +727,9 @@ export class Timeline extends Animation implements AnimationOwner {
       this._start();
       if (this._killed) return;
     }
-    const local = t < this.duration() ? t : this._end;
+    // A microsecond past the end: a child takes its slot and delay off this again,
+    // and (0.7 + 0.1) - 0.7 is less than 0.1, so the exact end can leave it unfinished.
+    const local = t < this.duration() ? t : this._end + 1e-6;
     const children = this._children;
     this._iterating++;
     try {

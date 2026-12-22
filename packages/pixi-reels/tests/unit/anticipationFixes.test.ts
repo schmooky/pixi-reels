@@ -8,7 +8,7 @@
  */
 import type { Ticker } from 'pixi.js';
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
-import { createTestReelSet } from '../../src/testing/index.js';
+import { createTestReelSet, expectGrid } from '../../src/testing/index.js';
 import { ReelSetBuilder } from '../../src/allFeatures.js';
 import { FakeTicker } from '../../src/testing/FakeTicker.js';
 import { HeadlessSymbol } from '../../src/testing/HeadlessSymbol.js';
@@ -137,6 +137,18 @@ describe('a curve never scrolls a cascade reel', () => {
     expect(warn.mock.calls.flat().join(' ')).toMatch(/anticipation-curve-cascade/);
     warn.mockRestore();
     h.stop();
+  });
+});
+
+describe('the default tease', () => {
+  it('ends at a length whose two legs round to just short of it', async () => {
+    const h = createTestReelSet({ reels: 5, visibleCells: 3, symbolIds: ['a', 'b', 'c'] });
+    const spin = h.reelSet.spin();
+    h.reelSet.setResult(GRID);
+    h.reelSet.setAnticipation([4], { duration: 2250 });
+    await h.run(spin, { stepMs: 50, maxMs: 10_000 });
+    expectGrid(h.reelSet, GRID.map((column) => column.visible));
+    h.destroy();
   });
 });
 

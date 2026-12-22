@@ -203,6 +203,22 @@ describe('timelines', () => {
     expect(second).toHaveBeenCalledTimes(1);
   });
 
+  it('finishes its last child even where the sum of the times rounds down', () => {
+    const clock = new ReelClock();
+    const { tweens } = clock;
+    expect(0.7 + 0.1 - 0.7).toBeLessThan(0.1);
+    const target = { x: 0, stepped: 0, delayed: 0, nested: 0 };
+    const done: string[] = [];
+    const last = (name: string) => ({ [name]: 1, duration: 0.1, ease: 'steps(1)', onComplete: () => done.push(name) });
+    tweens.timeline().to(target, { x: 1, duration: 0.7 }).to(target, last('stepped'));
+    tweens.timeline().to(target, { ...last('delayed'), delay: 0.7 });
+    tweens.timeline().add(tweens.timeline({ delay: 0.7 }).to(target, last('nested')));
+    tweens.timeline().to(target, { x: 1, duration: 0.7 }).add(tweens.delayedCall(0.1, () => done.push('call')));
+    clock.advance(1000);
+    expect(target).toEqual({ x: 1, stepped: 1, delayed: 1, nested: 1 });
+    expect(done.sort()).toEqual(['call', 'delayed', 'nested', 'stepped']);
+  });
+
   it('kill stops every child without callbacks', () => {
     const clock = new ReelClock();
     const target = { x: 0 };
