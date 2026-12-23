@@ -1,5 +1,12 @@
 # @pixi-reels/kit
 
+## 0.3.1
+
+### Patch Changes
+
+- Updated dependencies [[`3ea2c68`](https://github.com/schmooky/pixi-reels/commit/3ea2c6857d41a1d49715a53d0d18364210c32648)]:
+  - pixi-reels@7.0.1
+
 ## 0.3.0
 
 ### Minor Changes
