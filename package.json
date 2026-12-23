@@ -29,7 +29,7 @@
     "symbols:build": "pnpm --filter pixi-reels-symbol-gen build",
     "changeset": "changeset",
     "changeset:status": "changeset status",
-    "version-packages": "changeset version && pnpm install --lockfile-only",
+    "version-packages": "changeset version && pnpm install --lockfile-only && pnpm --filter @pixi-reels/site run prebuild",
     "release": "pnpm build:all && changeset publish",
     "snapshot": "node scripts/snapshot-release.mjs",
     "size": "node scripts/size-check.mjs",
