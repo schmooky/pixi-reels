@@ -1,5 +1,11 @@
 # pixi-reels
 
+## 7.0.1
+
+### Patch Changes
+
+- [#337](https://github.com/schmooky/pixi-reels/pull/337) [`3ea2c68`](https://github.com/schmooky/pixi-reels/commit/3ea2c6857d41a1d49715a53d0d18364210c32648) Thanks [@caglarenes](https://github.com/caglarenes)! - Fix: a timeline always finishes its last child. Rounding in the sum of the children's times could leave that child just short of its end when the timeline completed, so its `onComplete` or a `delayedCall` placed last never ran, and a default anticipation of some lengths (`anticipationDelay: 2250`) kept the reel spinning forever.
+
 ## 7.0.0
 
 ### Major Changes
