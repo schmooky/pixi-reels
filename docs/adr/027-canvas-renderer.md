@@ -82,6 +82,8 @@ kind, and one that never imports `SpinTextureCache` ships no bake (ADR 025).
 - `curveMode('symbol')` on Canvas raises one `curve-flat-on-canvas` notice.
 - Spine symbols and the debug overlay are drawn by pixi-marrow and pixi-silk.
   Whether they show on Canvas is decided there, and pixi-reels has no
-  fallback for either.
+  fallback for either. Amended 2026-12: the peer range of pixi-marrow is
+  `^1.1.0` from pixi-reels 7.0.2, and pixi-marrow has had a canvas mode
+  since 0.4.
 - The kit's `StickerSymbol` turns its win shine off on Canvas, since the
   shine is clipped by a sprite mask.

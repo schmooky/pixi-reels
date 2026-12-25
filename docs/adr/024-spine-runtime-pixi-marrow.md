@@ -70,9 +70,11 @@ between whatever the game hands the same pool to.
 - A major version: the peer changes, pixi.js 8.23 becomes the floor for Spine
   users, and code that reached into `spine.state` or `spine.skeleton` is
   rewritten. The 5.0 migration guide maps each call.
-- pixi-marrow is before 1.0, and a minor version of it can change its API. The
-  peer range is `^0.3.1`, which npm reads as 0.3.x only; each new minor is a
-  deliberate bump here.
+- While pixi-marrow was before 1.0, a minor version of it could change its
+  API. The peer range was `^0.3.1`, which npm reads as 0.3.x only, so each new
+  minor was a deliberate bump here. Amended 2026-12: pixi-marrow 1.0 keeps its
+  API inside a major version, and from pixi-reels 7.0.2 the peer range is
+  `^1.1.0`.
 - `stop()` without a mix leaves the pose where the track put it, so a symbol
   clears an overlay through a mix too short to see. A reset option on `stop()`
   in pixi-marrow would remove that constant.

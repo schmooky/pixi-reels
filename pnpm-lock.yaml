@@ -139,8 +139,8 @@ importers:
         specifier: ^1.89.0
         version: 1.89.0(@types/react@19.3.3)(react@19.3.1)
       pixi-marrow:
-        specifier: ^0.3.1
-        version: 0.3.1(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
+        specifier: ^1.1.0
+        version: 1.1.0(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
       pixi-reels:
         specifier: workspace:*
         version: link:../../packages/pixi-reels
@@ -222,8 +222,8 @@ importers:
         specifier: ^2.0.0
         version: 2.0.1
       pixi-marrow:
-        specifier: ^0.3.1
-        version: 0.3.1(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
+        specifier: ^1.1.0
+        version: 1.1.0(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
       pixi-reels:
         specifier: workspace:*
         version: link:../pixi-reels
@@ -247,8 +247,8 @@ importers:
         specifier: ^4.11.0
         version: 4.11.0
       pixi-marrow:
-        specifier: ^0.3.1
-        version: 0.3.1(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
+        specifier: ^1.1.0
+        version: 1.1.0(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
       pixi-silk:
         specifier: ^1.5.2
         version: 1.5.2(pixi.js@8.23.0)
@@ -277,8 +277,8 @@ importers:
         specifier: ^3.15.1
         version: 3.15.1
       pixi-marrow:
-        specifier: ^0.3.1
-        version: 0.3.1(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
+        specifier: ^1.1.0
+        version: 1.1.0(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
       pixi-reels:
         specifier: workspace:*
         version: link:../../../../packages/pixi-reels
@@ -302,8 +302,8 @@ importers:
         specifier: ^3.15.1
         version: 3.15.1
       pixi-marrow:
-        specifier: ^0.3.1
-        version: 0.3.1(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
+        specifier: ^1.1.0
+        version: 1.1.0(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0)
       pixi-reels:
         specifier: workspace:*
         version: link:../../packages/pixi-reels
@@ -4093,8 +4093,9 @@ packages:
     resolution: {integrity: sha512-TfySrs/5nm8fQJDcBDuUng3VOUKsd7S+zqvbOTiGXHfxX4wK31ard+hoNuvkicM/2YFzlpDgABOevKSsB4G/FA==}
     engines: {node: '>= 6'}
 
-  pixi-marrow@0.3.1:
-    resolution: {integrity: sha512-0YP5Pj/FZelL140N4iCrdL0r/tisyLYDDIxNAjQGBECjXNAKluPDa/yET8JsDSQB0fbIZJbua6bwyWtPonHa9w==}
+  pixi-marrow@1.1.0:
+    resolution: {integrity: sha512-TqV1vXv+ewgrFaZeiRwrdWBxfcyLogDQEmp26itnsZg7OvQhuswAbdXUjTmibY+/SJfYb98BD9o+aQq6rznQRw==}
+    engines: {node: '>=24'}
     hasBin: true
     peerDependencies:
       pixi-silk: ^1.0.1
@@ -9072,7 +9073,7 @@ snapshots:
 
   pirates@4.0.7: {}
 
-  pixi-marrow@0.3.1(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0):
+  pixi-marrow@1.1.0(pixi-silk@1.5.2(pixi.js@8.23.0))(pixi.js@8.23.0):
     dependencies:
       pixi.js: 8.23.0
     optionalDependencies:
