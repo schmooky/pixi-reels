@@ -225,7 +225,7 @@
     "typecheck:types": "tsc --noEmit -p tsconfig.types.json"
   },
   "peerDependencies": {
-    "pixi-marrow": "^0.3.1",
+    "pixi-marrow": "^1.1.0",
     "pixi-silk": "^1.0.1",
     "pixi.js": "^8.23.0"
   },
@@ -240,7 +240,7 @@
   "devDependencies": {
     "@pixi-reels/cheats": "workspace:*",
     "fast-check": "^4.11.0",
-    "pixi-marrow": "^0.3.1",
+    "pixi-marrow": "^1.1.0",
     "pixi-silk": "^1.5.2",
     "pixi.js": "^8.23.0",
     "typescript": "^6.0.3",

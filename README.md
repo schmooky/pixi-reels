@@ -446,7 +446,7 @@ A method whose feature is missing throws and names the import to add. See
 Peer dependencies:
 
 - `pixi.js` ^8.23.0
-- `pixi-marrow` ^0.3.1 (optional, only for `pixi-reels/spine`)
+- `pixi-marrow` ^1.1.0 (optional, only for `pixi-reels/spine`)
 - `pixi-silk` ^1.0.1 (optional, only for `pixi-reels/debug`)
 
 The engine has no animation dependency: its tweens run on each reel set's clock, which the set's

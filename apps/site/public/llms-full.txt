@@ -7047,7 +7047,7 @@ const reelSet = new ReelSetBuilder()
 | `curveMode('symbol')` | degrades | Cells follow the drum and shrink toward the rim, with no keystone. Use `'warp'` for the full bend |
 | `BoardGrid.dimSymbols()` with a fade | degrades | Draws correctly and costs memory. See below |
 | `StickerSymbol` win shine (`@pixi-reels/kit`) | off | The shine is clipped by a sprite mask. The flash and the win motion still play |
-| Spine symbols (`pixi-reels/spine`) | depends on pixi-marrow | pixi-marrow draws them. They show on Canvas when the pixi-marrow version in the game draws there |
+| Spine symbols (`pixi-reels/spine`) | depends on pixi-marrow | pixi-marrow draws them. pixi-marrow 1, the version the peer range asks for, has a canvas mode that loads on demand: call `preloadMarrowCode(['canvas'])` on the loading screen |
 | Debug overlay and plaques (`pixi-reels/debug`) | depends on pixi-silk | pixi-silk draws them, on the same terms |
 
 Pins, big symbols, MultiWays, growing sets and nudges have no code of their own for Canvas and use nothing it lacks. They were not part of the browser check this table comes from, which ran a standard spin with anticipation, the spin blur, a cascade, the warp both ways up, the per-symbol curve, a board and the spotlight.

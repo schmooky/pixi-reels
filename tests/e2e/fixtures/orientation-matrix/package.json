@@ -10,7 +10,7 @@
   "dependencies": {
     "@pixi-reels/kit": "workspace:*",
     "gsap": "^3.15.1",
-    "pixi-marrow": "^0.3.1",
+    "pixi-marrow": "^1.1.0",
     "pixi-reels": "workspace:*",
     "pixi.js": "^8.23.0"
   },
