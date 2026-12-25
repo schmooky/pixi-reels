@@ -241,10 +241,10 @@
     "@pixi-reels/cheats": "workspace:*",
     "fast-check": "^4.11.0",
     "pixi-marrow": "^1.1.0",
-    "pixi-silk": "^1.5.2",
+    "pixi-silk": "^1.6.0",
     "pixi.js": "^8.23.0",
     "typescript": "^6.0.3",
-    "vite": "^8.4.2",
+    "vite": "^8.4.5",
     "vite-plugin-dts": "^5.1.2",
     "vitest": "^5.1.2"
   },

@@ -51,7 +51,7 @@
     "@schmooky/zvuk": "^2.0.0",
     "pixi-marrow": "^1.1.0",
     "pixi-reels": "workspace:*",
-    "pixi-silk": "^1.5.2",
+    "pixi-silk": "^1.6.0",
     "pixi.js": "^8.23.0"
   },
   "devDependencies": {
